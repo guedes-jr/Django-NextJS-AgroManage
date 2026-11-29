@@ -54,3 +54,21 @@ export async function publicWikiRelated(slug:string,signal:AbortSignal) {
  if(!response.ok)throw new Error("Artigos relacionados indisponíveis");
  return response.json() as Promise<RelatedWikiArticle[]>;
 }
+
+export type WikiNavigation = { name:string; book_id:string|null; chapters:{ name:string; articles:{ slug:string; title:string }[] }[] }[];
+export type PopularWikiArticle = { slug:string; title:string; summary:string; book_name:string; chapter_name:string; views:number };
+export type PublicWikiFaq = { id:string; question:string; answer:string; category:string };
+
+async function publicGet<T>(path:string,signal:AbortSignal):Promise<T> {
+ const response=await fetch(`/api/v1/public/wiki/${path}`,{signal,credentials:"omit",cache:"no-store"});
+ if(!response.ok)throw new Error("Wiki indisponível");
+ return response.json() as Promise<T>;
+}
+/** Side menu of the public documentation (published articles by book and chapter). */
+export const publicWikiNavigation=(signal:AbortSignal)=>publicGet<WikiNavigation>("articles/navigation/",signal);
+export const publicWikiPopular=(signal:AbortSignal)=>publicGet<PopularWikiArticle[]>("articles/popular/",signal);
+export const publicWikiFaq=(signal:AbortSignal)=>publicGet<PublicWikiFaq[]>("faq/",signal);
+/** One read per page view (the help home lists the most read). Failures are ignored. */
+export function publicWikiTrackView(slug:string) {
+ void fetch(`/api/v1/public/wiki/articles/${encodeURIComponent(slug)}/view/`,{method:"POST",credentials:"omit",keepalive:true}).catch(()=>undefined);
+}

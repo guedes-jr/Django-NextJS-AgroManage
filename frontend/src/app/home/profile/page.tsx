@@ -9,6 +9,7 @@ import { apiClient, getMediaUrl } from "@/services/api";
 import { useToast } from "@/components/ui/Toast";
 import { User, Mail, Phone, Shield, Calendar, Edit2, Camera, Check, X, Trash2 } from "lucide-react";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
+import { ProfileDocumentation } from "@/components/wiki/ProfileDocumentation";
 
 interface UserProfile {
   id: string;
@@ -449,6 +450,7 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+      <ProfileDocumentation />
     </>
   );
 }

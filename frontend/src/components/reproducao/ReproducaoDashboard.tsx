@@ -220,7 +220,7 @@ export function ReproducaoDashboard({
   initialLoading?: boolean;
   tabLoading?: Record<string, boolean>;
   onSuccess?: () => void;
-  reproducerOptions?: { id: number; identifier: string; name?: string; category: string }[];
+  reproducerOptions?: { id: number | string; identifier: string; name?: string; category: string }[];
   activeTab?: string;
   onTabChange?: (id: string) => void;
 }) {
@@ -1304,23 +1304,24 @@ export function ReproducaoDashboard({
                 } else if (rows.length === 1) {
                   await performBirth(rows[0]);
                 } else {
-                  const birthData = { ...data };
-                  delete birthData.schedule_reproductive_vaccine;
-                  await createBirth({
-                    ...birthData,
-                    expected_weaning_days: parseInt(data.expected_weaning_days) || 21,
-                    reproductive_vaccine_item: data.schedule_reproductive_vaccine === "yes"
-                      ? data.reproductive_vaccine_item
-                      : null,
-                    reproductive_vaccine_days: data.schedule_reproductive_vaccine === "yes"
-                      ? parseInt(data.reproductive_vaccine_days)
-                      : null,
-                  });
+                  // Opened from the action card: find the ongoing gestation by the typed ear tag
+                  // (the API needs the pregnancy and the female ids, not the ear tag).
+                  const typed = String(data.female_identifier || "").trim().toLowerCase();
+                  const gestations = (config.tabs.find(tab => tab.id === "gestacao")?.rows || []) as Array<Record<string, unknown>>;
+                  const match = gestations.filter(row => String(row.identifier || "").trim().toLowerCase() === typed);
+                  if (match.length !== 1) {
+                    showToast(match.length ? t("reproduction.birthAmbiguous") : t("reproduction.birthNoGestation"), "error");
+                    return;
+                  }
+                  await performBirth(match[0]);
                 }
                 onSuccess?.();
                 setActionModal(prev => ({ ...prev, open: false }));
               } catch (err) {
                 console.error("Erro geral ao processar parto:", err);
+                const detail = (err as { response?: { data?: Record<string, unknown> } })?.response?.data;
+                const first = detail ? Object.values(detail)[0] : null;
+                showToast(Array.isArray(first) ? String(first[0]) : typeof first === "string" ? first : t("reproduction.birthFailed"), "error");
               }
             }
           });
@@ -1602,7 +1603,8 @@ export function ReproducaoDashboard({
               if (selectedSire) computedSireInfo = selectedSire.name || selectedSire.identifier;
             }
 
-            const isSireText = isNaN(Number(data.sire_id));
+            // Animal ids are UUIDs: a value is a free-text sire only when it is not one of the listed reproducers.
+            const isSireText = !(reproducerOptions || []).some(sire => String(sire.id) === String(data.sire_id));
             if (isSireText && data.sire_id) {
               computedSireInfo = computedSireInfo ? `${computedSireInfo} - ${data.sire_id}` : data.sire_id;
             }
@@ -1611,7 +1613,7 @@ export function ReproducaoDashboard({
               mating_date: data.mating_date,
               mating_type: data.mating_type || "natural",
               sire_info: computedSireInfo,
-              ...(data.material_origin !== "semen" && data.sire_id && !isSireText ? { sire_id: Number(data.sire_id) } : {}),
+              ...(data.material_origin !== "semen" && data.sire_id && !isSireText ? { sire_id: String(data.sire_id) } : {}),
               reproductive_vaccine_item: data.schedule_reproductive_vaccine === "yes"
                 ? data.reproductive_vaccine_item
                 : null,
@@ -1960,7 +1962,8 @@ export function ReproducaoDashboard({
         }
       }
 
-      const isSireText = isNaN(Number(data.sire_id));
+      // Animal ids are UUIDs: a value is a free-text sire only when it is not one of the listed reproducers.
+            const isSireText = !(reproducerOptions || []).some(sire => String(sire.id) === String(data.sire_id));
       if (isSireText && data.sire_id) {
         computedSireInfo = computedSireInfo ? `${computedSireInfo} - ${data.sire_id}` : data.sire_id;
       }
@@ -1972,7 +1975,7 @@ export function ReproducaoDashboard({
         mating_date: data.data_cobertura || data.mating_date,
         mating_type: mating_type,
         sire_info: computedSireInfo,
-        ...(material_origin !== "semen" && data.sire_id && !isSireText ? { sire_id: Number(data.sire_id) } : {}),
+        ...(material_origin !== "semen" && data.sire_id && !isSireText ? { sire_id: String(data.sire_id) } : {}),
         reproductive_vaccine_item: data.schedule_reproductive_vaccine === "yes"
           ? data.reproductive_vaccine_item
           : null,

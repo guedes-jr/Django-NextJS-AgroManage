@@ -64,10 +64,13 @@ export const createAnimal = async (data: any) => {
 };
 
 export const createMating = async (data: any) => {
-  const { data: animals } = await apiClient.get(`/livestock/animals/?identifier=${encodeURIComponent(data.female_identifier)}`);
+  const identifier = String(data.female_identifier || "").trim();
+  const { data: animals } = await apiClient.get(`/livestock/animals/?identifier=${encodeURIComponent(identifier)}`);
   const animalList = animals.results || animals;
-  const animal = Array.isArray(animalList) ? animalList[0] : null;
-  if (!animal) throw new Error("Animal não encontrado");
+  // Only the animal whose ear tag matches exactly; never "the first of the list".
+  const matches = Array.isArray(animalList) ? animalList.filter((row: { identifier?: string }) => String(row.identifier || "").trim().toLowerCase() === identifier.toLowerCase()) : [];
+  if (matches.length !== 1) throw new Error(matches.length ? "Mais de um animal com este brinco. Use a ficha do animal." : "Animal não encontrado");
+  const animal = matches[0];
   const response = await apiClient.post(`/livestock/animals/${animal.id}/register-mating/`, {
     mating_date: data.mating_date,
     mating_type: data.mating_type,

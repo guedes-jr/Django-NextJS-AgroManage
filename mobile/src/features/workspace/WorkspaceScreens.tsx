@@ -18,6 +18,7 @@ import { useInfinitePages } from '../../components/mobile/useInfinitePages';
 import { AgendaShell } from './AppShell';
 import { workspaceMessages } from './messages';
 import { BiometricSetting } from '../security/BiometricLock';
+import { ProfileDocs } from '../docs/ProfileDocs';
 import { securityMessages } from '../security/messages';
 import { useDraftCount, useSignOutWithDrafts } from '../drafts/hooks';
 import { draftMessages } from '../drafts/messages';
@@ -51,6 +52,7 @@ export function ProfileScreen(){
     {linkFailed&&<ErrorState message={t.failedLink} language={language}/>}
     <SectionLabel title={securityMessages[language].security}/>
     <BiometricSetting language={language}/>
+    {state.status==='signedIn'&&<ProfileDocs/>}
     <ActionGroup><ActionRow label={draftCount?`${draftMessages[language].open} (${draftCount})`:draftMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/drafts')}/><ActionRow label={downloadMessages[language].open} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/offline')}/></ActionGroup>
     <ActionGroup><ActionRow label={securityMessages[language].about} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/about')}/></ActionGroup>
     <Notice tone="neutral" text={t.profileHint}/>

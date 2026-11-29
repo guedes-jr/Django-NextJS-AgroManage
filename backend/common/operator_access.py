@@ -145,6 +145,7 @@ PERSONAL_PATHS = (
     "notifications",
     "support",
     "affiliates",
+    "wiki",
 )
 
 

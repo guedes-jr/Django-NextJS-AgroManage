@@ -20,6 +20,7 @@ api_v1_patterns = [
     path("public/", include("apps.integrations.urls")),
     path("public/", include("apps.platform_admin.public_urls")),
     path("public/wiki/", include("apps.wiki.public_urls")),
+    path("wiki/", include("apps.wiki.engagement_urls")),
     path("platform/", include("apps.affiliates.platform_urls")),
     path("platform/support/", include("apps.ai_assistant.support_admin_urls")),
     path("platform/wiki/", include("apps.wiki.urls")),

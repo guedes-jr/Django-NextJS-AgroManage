@@ -700,3 +700,15 @@
   .login-page .hero-copy p { max-width:none; }
   .login-page .login-hero-details ul { width:100%; max-width:none; justify-content:space-between; column-gap:10px; }
 }
+
+/* Choice after signing in from the documentation */
+.login-docs-choice{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;padding:16px;background:rgba(15,36,25,.45);animation:login-docs-fade .18s ease-out}
+.login-docs-choice-card{width:min(100%,420px);padding:22px;border-radius:14px;background:#fff;color:#172d21;box-shadow:0 20px 50px rgba(0,0,0,.25);animation:login-docs-rise .22s ease-out}
+.login-docs-choice-card h2{margin:0 0 6px;font-size:1.15rem;letter-spacing:-.01em}
+.login-docs-choice-card p{margin:0 0 16px;color:#55705f;font-size:.9rem}
+.login-docs-choice-actions{display:flex;flex-direction:column;gap:8px}
+.login-docs-choice-actions button{min-height:44px;border-radius:10px;font-weight:700;font-size:.9rem;cursor:pointer}
+.login-docs-choice-primary{border:1px solid #18804a;background:#18804a;color:#fff}
+.login-docs-choice-secondary{border:1px solid #cfdcd3;background:#fff;color:#172d21}
+@keyframes login-docs-fade{from{opacity:0}}@keyframes login-docs-rise{from{opacity:0;transform:translateY(8px)}}
+@media(prefers-reduced-motion:reduce){.login-docs-choice,.login-docs-choice-card{animation:none}}

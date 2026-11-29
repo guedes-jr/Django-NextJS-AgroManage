@@ -245,7 +245,7 @@ class PublicArticleViewSet(viewsets.ReadOnlyModelViewSet):
     authentication_classes = []
     lookup_field = "slug"
     filter_backends = []
-    http_method_names = ("get", "head", "options")
+    http_method_names = ("get", "post", "head", "options")
     queryset = WikiArticle.objects.filter(published_revision__isnull=False, archived_at__isnull=True).select_related("published_revision")
 
     def finalize_response(self, request, response, *args, **kwargs):
@@ -272,6 +272,34 @@ class PublicArticleViewSet(viewsets.ReadOnlyModelViewSet):
         if book or identity:
             return queryset.order_by(F("published_revision__chapter_position").asc(nulls_last=True), "published_revision__chapter_name", "published_revision__article_position", "slug", "id")
         return queryset.order_by("slug", "id")
+
+    @action(detail=True, methods=["post"])
+    def view(self, request, slug=None):
+        """Counts one public read (called once by the article page in the browser)."""
+        updated = WikiArticle.objects.filter(slug=slug, published_revision__isnull=False, archived_at__isnull=True).update(view_count=F("view_count") + 1)
+        return Response(status=204 if updated else 404)
+
+    @action(detail=False, methods=["get"])
+    def popular(self, request):
+        """Most read articles; while nobody has read yet, the latest published ones."""
+        base = WikiArticle.objects.filter(published_revision__isnull=False, archived_at__isnull=True).select_related("published_revision")
+        rows = list(base.filter(view_count__gt=0).order_by("-view_count", "slug")[:6]) or list(base.order_by("-published_revision__created_at")[:6])
+        return Response([{"slug": item.slug, "title": item.published_revision.title, "summary": item.published_revision.summary,
+                          "book_name": item.published_revision.book_name, "chapter_name": item.published_revision.chapter_name, "views": item.view_count} for item in rows])
+
+    @action(detail=False, methods=["get"])
+    def navigation(self, request):
+        """Side menu: published articles grouped by book and chapter, in the editorial order."""
+        rows = (WikiArticle.objects.filter(published_revision__isnull=False, archived_at__isnull=True).select_related("published_revision")
+                .order_by("published_revision__book_name", F("published_revision__chapter_position").asc(nulls_last=True), "published_revision__chapter_name",
+                          "published_revision__article_position", "published_revision__title"))
+        books = {}
+        for item in rows[:1000]:
+            revision = item.published_revision
+            book = books.setdefault(revision.book_name, {"name": revision.book_name, "book_id": str(revision.book_identity) if revision.book_identity else None, "chapters": {}})
+            chapter = book["chapters"].setdefault(revision.chapter_name, {"name": revision.chapter_name, "articles": []})
+            chapter["articles"].append({"slug": item.slug, "title": revision.title})
+        return Response([{**book, "chapters": list(book["chapters"].values())} for book in books.values()])
 
     @action(detail=True, methods=["get"])
     def related(self, request, slug=None):
@@ -345,3 +373,20 @@ class PublicBookViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
                 .values(name=F("published_revision__book_name"), published_book_id=F("published_revision__book_identity"))
                 .annotate(article_count=Count("id"), book_slug=Max("published_revision__book_slug"))
                 .order_by("name", "published_book_id"))
+
+
+class PublicFaqViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Frequently asked questions published in /platform → Central de suporte (kind FAQ)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    filter_backends = []
+    pagination_class = None
+    http_method_names = ("get", "head", "options")
+
+    def get_queryset(self):
+        from apps.ai_assistant.models import SupportArticle
+
+        return SupportArticle.objects.filter(kind=SupportArticle.Kind.FAQ, is_published=True).order_by("position", "title")[:12]
+
+    def list(self, request, *args, **kwargs):
+        return Response([{"id": str(row.pk), "question": row.title, "answer": row.content, "category": row.category} for row in self.get_queryset()])

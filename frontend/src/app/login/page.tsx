@@ -86,6 +86,12 @@ const apiErrorMessage = (value: unknown): string | null => {
 };
 
 
+// Documentation sends visitors here with ?next=/ajuda/…; after login they choose where to go.
+function docsNext() {
+  const value = new URLSearchParams(window.location.search).get("next") || "";
+  return /^\/ajuda(\/[-a-zA-Z0-9_/?=&%.]*)?$/.test(value) ? value : null;
+}
+
 export default function LoginPage() {
   return <LoginContent />;
 }
@@ -114,6 +120,7 @@ const titles: Record<View, { title: string; subtitle: string }> = {
   const [showPwd, setShowPwd] = useState(false);
   const [showPwdConfirm, setShowPwdConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [docsChoice, setDocsChoice] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [googleReady, setGoogleReady] = useState(false);
   const [googleFailed, setGoogleFailed] = useState(false);
@@ -172,7 +179,8 @@ const titles: Record<View, { title: string; subtitle: string }> = {
         // usuário inválido no storage; segue para o login.
       }
     }
-    router.replace(isAffiliatePortalOnly ? "/afiliados/painel" : "/home");
+    const next = new URLSearchParams(window.location.search).get("next") || "";
+    router.replace(isAffiliatePortalOnly ? "/afiliados/painel" : /^\/ajuda(\/|$|\?)/.test(next) ? next : "/home");
   }, [router]);
 
   useEffect(() => {
@@ -215,7 +223,9 @@ const titles: Record<View, { title: string; subtitle: string }> = {
       localStorage.setItem("refresh_token", data.refresh);
       localStorage.setItem("user", JSON.stringify(data.user));
       if (isTheme(data.user?.theme)) setTheme(data.user.theme);
-      router.replace("/home");
+      const next = docsNext();
+      if (next) setDocsChoice(next);
+      else router.replace("/home");
     }
   }, [router, setTheme]);
 
@@ -433,6 +443,16 @@ const titles: Record<View, { title: string; subtitle: string }> = {
             <div className="login-legal"><a href="/termos"><FileText size={19} aria-hidden="true"/>{t("public.termsOfUse")}</a><span aria-hidden="true"/><a href="/privacidade"><ShieldCheck size={20} aria-hidden="true"/>{t("privacy")}</a></div>
             <p className="login-copyright">© {new Date().getFullYear()} Fazenda Mais. {t("copyright")}</p>
       </footer>
+      {docsChoice && <div className="login-docs-choice" role="dialog" aria-modal="true" aria-labelledby="docs-choice-title">
+        <div className="login-docs-choice-card">
+          <h2 id="docs-choice-title">{t("docsChoiceTitle")}</h2>
+          <p>{t("docsChoiceBody")}</p>
+          <div className="login-docs-choice-actions">
+            <button type="button" className="login-docs-choice-primary" onClick={() => router.replace(docsChoice)} autoFocus>{t("docsChoiceBack")}</button>
+            <button type="button" className="login-docs-choice-secondary" onClick={() => router.replace("/home")}>{t("docsChoiceSystem")}</button>
+          </div>
+        </div>
+      </div>}
     </main>
   );
 }

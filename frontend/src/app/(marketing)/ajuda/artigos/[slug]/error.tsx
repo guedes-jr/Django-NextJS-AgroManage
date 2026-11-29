@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { MarketingPage } from "@/components/marketing/MarketingPage";
 
 export default function HelpArticleError({reset}:{error:Error & {digest?:string};reset:()=>void}) {
- return <MarketingPage eyebrow="Central de ajuda" title="Não foi possível carregar o artigo" description="A central de ajuda está temporariamente indisponível."><section className="marketing-section"><div className="marketing-container"><p role="alert">Tente novamente em instantes.</p><button type="button" className="marketing-button primary" onClick={reset}>Tentar novamente</button> <Link href="/ajuda">Voltar à central de ajuda</Link></div></section></MarketingPage>;
+ return <div className="wiki-page"><header className="wiki-article-head"><h1>Não foi possível carregar o artigo</h1><p className="wiki-article-summary">A documentação está temporariamente indisponível.</p></header>
+  <div className="wiki-state-actions"><button type="button" className="wiki-button" onClick={reset}>Tentar novamente</button><Link href="/ajuda">Voltar à documentação</Link></div></div>;
 }

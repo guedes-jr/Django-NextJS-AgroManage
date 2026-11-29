@@ -467,6 +467,9 @@ export class SessionController {
   myOrganization(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.myOrganization(tokens,this.language,signal));}
   /** Promo code on the subscription: organization admin only (re-read before sending). */
   redeemCoupon(code:string){if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(async tokens=>{const user=await this.api.user(tokens,this.language);if(!canEditOrganization(user))throw new AuthFailure('unsupported');return this.api.redeemCoupon(tokens,this.language,code);});}
+  // Documentation favorites and improvement protocols (profile).
+  wikiFavorites(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.wikiFavorites(tokens,this.language,signal),['wikiFavorites',[]]);}
+  improvementRequests(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.improvementRequests(tokens,this.language,signal),['improvementRequests',[]]);}
   // Organization backup (plan section 15): administrator only, server is the authority.
   backupOverview(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.backupOverview(tokens,this.language,signal));}
   saveBackupPolicy(input:BackupPolicyInput){return this.workspaceRead(tokens=>this.api.saveBackupPolicy(tokens,this.language,input));}
@@ -1030,6 +1033,21 @@ export class SessionController {
   pastures(query:PastureQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.pastures(tokens,this.language,query,signal));}
   pasture(id:string,farm?:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.pasture(tokens,this.language,id,farm,signal));}
   reproductionPage(query:ReproductionQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.reproductionPage(tokens,this.language,query,signal));}
+  dairyGroupDiagnosis(input: Parameters<AuthApi['dairyGroupDiagnosis']>[2], events=false) {
+    if (this.state.status !== 'signedIn' || !canCreateCattle(this.state.session.user)) throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens => this.api.dairyGroupDiagnosis(tokens, this.language, input, events));
+  }
+  dairyReproductionAgenda(farm:string|undefined,period:'overdue'|'next_45_days',signal?:AbortSignal) {
+    return this.cattleRead(tokens=>this.api.dairyReproductionAgenda(tokens,this.language,farm,period,signal));
+  }
+  recordDairyDryOff(id:string,farm:string,date:string,notes:string) {
+    const user=this.state.status==='signedIn'?this.state.session.user:null;
+    if(!user||!canCreateCattle(user)||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens=>this.api.recordDairyDryOff(tokens,this.language,id,farm,date,notes));
+  }
+  dairyReproductionStockAlerts(signal?:AbortSignal) {
+    return this.inventoryRead(tokens=>this.api.dairyReproductionStockAlerts(tokens,this.language,signal));
+  }
   reproductionAnimal(id:string,query:ReproductionQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.reproductionAnimal(tokens,this.language,id,query,signal));}
   cattleList(query:CattleQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleList(tokens,this.language,query,signal),['cattleList',[query]]);}
   cattleDetail(kind:CattleKind,id:string,production:Production,farm?:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleDetail(tokens,this.language,kind,id,production,farm,signal),['cattleDetail',[kind,id,production,farm??null]]);}

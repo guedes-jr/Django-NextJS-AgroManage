@@ -2005,6 +2005,11 @@ class AnimalViewSet(viewsets.ModelViewSet):
             species = self.request.query_params.get('species')
             if species:
                 queryset = queryset.filter(species__code=species)
+            # Exact ear tag lookup used by the reproduction forms (?identifier=M-1001). Without it the
+            # parameter was ignored and callers that take the first row acted on the wrong animal.
+            identifier = (self.request.query_params.get('identifier') or '').strip()
+            if identifier:
+                queryset = queryset.filter(identifier__iexact=identifier)
             return queryset
         return Animal.objects.none()
 

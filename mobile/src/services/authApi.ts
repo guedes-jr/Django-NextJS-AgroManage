@@ -9,6 +9,7 @@ import { createSupportEndpoints } from './supportApi';
 import { createStructureEndpoints } from './structuresApi';
 import { createQrEndpoints } from './qrApi';
 import { createBackupEndpoints } from './backupApi';
+import { createDocsEndpoints } from './docsApi';
 import { createCropsEndpoints } from './cropsApi';
 import { createFinanceEndpoints } from './financeApi';
 import { semenSaleAmount, semenSaleBook, semenSaleCommand, semenSaleReceipt, type SemenSaleCommand } from '../features/swine/semenSales';
@@ -204,6 +205,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     ...createStructureEndpoints(http,options),
     ...createQrEndpoints(http,options),
     ...createBackupEndpoints(http,options),
+    ...createDocsEndpoints(http,options),
     ...createSupportEndpoints(http,options),
     ...createAssistantEndpoints(http,options),
     ...createTeamEndpoints(http,options),
@@ -551,6 +553,39 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async managementParticipants(tokens:Tokens,language:Language,id:string,query:ManagementQuery,farm:string,page:number,search:string,signal?:AbortSignal){z.uuid().parse(id);z.uuid().parse(farm);const q=managementQuerySchema.parse(query);if(q.farm&&q.farm!==farm)throw Error('participant farm scope');z.number().int().min(1).max(100000).parse(page);search=z.string().trim().max(100).parse(search);const result=managementParticipantPageSchema.parse((await http.get(`livestock/cattle/managements/${id}/mobile-participants/`,{...options(language,tokens.access),params:{production:q.production,farm,page,page_size:20,participant_search:search},signal})).data);if(result.results.some(row=>row.farm!==farm))throw Error('management participant scope');return result;},
     async pastures(tokens:Tokens,language:Language,query:PastureQuery,signal?:AbortSignal){const q=pastureQuerySchema.parse(query);const data=pasturePageSchema.parse((await http.get('livestock/cattle/pastures/',{...options(language,tokens.access),params:{...q,page_size:20},signal})).data);data.results.forEach(row=>ensurePastureScope(row,q.farm));return data;},
     async pasture(tokens:Tokens,language:Language,id:string,farm?:string,signal?:AbortSignal){z.uuid().parse(id);if(farm)z.uuid().parse(farm);return ensurePastureScope(pastureSchema.parse((await http.get(`livestock/cattle/pastures/${id}/`,{...options(language,tokens.access),params:{farm},signal})).data),farm,id);},
+    async dairyReproductionAgenda(tokens:Tokens,language:Language,farm:string|undefined,period:'overdue'|'next_45_days',signal?:AbortSignal) {
+      const response = await http.get('livestock/cattle/agenda/', {
+        ...options(language,tokens.access), params:{production:'dairy',kind:'reproduction',farm,period,page_size:4}, signal,
+      });
+      return z.object({count:z.number(),results:z.array(z.object({
+        id:z.string(), date:z.iso.date(), kind:z.enum(['birth','diagnosis','dry_off']),
+        animal:z.uuid(), farm:z.uuid(), farm_name:z.string(), title:z.string(),
+      }))}).parse(response.data);
+    },
+    async dairyReproductionStockAlerts(tokens:Tokens,language:Language,signal?:AbortSignal) {
+      const response=await http.get('inventory/items/',{
+        ...options(language,tokens.access),params:{view:'operational',scope:'dairy-reproduction',status:'baixo',page_size:5},signal,
+      });
+      return z.object({count:z.number(),results:z.array(z.object({
+        id:z.uuid(),nome:z.string(),estoque_atual:z.coerce.number(),estoque_minimo:z.coerce.number(),unidade_display:z.string(),
+      }))}).parse(response.data);
+    },
+    async recordDairyDryOff(tokens:Tokens,language:Language,id:string,farm:string,date:string,notes:string) {
+      const response = await http.post(`livestock/cattle/animals/${z.uuid().parse(id)}/record-event/`,
+        {kind:'dry_off',date:z.iso.date().parse(date),notes},
+        {...options(language,tokens.access),params:{production:'dairy',farm:z.uuid().parse(farm)}});
+      return z.object({detail:z.string()}).parse(response.data);
+    },
+    async dairyGroupDiagnosis(tokens:Tokens,language:Language,input: {farm:string; animals:string[]; diagnosis_date:string; result:string} |
+      {farm:string; animals:string[]; operation:string; date:string; sire_info:string; notes:string;
+        calvings?:{animal:string;outcome:string;calf_identifier:string;calf_gender:string|null}[]} | {preview_token:string}, events=false) {
+      const endpoint=events?'dairy-group-events':'dairy-group-diagnosis';
+      const response = await http.post(`livestock/cattle/animals/${endpoint}/`, input, options(language,tokens.access));
+      return z.union([
+        z.object({count:z.number().int().min(2).max(20)}),
+        z.object({preview_token:z.string().min(1), animals:z.array(z.object({id:z.uuid(),identifier:z.string()})).min(2).max(20)}),
+      ]).parse(response.data);
+    },
     async reproductionPage(tokens:Tokens,language:Language,query:ReproductionQuery,signal?:AbortSignal){const q=reproductionQuerySchema.parse(query);const data=reproductionPageSchema.parse((await http.get('livestock/cattle/animals/mobile-reproduction/',{...options(language,tokens.access),params:{...q,page_size:20},signal})).data);data.results.forEach(row=>ensureReproductionScope(row,q));return data;},
     async reproductionAnimal(tokens:Tokens,language:Language,id:string,query:ReproductionQuery,signal?:AbortSignal){const q=reproductionQuerySchema.parse(query);z.uuid().parse(id);const data=reproductionDetailSchema.parse((await http.get(`livestock/cattle/animals/${id}/mobile-reproduction/`,{...options(language,tokens.access),params:{production:q.production,farm:q.farm},signal})).data);if(data.id!==id)throw Error('reproduction identity');return ensureReproductionScope(data,q);},
     async cattleOverview(tokens:Tokens,language:Language,production:Production,farm?:string,signal?:AbortSignal){return cattleOverviewSchema.parse((await http.get('livestock/cattle/overview/',{...options(language,tokens.access),params:{production:productionSchema.parse(production),...(farm?{farm:z.uuid().parse(farm)}:{})},signal})).data);},

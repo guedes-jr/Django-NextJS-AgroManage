@@ -19,10 +19,25 @@ function PrivateVideo({id,title}:{id:string;title:string}) {
  return <figure className="wiki-video"><figcaption>{title}</figcaption>{url?<video controls preload="metadata" src={url} aria-label={title}/>:<span role={failed?"alert":"status"}>{failed?"Não foi possível carregar o vídeo.":"Carregando vídeo…"}</span>}</figure>;
 }
 
+const STEP=/^\s*(\d{1,2})[.)]\s+/;
+const textOf=(node:JSONContent):string=>node.type==="text"?(node.text||""):(node.content||[]).map(textOf).join("");
+/** Sections that start with a level-2 heading "N. …" become numbered step cards; other content stays as is.
+ * Keys and heading ids are kept, so the table of contents keeps working. */
+function groupSteps(doc:JSONContent,rendered:ReactNode[]):ReactNode[] {
+ const out:ReactNode[]=[];let current:{n:string;items:ReactNode[];key:string}|null=null;
+ const flush=()=>{if(current)out.push(<section key={`step-${current.key}`} className="wiki-step"><span className="wiki-step-number" aria-hidden="true">{current.n}</span><div className="wiki-step-body">{current.items}</div></section>);current=null;};
+ (doc.content||[]).forEach((node,index)=>{
+  const match=node.type==="heading"&&node.attrs?.level!==3?STEP.exec(textOf(node)):null;
+  if(node.type==="heading"&&node.attrs?.level!==3){flush();if(match){current={n:match[1],items:[rendered[index]],key:String(index)};return;}}
+  if(current)current.items.push(rendered[index]);else out.push(rendered[index]);
+ });
+ flush();return out;
+}
+
 function renderNode(node:JSONContent,key:string,privateMedia:boolean,idPrefix:string):ReactNode {
  if(node.type==="text"){let text:ReactNode=node.text;for(const mark of node.marks||[]){if(mark.type==="bold")text=<strong>{text}</strong>;if(mark.type==="italic")text=<em>{text}</em>;if(mark.type==="underline")text=<u>{text}</u>;if(mark.type==="strike")text=<s>{text}</s>;if(mark.type==="code")text=<code>{text}</code>;if(mark.type==="link" && typeof mark.attrs?.href === "string"){try{const url=new URL(mark.attrs.href);if(url.protocol==="https:" && !url.username && !url.password && !/[\s\\]/.test(mark.attrs.href))text=<a href={url.href} target="_blank" rel="noopener noreferrer">{text}</a>;}catch{/* Ignore malformed links. */}}}return <span key={key}>{text}</span>;}
  const children=node.content?.map((child,index)=>renderNode(child,`${key}-${index}`,privateMedia,idPrefix));
- if(node.type==="doc")return <div key={key}>{children}</div>;
+ if(node.type==="doc")return <div key={key}>{groupSteps(node,children||[])}</div>;
  if(node.type==="heading")return node.attrs?.level===3?<h3 id={wikiHeadingId(key,idPrefix)} key={key}>{children}</h3>:<h2 id={wikiHeadingId(key,idPrefix)} key={key}>{children}</h2>;
  if(node.type==="paragraph")return <p key={key}>{children}</p>;
  if(node.type==="hardBreak")return <br key={key}/>;
