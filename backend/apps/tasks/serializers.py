@@ -24,14 +24,17 @@ class TaskSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source="created_by.full_name", read_only=True)
 
     reminder_status = serializers.CharField(source="reminder_delivery.status", read_only=True, default=None)
+    # New name for the reminder time; ``whatsapp_remind_at`` stays for older clients.
+    remind_at = serializers.DateTimeField(source="whatsapp_remind_at", required=False, allow_null=True)
+    reminder_channels = serializers.ListField(child=serializers.ChoiceField(choices=("whatsapp", "telegram")), required=False, max_length=2)
 
     class Meta:
         model = Task
         fields = (
             "id", "operational_link", "farm", "farm_name", "title", "description", "priority", "status", "due_date",
-            "event_kind", "start_time", "end_time", "location", "whatsapp_remind_at", "reminder_status", "assigned_to", "assigned_to_name", "created_by", "created_by_name", "created_at", "updated_at",
+            "event_kind", "start_time", "end_time", "location", "whatsapp_remind_at", "remind_at", "reminder_channels", "reminder_sent_at", "reminder_status", "assigned_to", "assigned_to_name", "created_by", "created_by_name", "created_at", "updated_at",
         )
-        read_only_fields = ("id", "created_by", "created_at", "updated_at")
+        read_only_fields = ("id", "created_by", "reminder_sent_at", "created_at", "updated_at")
 
     def validate(self, attrs):
         if self.instance and (hasattr(self.instance, "cattleprotocolstep") or hasattr(self.instance, "cattleoccurrence")):
@@ -55,27 +58,40 @@ class TaskSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"due_date":translate_message("Informe a data do evento.")})
         if end and (not start or end <= start):
             raise serializers.ValidationError({"end_time":translate_message("O fim deve ser posterior ao início no mesmo dia.")})
+        data = getattr(self, "initial_data", {}) or {}
+        if data.get("whatsapp_remind_at") and "remind_at" not in data and "reminder_channels" not in data:
+            # Older clients only knew the WhatsApp reminder.
+            attrs["reminder_channels"] = ["whatsapp"]
+        channels = sorted(set(attrs.get("reminder_channels", getattr(self.instance, "reminder_channels", None) or [])))
+        if "reminder_channels" in attrs:
+            attrs["reminder_channels"] = channels
         if reminder:
             if not day:
                 raise serializers.ValidationError({"due_date":translate_message("Informe a data para agendar o lembrete.")})
             event_at = timezone.make_aware(datetime.combine(day, start or time(23,59,59)))
-            changed = self.instance is None or any(field in attrs and attrs[field] != getattr(self.instance,field) for field in ("due_date","start_time","whatsapp_remind_at"))
+            changed = self.instance is None or any(field in attrs and attrs[field] != getattr(self.instance,field) for field in ("due_date","start_time","whatsapp_remind_at","reminder_channels"))
             if reminder > event_at or changed and reminder <= timezone.now():
-                raise serializers.ValidationError({"whatsapp_remind_at":translate_message("Agende o lembrete no futuro e até o início do evento (ou fim do dia, se não houver horário).")})
+                raise serializers.ValidationError({"remind_at":translate_message("Agende o lembrete no futuro e até o início do evento (ou fim do dia, se não houver horário).")})
             user = self.context["request"].user
             if changed and self.instance and self.instance.created_by_id != user.pk:
-                raise serializers.ValidationError({"whatsapp_remind_at":translate_message("Apenas o criador pode configurar seu lembrete de WhatsApp.")})
-            if changed:
-                from apps.notifications.tasks import _whatsapp_phone
-                if not user.receive_system_alerts or not user.phone_is_whatsapp or not _whatsapp_phone(user.notification_contact("whatsapp")):
-                    raise serializers.ValidationError({"whatsapp_remind_at":translate_message("Cadastre um WhatsApp válido e autorize os alertas no seu perfil.")})
+                raise serializers.ValidationError({"remind_at":translate_message("Apenas o criador pode configurar seu lembrete.")})
+            if changed and channels:
+                from apps.notifications.policy import external_role_allowed
+                from .reminders import available_channels
+                if not external_role_allowed(user):
+                    raise serializers.ValidationError({"reminder_channels":translate_message("Seu cargo recebe lembretes apenas no sistema e no aplicativo.")})
+                available = available_channels(user)
+                if not available["whatsapp"] and "whatsapp" in channels:
+                    raise serializers.ValidationError({"reminder_channels":translate_message("Cadastre um WhatsApp válido e autorize os alertas no seu perfil.")})
+                if not available["telegram"] and "telegram" in channels:
+                    raise serializers.ValidationError({"reminder_channels":translate_message("Vincule o Telegram ao seu perfil para receber lembretes por ele.")})
         return attrs
 
     def update(self, instance, validated_data):
         import uuid
-        relevant = {"title", "description", "due_date", "start_time", "end_time", "location", "whatsapp_remind_at", "status", "farm", "event_kind"}
+        relevant = {"title", "description", "due_date", "start_time", "end_time", "location", "whatsapp_remind_at", "reminder_channels", "status", "farm", "event_kind"}
         if any(field in validated_data and validated_data[field] != getattr(instance,field) for field in relevant):
-            validated_data.update(reminder_version=uuid.uuid4(), reminder_delivery=None)
+            validated_data.update(reminder_version=uuid.uuid4(), reminder_delivery=None, reminder_sent_at=None, reminder_notification=None)
         return super().update(instance, validated_data)
 
 

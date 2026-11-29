@@ -39,7 +39,7 @@ export function TelegramPreferences({children}: {children?: ReactNode}) {
   }
 
   const status = connection?.status;
-  if (status === 'unavailable') return null;
+  if (status === 'unavailable' || status === 'role_not_allowed') return null;
   return (
     <View style={s.card} accessibilityState={{busy}}>
       <Text style={s.title}>Telegram</Text>

@@ -1,5 +1,102 @@
 # API Guide
 
+## Public wiki foundation
+
+`/public/wiki/articles/` and `/public/wiki/articles/{slug}/` expose only the last
+explicitly published revision, without authentication. Search matches normalized
+published title, summary, subject and document text, including image descriptions
+and video titles; matching ignores case and accents. Administrative `/platform/wiki/books/` and
+`/platform/wiki/articles/` require a platform administrator. PATCH and the
+`publish`/`unpublish` actions require `expected_version`; stale writes return
+409. Draft edits never alter the public snapshot. The document schema accepts
+paragraphs, headings, lists, bold/italic/underline/strike/code text, line breaks,
+code blocks, information/warning/tip callouts, HTTPS links, tables, wiki
+images and validated YouTube/Vimeo video IDs with a title; arbitrary HTML and
+arbitrary iframe URLs are not supported. The browser connects to a video provider
+only when the visitor chooses to load the video. Administrators upload
+PNG, JPEG, WebP or GIF (up to 5 MB) as multipart `file` to
+`/platform/wiki/media/`, then use the returned UUID and required alt text in a
+`wikiImage` node. `/platform/wiki/media/{id}/` serves private previews;
+`/public/wiki/media/{id}/` serves only assets referenced by a currently published
+revision. Images and the database must be backed up together. Existing support
+articles and AI context remain independent and are not automatically published
+or migrated.
+The same upload endpoint accepts MP4 and WebM files up to 40 MB with multipart
+`kind=video`; a `wikiUploadedVideo` node contains the asset UUID and a required
+title. Video assets follow the same publication and authorization rules, and
+media responses support single byte ranges for seeking. File headers are checked,
+but codecs are not transcoded; playback depends on browser support. Include video
+files in media backups and configure deployment upload limits accordingly.
+Image nodes may also contain a caption of up to 300 characters, a `size` of
+`small`, `medium` or `full`, and an `align` of `left`, `center` or `right`.
+Older nodes without these attributes remain valid. Captions become searchable
+only when their article is published.
+Table cells support row and column spans from 1 to 20. The web editor limits
+merging to tables with at most 20 rows and 20 columns to keep saved spans within
+that contract; splitting and header-row controls do not change publication rules.
+
+Platform administrators can list publication metadata at
+`/platform/wiki/articles/{id}/revisions/` and POST `expected_version` to
+`/platform/wiki/articles/{id}/revisions/{revision_id}/restore/`. Restoration
+copies the revision's title, summary and body into the saved draft, retaining
+the current book and public revision. It increments the article version, checks
+revision ownership and emits an audit event. Unpublished draft edits do not
+create history entries.
+The authenticated GET `/platform/wiki/articles/{id}/revisions/{revision_id}/`
+returns the selected revision body for preview and rejects revisions belonging to
+another article. Historical images use the authenticated media endpoint.
+
+`/public/wiki/books/` groups published articles by the book identity and name
+stored in their current revisions; it returns `name`, `book_id`, a published
+`book_slug` and `article_count`. The article list accepts exact `book` and
+`book_id` filters. Legacy name-only filters remain supported; with a `book` name,
+`legacy=1` restricts results to older snapshots without an identity. Migration `0006` intentionally
+leaves old identities unset: inferring one from the current draft could expose a
+later move. Old snapshots remain grouped by published name until republished and
+can appear beside a newer identified group. Renames become visible for each
+article only after republication. Empty and draft-only books are not exposed.
+`/public/wiki/articles/{slug}/related/` returns up to four other published
+articles in the same published book, exposing only slug, title and summary.
+Legacy revisions without identity are related only to legacy revisions sharing
+their published book name.
+`/public/wiki/sitemap/` is a paginated list of published slugs and publication
+timestamps only; it never exposes drafts or historical revisions.
+The revision search text is derived on publication and backfilled by migration;
+only the currently published revision is queried. This substring search is not
+a ranked full-text index and can require a database scan as the wiki grows.
+Migrations `0003` and `0004` add and populate the field; the backfill processes
+all existing revisions. Coordinate rollout so older backend instances do not
+continue publishing while the schema and backfill are being applied.
+
+Book responses include `updated_at`; administrative clients can submit it as
+`expected_updated_at` on PATCH to reject stale changes with 409. The token is
+optional for backward compatibility with existing clients. Changing a book name
+does not change existing public snapshots until their articles are republished.
+The administrative article list accepts `search` (draft title, summary or slug),
+`book` (UUID) and `publication` (`published` or `unpublished`). Published means
+an active public revision exists; it does not indicate whether the draft differs
+from that revision. These filters are not used for public article search.
+The `archive` filter accepts `active` (default), `archived` or `all`. An
+administrator can POST `expected_version` to an article's `archive/` action;
+this retains the draft and revisions, removes the public revision and increments
+the version. `unarchive/` requires the current version and returns the article as
+an unpublished draft; publication is a separate action. Archived articles cannot
+be edited, published or restored from history until recovered, and never appear
+in public article, book, sitemap, related-article or media responses.
+
+Platform administrators can create and update `/platform/wiki/chapters/`, with
+an optional `book` UUID filter on the list. Chapters belong to one immutable book;
+updates require `expected_updated_at` and reject stale writes. Articles accept an
+optional `chapter` from their own book and an editable `position`. Publication
+copies the chapter name, chapter order and article order to the revision; changing
+them in a draft or renaming a chapter does not reorganize already published
+articles until republication. Historical revisions without chapters remain valid.
+The public article list exposes the published `chapter_name` and, when filtered
+by book, orders by published chapter and article positions. Chapter headings can
+repeat across pagination boundaries and articles without a chapter appear last.
+Restoring a revision copies title, summary and body; it retains the current book,
+chapter and article position.
+
 Read this document only for REST API, authentication or frontend/backend contract work.
 
 ## Base approach
@@ -595,6 +692,24 @@ existing WhatsApp opt-ins become WhatsApp contacts. New registrations default to
 both unchecked. Profile multipart updates accept explicit `true`/`false`; omitted
 fields retain values on PATCH. Disabling alerts preserves historical notifications.
 
+## External notification channels by role
+
+`apps/notifications/policy.py` is the single rule for external channels (e-mail,
+Web Push, WhatsApp, Telegram and future ones): only `admin`, `manager` and
+`veterinarian` receive them. `operator` keeps in-app notifications on Web and
+Mobile only. Account e-mails (password recovery, invitations) are not covered.
+
+- Scheduling (`NotificationService.schedule_external_delivery`) creates no external
+  delivery for other roles; `dispatch_notification` re-checks before transport and
+  marks a pending delivery `skipped` with the role reason, with no provider call.
+- Daily/weekly digests, operational livestock alerts, campaign WhatsApp recipients,
+  Telegram delivery and agenda WhatsApp reminders apply the same rule. Veterinarians
+  get operational alerts only for the species enabled for them in Membros.
+- `GET /notifications/preferences/` and `GET /tasks/agenda-options/` return
+  `external_channels: {allowed, reason: "" | "role_not_allowed", roles}`.
+  `/notifications/telegram/connection/` returns `status: "role_not_allowed"`
+  (`403` on POST and confirm). Setting `whatsapp_remind_at` as an operator returns `400`.
+
 ## Notification classification and platform controls
 
 Notifications retain the existing `type` contract and now expose `category` and
@@ -811,6 +926,15 @@ tests are unaffected. Logic lives in `apps/billing/onboarding.py`; prices always
 and `welcome_tour_pending`. In the `onboarding` and `trial_expired` stages the API answers 402 outside the
 session, `public/` and the stage endpoints, with `error.detail.code` = `onboarding_required` or `trial_expired`
 (web routes to `/home/primeiro-acesso` or `/home/assinar`; mobile shows `FirstAccessScreen`/`SubscribeScreen`).
+
+### Optional organization setup step
+
+Completing the first access records the founder (`Subscription.setup_owner`) and sets
+`setup_state="pending"`. Only that user gets `access.organization_setup="pending"` in
+`/auth/me/`; Web routes to `/home/configurar-organizacao` and Mobile renders the setup
+screen. The step saves name, e-mail, phone (and logo on Web) through `PATCH /organizations/me/`
+and ends with `POST /organizations/me/setup/ {action: "save" | "later"}` (`400` for other
+users or when not pending). Organizations created by the platform never get the step.
 
 ## Segment removal and re-activation
 
@@ -3982,3 +4106,145 @@ número pelo comando `/telefone`; o estado `connected` indica isso em
 contato institucionais. Os destinos pessoais de notificações, suas autorizações
 Telegram e os vínculos do bot ficam fora dos pacotes de exportação e recuperação
 da organização.
+
+## Platform integrations
+
+`/platform/integrations/` (staff read, platform admin write) manages
+`apps.integrations.IntegrationConfiguration` rows:
+
+- `GET catalog/` → `{purposes, providers}`; each provider lists `fields`
+  (`key, label, kind, required, depends_on, is_option, choices`) and console `links`.
+- `GET /` lists configurations; `POST /` creates `{purpose, provider, environment}`;
+  `PATCH <id>/` accepts `options`, `settings`, `secrets` (merged, never returned),
+  `clear_secrets`, `is_enabled`, `is_default`, `display_name`. Enabling requires every
+  field that applies to the selected options; responses expose secrets only as masks and
+  `missing_fields`. One platform default per purpose/channel (per environment, except
+  payments). Unknown fields return `400`.
+- `POST <id>/test/` runs the provider connection test and stores health;
+  `POST <id>/test-email/ {to}` sends a test e-mail (`502` with `reason` on failure).
+- `GET operations/?purpose=&provider=&status=&channel=&organization=` returns the latest
+  200 `IntegrationOperation` rows without contacts or content.
+
+Payment gateways remain available at `/platform/payment-gateways/`; since billing
+migration 0018 `PaymentGatewayConfiguration` is a proxy over the shared table.
+
+## Agenda reminders by channel
+
+`Task.whatsapp_remind_at` (legacy column name, also exposed as `remind_at`) is the reminder
+time for every channel. `reminder_channels` lists external channels chosen by the creator
+(`whatsapp`, `telegram`); the in-app notification (Web and Mobile) is always created.
+`GET /tasks/agenda-options/` returns `reminder_channels: {in_app, whatsapp, telegram}` with
+what the user can choose now. External channels require an allowed role (`policy.py`) and a
+ready contact; otherwise `400` on `reminder_channels`. Clients that send only
+`whatsapp_remind_at` keep the previous meaning (WhatsApp). `reminder_sent_at` and
+`reminder_notification` record the dispatch; any relevant change resets them. The Celery
+Beat job is `agenda-reminders`. Telegram reminders use the linked chat with a generic text
+and the `/home/agenda` link.
+
+## WhatsApp through the Meta Cloud API
+
+When the saved `messaging/whatsapp` configuration uses provider `meta_cloud`, alerts and
+reminders are sent as approved templates (`settings.templates`: `{category: {language:
+name}}`, pt-BR fallback; no template → delivery skipped with the reason). Manual queue
+messages go as free text and only reach contacts inside Meta's 24-hour window.
+`GET/POST /api/v1/public/integrations/webhooks/meta-whatsapp/` answers the verification
+challenge (`verify_token`), validates `X-Hub-Signature-256` with `app_secret`, deduplicates
+status events, ignores out-of-order ones and confirms the operation (`delivered`/`failed`)
+and the notification delivery. Without a saved Meta configuration WPPConnect stays active.
+
+## Push (Expo and Web Push)
+
+- `POST /notifications/push-devices/ {token, platform, app_version, language, permission}`
+  registers the mobile device for the session user and organization (a token moves to the
+  new user; at most 10 active devices). `DELETE` with `{token}` removes it (sign-out);
+  `DELETE /notifications/push-devices/<id>/` removes the user's own device or browser.
+  `GET` returns `{devices, browsers}` without tokens.
+- Deliveries use channel `mobile_push` (Expo) and `web_push` (`WebPushProvider`), follow
+  `policy.py` and `push_enabled` per category (marketing starts off), and record one
+  `IntegrationOperation` per device. Push text never carries financial values. Expo
+  receipts are confirmed every 15 minutes (`push-receipts`); `DeviceNotRegistered`
+  deactivates the device; tickets without a receipt after 24 h become `unknown`.
+- `/platform/push/overview/`, `users/?q=`, `devices/<id>/test/`, `pause/ {provider, paused}`
+  and `receipts/` power `/platform → Push` (pause skips deliveries with a reason).
+
+## Plan payments: methods, gateway per organization and reminders
+
+- Enabled methods live in the gateway configuration (`options.methods`: `pix`, `boleto`,
+  `credit_card`). Charges use the customer preference when enabled, else the first enabled
+  method; the generic Asaas `any` is never used. `GET /organizations/me/` returns
+  `subscription.payment_methods`; payment pages and the preference accept only those.
+- `Subscription.payment_gateway` (empty = platform default, Asaas) selects the gateway of the
+  next invoices; issued invoices keep theirs (`Payment.provider`). `GET/PATCH
+  /platform/organizations/<id>/payment-gateway/` changes it (and the reminder settings); the
+  reviewed batch action `change_gateway` takes `payload.payment_gateway` and a reason.
+- `billing-invoice-reminders` (daily, 08:00) e-mails organization administrators
+  `payment_reminder_days` (default 5) before an open invoice is due, once per invoice and
+  lead time. Skipped when disabled in `/platform`, paid, zero total, fully exempt or the
+  organization is inactive.
+
+## Monthly milk closing
+
+`GET /livestock/milk-closings/?month=AAAA-MM&farm=<id>` (manager/admin, own organization)
+returns indicators (volume produced, discarded, milk revenue, feed cost, feed cost per liter,
+`null` when volume is zero), pending items (days without milk, collections without price,
+feed without cost), rules and source lines. Sources: milkings and daily totals, tank
+collections (not cancelled) and the feed part of `cattle_cost_report` with
+`exact_purposes=["dairy"]`. `POST /` `{month, farm}` opens the closing;
+`POST /<id>/review|adjustments|remove-adjustment|close|reopen/` move it through
+open → review → closed. Adjustments and reopening need a justification of at least 10
+characters; `close`/`review`/`reopen` take `expected_version` (`400` on mismatch). Closing
+freezes values and rules in `snapshot`; reopening stores the previous version in `history`.
+
+## Weighing idempotency (Mobile offline queue)
+
+`POST /livestock/cattle/animals|batches/<id>/register-weight/` accepts an optional
+`request_key` (UUID). A second call with the same key and target returns
+`200 {"id", "replayed": true}` without creating a record; the same key on another target
+returns `409`. The Mobile app sends a key with every individual weighing and queues weighings
+saved offline (draft state `pending`), sending them with the same key after reconnection;
+refusals become `conflict` and stay on the device for review.
+
+## AI assistant operations (platform)
+
+- `POST /ai/conversations/<id>/ask/ {question, async: true}` → `202 {message, pending}` when
+  `AI_QUEUE_ENABLED` (task `generate_answer` on `AI_QUEUE`, default `ai`); poll
+  `GET /ai/conversations/<id>/messages/<user message id>/` → `{status, error_code, detail, blocked,
+  message (assistant answer or null), quota}`. Without `async` the call stays synchronous (201).
+
+- Router: `AI_TOTAL_TIMEOUT_SECONDS` (40) per question split among attempts, cap = default
+  provider's `max_model_attempts` (fallback `AI_MAX_MODEL_ATTEMPTS`) for every provider, SDK
+  `max_retries=0`. Each `provider_attempts` row carries `error` (HTTP status, `timeout`,
+  `connection`, `budget`) and `latency_ms`; out-of-time failures store `error_code=timeout` in
+  both flows. Credentials: panel key first, environment fallback (`resolve_credential`).
+  Provider health (`last_health_*`) follows real answers.
+- `GET /platform/ai/dashboard/` adds `operations` (flows, providers with credential source and
+  moderation mode, routing plan, failures by model, quality by model, support config, alerts)
+  and `model_operations.daily_questions`; incidents carry flow, provider, model, attempts and
+  latency (never content). `GET /platform/ai/operations/` (staff) returns `operations` only
+  (mobile card). `POST /platform/ai/test/` (platform admin): fixed question through the router,
+  no conversation or quota; refreshes OpenRouter key balance. Beat `ai-operational-alerts`
+  e-mails new alerts to platform admins every 15 min (same alert at most every 2 h).
+
+## QR labels and field inspections
+
+- `GET/POST /farms/qr-labels/` (manager/admin): list (`?kind=&farm=&status=active|revoked|all`)
+  and issue `{kind: tank|asset|batch, object_id}`; one active label per item (issuing again
+  returns it). `POST /farms/qr-labels/<id>/revoke/ {reason}`, `POST .../replace/` (revokes and
+  issues a new token), `GET .../qr.svg` (QR of `FRONTEND_URL/q/<token>`).
+- `GET /farms/qr/<token>/` (any member): item, farm and `actions`; 404 unknown/other
+  organization, 410 revoked, 409 inactive item, 403 outside the user's segment or equipment for
+  operators. `GET/POST /farms/inspections/`: asset or batch inspection, idempotent by
+  `request_key` (replay answers 200 with the first record); notes required when the result is
+  not `ok`; future dates refused.
+
+## Weekly summary and first-operation checklist
+
+- `GET /reports/weekly-summary/?farm=<id>` (manager/admin): last complete week (Mon–Sun) vs.
+  the previous one: milk production, top 5 input consumption variations, open/new cattle
+  occurrences, items below minimum stock, payables due in 7 days and overdue tasks, each with
+  a `link`. The weekly e-mail digest embeds the same calculation (`as_text`).
+- `GET/POST /organizations/me/getting-started/` (manager/admin of organizations that went
+  through the first access): dairy steps `farm`, `dairy_animals`, `first_milk` computed from
+  confirmed records; `POST {action: "postpone"|"resume"|"dismiss"}`. The subscription keeps
+  `checklist_state`, `checklist_completed_at` and `first_operation_at`.
+

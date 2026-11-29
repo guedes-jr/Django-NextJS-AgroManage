@@ -14,6 +14,8 @@ import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,IconTile,InfoLi
 import {canReadTeam} from '../team/contracts';
 import {addressLine,canEditOrganization,canReadOrganization,invoiceState,safePaymentUrl,type InvoiceState,couponSchema,priceDiscounts} from './contracts';
 import {organizationMessages} from './messages';
+import {canManageBackup} from '../backup/contracts';
+import {backupMessages} from '../backup/messages';
 
 async function openWeb(){const site=parseApiUrl(process.env.EXPO_PUBLIC_SITE_URL??'https://fazendamais.com',__DEV__);if(!site)throw Error('site');await Linking.openURL(new URL('/home/settings',site).href);}
 export function OrganizationScreen(){
@@ -73,9 +75,10 @@ export function OrganizationScreen(){
    </>}
    {!!o.contacts.length&&<><SectionLabel title={t.contacts}/><InfoList rows={o.contacts.map(c=>[String(c.label??c.tipo??c.kind??'—'),String(c.value??c.valor??'—')] as [string,string])}/></>}
    {!!o.addresses.length&&<><SectionLabel title={t.addresses}/><InfoList rows={o.addresses.map((a,i)=>[String((a as Record<string,unknown>).label??i+1),addressLine(a as Record<string,unknown>)||t.none] as [string,string])}/></>}
-   {(editable&&!editing||(user&&canReadTeam(user)))&&<><SectionLabel title={t.edit}/><ActionGroup>
+   {(editable&&!editing||(user&&(canReadTeam(user)||canManageBackup(user.access.role))))&&<><SectionLabel title={t.edit}/><ActionGroup>
     {editable&&!editing&&<ActionRow label={t.edit} icon={<HomeIcon name="home" size={20} color={colors.primary}/>} onPress={()=>{setForm({name:o.name,email:o.email??'',phone:o.phone??''});setNotice(null);setEditing(true);}}/>}
     {user&&canReadTeam(user)&&<ActionRow label={t.team} icon={<HomeIcon name="group" size={20} color={colors.primary}/>} onPress={()=>router.push('/team')}/>}
+    {user&&canManageBackup(user.access.role)&&<ActionRow label={backupMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/backup')}/>}
    </ActionGroup></>}
    <WebFallback hint={t.webHint} label={t.web} failed={linkFailed?w.failedLink:undefined} onPress={()=>{setLinkFailed(false);void openWeb().catch(()=>setLinkFailed(true));}}/>
   </>}

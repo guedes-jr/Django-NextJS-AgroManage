@@ -1,4 +1,5 @@
 import {useState,type PropsWithChildren,type ReactNode} from 'react';
+import {monitorMessages} from './monitorMessages';
 import {Alert,Linking,Pressable,RefreshControl,ScrollView,Switch,Text,TextInput,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useLocalSearchParams,useRouter} from 'expo-router';
@@ -73,8 +74,15 @@ export function PlatformHomeScreen(){
     <ActionRow label={t.users} description={`${d.users.total} · ${d.users.active} ${t.userActive.toLowerCase()}`} onPress={()=>router.push('/platform/users')}/>
     {session&&canAnswerTickets(session.staff)&&<ActionRow label={t.tickets} description={d.support?`${d.support.active} · ${d.support.awaiting_team} ${t.awaitingTeam}`:undefined} onPress={()=>router.push('/platform/tickets')}/>}
     <ActionRow label={t.finance} description={`${t.mrr}: ${money(d.finance.mrr)}`} onPress={()=>router.push('/platform/finance')}/>
+    <ActionRow label={t.subscriptions} onPress={()=>router.push('/platform/subscriptions')}/>
+    <ActionRow label={t.agenda} onPress={()=>router.push('/platform/agenda')}/>
     <ActionRow label={t.catalog} onPress={()=>router.push('/platform/catalog')}/>
+    <ActionRow label={t.platformSettings} onPress={()=>router.push('/platform/settings')}/>
+    {session&&canManagePlatform(session.staff)&&<ActionRow label={t.wikiAdmin} description={t.wikiWebHint} onPress={()=>{setLinkFailed(false);void openWeb('/platform/wiki').catch(()=>setLinkFailed(true));}}/>}
     <ActionRow label={t.audit} onPress={()=>router.push('/platform/audit')}/>
+    <ActionRow label={monitorMessages[language].integrations} onPress={()=>router.push('/platform/integrations')}/>
+    <ActionRow label={monitorMessages[language].activation} onPress={()=>router.push('/platform/activation')}/>
+    <ActionRow label={monitorMessages[language].backups} onPress={()=>router.push('/platform/backups')}/>
    </ActionGroup>
   </>}
   {linkFailed&&<Notice tone="danger" text={t.error}/>}
@@ -86,6 +94,26 @@ export function PlatformHomeScreen(){
  </PlatformShell>;
 }
 
+export function PlatformAgendaScreen(){
+ const {session,controller,language,t}=usePlatform();const router=useRouter();
+ const [month,setMonth]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1);});
+ const [chart,setChart]=useState(false);
+ const iso=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+ const q=useQuery({queryKey:['platform-agenda',iso(month)],enabled:!!session,queryFn:async({signal})=>{
+  const rows=[];let page=1;let next=true;
+  while(next){const result=await controller.platform((api,tokens,lang)=>api.platformInvoices(tokens,lang,{page,status:'',search:'',date_from:iso(month),date_to:iso(new Date(month.getFullYear(),month.getMonth()+1,0))},signal));rows.push(...result.results);next=!!result.next;page++;}return rows;
+ }});
+ const money=(n:number)=>new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(n);
+ const days=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
+ const daily=Array.from({length:days},(_,i)=>(q.data??[]).filter(row=>row.due_date===iso(new Date(month.getFullYear(),month.getMonth(),i+1))));
+ const totals=daily.map(rows=>rows.reduce((sum,row)=>sum+(row.status==='void'?0:Number(row.amount_due)),0));const max=Math.max(1,...totals);
+ return <PlatformShell title={t.agenda} onBack={()=>router.canGoBack()?router.back():router.replace('/platform')} refresh={()=>q.refetch()}>
+  <Text style={typo.body}>{t.agendaHint}</Text><View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:space.sm}}><AgendaButton label={t.previous} onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}/><Text style={{...typo.body,flex:1,textAlign:'center'}}>{month.toLocaleDateString(language,{month:'long',year:'numeric'})}</Text><AgendaButton label={t.next} onPress={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}/></View>
+  <FilterChips value={chart?'chart':'list'} onChange={v=>setChart(v==='chart')} options={[{value:'list',label:t.agendaList},{value:'chart',label:t.agendaChart}]}/>
+  {q.isPending?<SkeletonList/>:q.isError?<ErrorState message={t.error} language={language} onRetry={()=>void q.refetch()}/>:<><Text style={typo.body}>{t.amountDue}: {money(totals.reduce((a,b)=>a+b,0))}</Text>{!q.data.length?<EmptyState title={t.empty}/>:chart?totals.map((total,i)=>total>0&&<View key={i} style={{gap:4,marginVertical:space.xs}}><Text style={typo.meta}>{i+1} · {money(total)}</Text><View style={{height:10,width:`${total/max*100}%`,backgroundColor:colors.primary,borderRadius:5}}/></View>):q.data.map(row=><ListRow key={row.id} title={row.organization_name||row.number} meta={`${t.due}: ${row.due_date}`} subtitle={`${row.status_display} · ${money(Number(row.amount_due))}`} onPress={()=>router.push('/platform/finance')}/>)}</>}
+ </PlatformShell>;
+}
+
 export function Pager({page,hasPrevious,hasNext,onChange,t}:{page:number;hasPrevious:boolean;hasNext:boolean;onChange:(page:number)=>void;t:typeof platformMessages['pt-BR']}){
  if(!hasPrevious&&!hasNext)return null;
  return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:space.sm,marginTop:space.md}}>
@@ -93,6 +121,18 @@ export function Pager({page,hasPrevious,hasNext,onChange,t}:{page:number;hasPrev
   <Text style={typo.meta}>{t.page.replace('{page}',String(page))}</Text>
   <AgendaButton label={t.next} disabled={!hasNext} onPress={()=>onChange(page+1)}/>
  </View>;
+}
+
+export function PlatformSubscriptionsScreen(){
+ const {session,controller,language,t}=usePlatform();const router=useRouter();
+ const [search,setSearch]=useState('');const [status,setStatus]=useState('');const [page,setPage]=useState(1);
+ const q=useQuery({queryKey:['platform-subscriptions',search,status,page],enabled:!!session,queryFn:({signal})=>controller.platform((api,tokens,lang)=>api.platformSubscriptions(tokens,lang,{page,search,status},signal))});
+ return <PlatformShell title={t.subscriptions} onBack={()=>router.canGoBack()?router.back():router.replace('/platform')} refresh={()=>q.refetch()}>
+  <SearchBar value={search} onChange={value=>{setSearch(value);setPage(1);}} placeholder={t.searchSubscriptions} language={language}/>
+  <FilterChips value={status} onChange={value=>{setStatus(value);setPage(1);}} options={[{value:'',label:t.all},...(['trialing','active','past_due','suspended','cancelled'] as const).map(value=>({value,label:t.subscriptionStatuses[value]??value}))]}/>
+  {q.isPending?<SkeletonList/>:q.isError?<ErrorState message={t.error} language={language} onRetry={()=>void q.refetch()}/>:!q.data.results.length?<EmptyState title={t.empty}/>:<>{q.data.results.map(row=>{const lines=row.price.lines;const segments=lines.filter(line=>line.segment_code).map(line=>`${line.name} · ${line.tier_label}${line.on_request?` · ${t.quote}`:''}`);const total=new Intl.NumberFormat(language,{style:'currency',currency:row.price.currency}).format(Number(row.price.total));return <ListRow key={row.id} title={row.organization_name} meta={`${row.status_display} · ${row.billing_cycle_display}`} subtitle={`${segments.join(', ')||t.noActiveSegments}${lines.some(line=>!line.segment_code)?` · ${t.legacyCharge}`:''} · ${total}${lines.some(line=>line.on_request)?` · ${t.partialAmount}`:''}`} onPress={()=>router.push(`/platform/organizations/${row.organization}`)}/>;})}<Pager page={page} hasPrevious={!!q.data.previous} hasNext={!!q.data.next} onChange={setPage} t={t}/></>}
+  <Notice tone="neutral" text={t.subscriptionEditHint}/>
+ </PlatformShell>;
 }
 
 const statusTone=(status:PlatformOrganization['status'])=>status==='active'?'success' as const:status==='suspended'?'danger' as const:'neutral' as const;

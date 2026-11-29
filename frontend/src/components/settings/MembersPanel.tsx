@@ -194,6 +194,7 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
               <span><strong>{t(roleLabelKey[role])}</strong><small>{t(roleDescKey[role])}</small></span>
             </label>)}
           </div>
+          <p className="settings-note mt-2 mb-0">{t("members.form.externalChannelsNote")}</p>
         </fieldset>
         {scopedRoles.includes(form.role) && <OperatorScopeOptions role={form.role} value={form} disabled={saving} onChange={value => setForm({ ...form, ...value })}/>}
         {!editing && <fieldset>

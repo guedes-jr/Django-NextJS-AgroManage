@@ -104,9 +104,12 @@ def collect_operational_notifications():
             telegramconnection__bot_username=bot_username(),
             telegramconnection__chat_id__isnull=False,
         )
+    from .policy import EXTERNAL_CHANNEL_ROLES
+
     users = (
         User.objects.filter(
             recipients,
+            role__in=EXTERNAL_CHANNEL_ROLES,
             is_active=True,
             organization__is_active=True,
             organization__recovery_isolated=False,
@@ -154,12 +157,11 @@ def collect_operational_notifications():
                 ).values_list("code", flat=True)
             )
         codes = organization_codes[user.organization_id]
+        # Veterinarians only get the species enabled for them in Membros.
         allowed = (
-            [s.code for s in user.allowed_livestock.all()]
-            if user.role == "operator"
+            [s.code for s in user.allowed_livestock.all() if s.code in codes]
+            if user.role == "veterinarian"
             else codes
-            if user.role in ["admin", "manager"]
-            else []
         )
         for code in allowed:
             whatsapp_allowed = whatsapp_opted_in and whatsapp_on(user.organization, code)

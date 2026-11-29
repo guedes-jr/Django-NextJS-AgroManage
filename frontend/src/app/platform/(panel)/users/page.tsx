@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { ChevronRight, Search, Users } from "lucide-react";
+import { Settings, Search, Users } from "lucide-react";
 
 import { getOrganizationErrorMessage } from "@/services/organizationInvitations";
 import { platformService } from "@/services/platformApi";
@@ -76,7 +76,7 @@ export default function PlatformUsersPage() {
             <td><span className="platform-pill">{user.role_display}</span>{user.organization_responsible && <div className="small text-muted mt-1">Responsável</div>}</td>
             <td><span className={`platform-pill ${user.is_active ? "success" : "danger"}`}>{user.is_active ? "Ativo" : "Bloqueado"}</span>{user.force_password_change && <div className="small text-muted mt-1">Troca de senha pendente</div>}</td>
             <td className="text-muted small tabular-nums">{user.last_login ? new Date(user.last_login).toLocaleString("pt-BR") : "Nunca acessou"}</td>
-            <td className="text-end"><Link href={`/platform/users/${user.id}`} className="btn btn-outline-secondary btn-sm" onClick={event => event.stopPropagation()}>Gerenciar<ChevronRight size={14}/></Link></td>
+            <td className="text-end"><Link href={`/platform/users/${user.id}`} className="platform-icon-action" title="Gerenciar usuário" aria-label={`Gerenciar ${user.full_name || user.email}`} onClick={event => event.stopPropagation()}><Settings size={17} aria-hidden="true"/></Link></td>
           </tr>) : <tr><td colSpan={6} className="text-center text-muted py-5">{hasFilters ? "Nenhum usuário corresponde aos filtros." : "Nenhum usuário cadastrado."}</td></tr>}
         </tbody>
       </table></div>}

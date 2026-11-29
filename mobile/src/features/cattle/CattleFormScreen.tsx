@@ -14,7 +14,11 @@ import { AgendaButton, Busy, styles as s } from '../agenda/ui';
 import { AgendaFormShell as AgendaShell } from '../workspace/AppShell';
 import { AuthFailure } from '../../services/authApi';
 import { cattleFormMessages } from './formMessages';
-import { useLocalDraft } from '../drafts/useLocalDraft';
+import { draftStore, useDraftScope, useLocalDraft } from '../drafts/useLocalDraft';
+import { notifyDrafts } from '../drafts/store';
+import { queueWeight } from '../offline/weightOutbox';
+import { outboxMessages } from '../offline/outboxMessages';
+import { randomUUID } from 'expo-crypto';
 import { DraftNotice } from '../drafts/DraftScreens';
 import { textDraft } from '../drafts/contracts';
 import { cattleMessages, cattleLabel } from './messages';
@@ -107,8 +111,18 @@ function WeightEditor({route,record,today,timezone}:{route:Route;record:CattleAn
   const {control,handleSubmit,formState:{isDirty,isSubmitting,errors}}=useForm<WeightInput>({resolver:zodResolver(weightInputSchema(today,record.entry_date)),defaultValues:{weight_kg:'',weighing_date:today,notes:''}});
   const mutation=useMutationState(isDirty,isSubmitting,route.production);
   useEffect(()=>{if(mutation.saved){if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]/[id]',params:{production:route.production,id:record.id,kind:route.kind}});}},[mutation.saved,router,route.production,route.kind,record.id]);
+  // One key per form: a retry after an unconfirmed send or a queued send never duplicates the weighing.
+  const [requestKey]=useState(()=>randomUUID());
+  const {state}=useAuth();const scope=useDraftScope();const offline=state.status==='signedIn'&&!!state.offline;
+  const farmId='farm' in record?record.farm:record.farm_id;
+  const queue=async(values:WeightInput)=>{
+    if(!scope)return;
+    try{await queueWeight(draftStore,scope,{request_key:requestKey,kind:route.kind,id:record.id,production:route.production,farm:farmId,label:('identifier' in record?record.identifier:record.batch_code).slice(0,120),values:{weight_kg:values.weight_kg,weighing_date:values.weighing_date,notes:values.notes??''}},record.farm_name??'');notifyDrafts();mutation.finish();}
+    catch{mutation.invalid();}
+  };
   const persist=async(values:WeightInput)=>{
-    const result=await mutation.execute(()=>controller.recordCattleWeight(route.kind,record.id,route.production,'farm' in record?record.farm:record.farm_id,values));
+    if(offline){await queue(values);return;}
+    const result=await mutation.execute(()=>controller.recordCattleWeight(route.kind,record.id,route.production,farmId,values,requestKey));
     if(result){mutation.finish();void client.invalidateQueries({queryKey:['cattle']});void client.invalidateQueries({queryKey:['cattle-detail']});void client.invalidateQueries({queryKey:['cattle-history']});void client.invalidateQueries({queryKey:['cattle-overview']});}
   };
   const disabled=isSubmitting||mutation.uncertain||mutation.saved;
@@ -116,6 +130,7 @@ function WeightEditor({route,record,today,timezone}:{route:Route;record:CattleAn
   return <AgendaShell title={f.weigh} backLabel={w.back} onBack={mutation.back}><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
     <View style={s.card}><Text style={s.title}>{'identifier' in record?record.identifier:record.batch_code}</Text><Text style={s.body}>{record.farm_name}</Text></View><Text style={s.muted}>{f.timezone} {timezone}</Text><Text style={s.muted}>{f.weightHint}</Text>
     {input('weight_kg',f.weight)}{input('weighing_date',f.weightDate)}{input('notes',t.notes,true)}{!!mutation.message&&<Text accessibilityRole="alert" style={s.error}>{mutation.message}</Text>}
-    <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:f.save} disabled={disabled} onPress={()=>{void handleSubmit(persist,mutation.invalid)();}}/>{mutation.uncertain&&<AgendaButton label={f.reconcile} onPress={mutation.review}/>}
+    {offline&&<Text style={s.muted}>{outboxMessages[language].offlineNote}</Text>}
+    <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:offline?outboxMessages[language].queue:f.save} disabled={disabled} onPress={()=>{void handleSubmit(persist,mutation.invalid)();}}/>{mutation.uncertain&&<AgendaButton label={f.reconcile} onPress={mutation.review}/>}
   </ScrollView></KeyboardAvoidingView></AgendaShell>;
 }

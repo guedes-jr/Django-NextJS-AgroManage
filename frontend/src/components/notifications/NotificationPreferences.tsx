@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Save, Loader2, Bell, Package, Beef, Receipt, FileText, MessageCircle } from "lucide-react";
 import notificationService, { NotificationPreference } from "@/services/notificationService";
 import TelegramPreferences from "./TelegramPreferences";
+import PushDevicesList from "./PushDevicesList";
 import pushService from "@/services/pushNotificationService";
 import { useOrganizationLocale } from "@/lib/locale";
 
@@ -40,7 +41,7 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
     setSaving(true);
     try {
       await notificationService.updatePreferences(preferences);
-      if (preferences.push_notifications) await pushService.requestPermission();
+      if (preferences.push_notifications && preferences.external_channels?.allowed !== false) await pushService.requestPermission();
       onSuccess?.(t("notificationPreferences.saveSuccess"));
     } catch (err) {
       console.error("Error saving preferences:", err);
@@ -59,6 +60,8 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
   }
 
   if (!preferences) return null;
+  // E-mail, browser push, WhatsApp and Telegram are offered only to roles allowed by the backend.
+  const externalAllowed = preferences.external_channels?.allowed !== false;
 
   return (
     <div className="notification-preferences">
@@ -66,6 +69,10 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
         <label className="form-check"><input type="checkbox" className="form-check-input" checked={preferences.marketing_alerts} onChange={event => setPreferences({ ...preferences, marketing_alerts: event.target.checked })} />{t("notificationPreferences.marketing")}</label>
         <p className="small text-muted mt-2 mb-0">{t("notificationPreferences.marketingNote")}</p>
       </div>
+      {!externalAllowed && <div className="dashboard-card p-4 mb-4" role="note">
+        <p className="small text-muted mb-0">{t("notificationPreferences.externalBlocked")}</p>
+      </div>}
+      {externalAllowed && <>
       <div className="dashboard-card p-4 border-dashed mb-4">
         <div className="d-flex align-items-center gap-3 mb-3">
           <div className="icon-box bg-primary/10 text-primary rounded-xl p-2">
@@ -114,6 +121,8 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
         enabled={preferences.telegram_reproductive_alerts ?? false}
         onChange={enabled => setPreferences({ ...preferences, telegram_reproductive_alerts: enabled })}
       />
+      <PushDevicesList />
+      </>}
 
       <div className="dashboard-card p-4 border-dashed mb-4">
         <div className="d-flex align-items-center gap-3 mb-3">
@@ -211,7 +220,7 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
         </div>
       </div>
 
-      <div className="dashboard-card p-4 border-dashed mb-4">
+      {externalAllowed && <div className="dashboard-card p-4 border-dashed mb-4">
         <div className="mb-3">
           <label className="form-label small fw-bold">{t("notificationPreferences.frequency")}</label>
           <select
@@ -229,7 +238,7 @@ export default function NotificationPreferences({ onSuccess, onError }: Props) {
             {preferences.frequency === "weekly" && t("notificationPreferences.weeklyDescription")}
           </p>
         </div>
-      </div>
+      </div>}
 
       <div className="d-flex justify-content-end mt-4">
         <button 

@@ -1,3 +1,4 @@
+import {draftStates,type DraftState} from '../../features/drafts/contracts';
 import {localDatabase as database} from './database';
 import {draftFeatures,draftRouteSchema,type DraftFeature,type DraftRecord} from '../../features/drafts/contracts';
 import type {DraftStore} from '../../features/drafts/store';
@@ -6,7 +7,7 @@ type Row={id:string;scope:string;feature:string;context:string;form_version:numb
 function toRecord(row:Row):DraftRecord|null{
  if(!(row.feature in draftFeatures))return null;
  let route;try{route=draftRouteSchema.parse(JSON.parse(row.route));}catch{return null;}
- return {id:row.id,scope:row.scope,feature:row.feature as DraftFeature,context:row.context,formVersion:row.form_version,state:row.state==='unconfirmed'?'unconfirmed':'draft',title:row.title,route,payload:row.payload,createdAt:row.created_at,updatedAt:row.updated_at};
+ return {id:row.id,scope:row.scope,feature:row.feature as DraftFeature,context:row.context,formVersion:row.form_version,state:(draftStates as readonly string[]).includes(row.state)?row.state as DraftState:'draft',title:row.title,route,payload:row.payload,createdAt:row.created_at,updatedAt:row.updated_at};
 }
 
 export function createDraftStore():DraftStore{

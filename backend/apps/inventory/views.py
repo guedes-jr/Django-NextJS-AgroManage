@@ -9,12 +9,12 @@ from django.db.models import Case, IntegerField, Q, Sum, Value, When
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
 from rest_framework import viewsets, status, exceptions
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django.utils.text import slugify
 from apps.organizations.models import Organization
-from common.permissions import OrganizationRolePermission
+from common.permissions import IsTenantAccessAllowed, OrganizationRolePermission
 
 from .models import (
     AlertaEstoque,
@@ -1383,3 +1383,15 @@ class ConsumoRacaoViewSet(viewsets.ModelViewSet):
             ],
             "latest_entries": latest
         })
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([IsTenantAccessAllowed])
+def planned_purchase(request, item_id):
+    """POST {expected_date, quantity?, notes?}: plan (or update) the purchase of the item. DELETE: cancel."""
+    from . import planned_purchases as service
+
+    if request.method == "DELETE":
+        service.cancel(request.user, item_id)
+        return Response(status=204)
+    return Response(service.describe(service.schedule(request.user, item_id, request.data)), status=201)

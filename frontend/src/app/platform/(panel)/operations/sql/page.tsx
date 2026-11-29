@@ -60,10 +60,10 @@ export default function SqlConsolePage() {
 
   return (
     <>
-      <div className="mb-4">
-        <div className="platform-label mb-2">Ferramenta de desenvolvedor</div>
-        <h1 className="h2 fw-bold mb-1">Console SQL somente leitura</h1>
-        <p className="text-muted mb-0">Uma instrução SELECT/WITH por vez, timeout de 3 segundos e até 200 linhas.</p>
+      <div className="platform-page-header">
+        <div><div className="platform-label">Ferramenta de desenvolvedor</div>
+        <h1>Console SQL somente leitura</h1>
+        <p>Uma instrução SELECT/WITH por vez, timeout de 3 segundos e até 200 linhas.</p></div>
       </div>
 
       <div className="alert alert-warning d-flex gap-2"><ShieldCheck size={20} className="flex-shrink-0" />As consultas e tentativas rejeitadas são auditadas. Valores literais são ocultados no histórico.</div>

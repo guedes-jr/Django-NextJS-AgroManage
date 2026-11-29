@@ -389,6 +389,8 @@ class OrganizationBatch(BaseModel):
     confirmed_at = models.DateTimeField(null=True)
     completed_at = models.DateTimeField(null=True)
     parent = models.ForeignKey("self", null=True, on_delete=models.PROTECT)
+    # Action parameters frozen at review time (e.g. the target gateway of change_gateway).
+    payload = models.JSONField(default=dict, blank=True)
 
 
 class OrganizationBatchItem(BaseModel):

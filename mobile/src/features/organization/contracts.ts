@@ -34,6 +34,11 @@ export const planInvoicesSchema=z.object({subscription_status:s,results:z.array(
 }).passthrough())});
 export type PlanInvoices=z.infer<typeof planInvoicesSchema>;
 export const paymentMethods=['pix','boleto','credit_card'] as const;
+/** Methods enabled in the organization's gateway (``subscription.payment_methods``); all when the API does not send them. */
+export function enabledPaymentMethods(subscription:unknown){
+  const value=(subscription as {payment_methods?:unknown}|null|undefined)?.payment_methods;
+  return Array.isArray(value)?paymentMethods.filter(method=>value.includes(method)):[...paymentMethods];
+}
 export type PaymentMethod=typeof paymentMethods[number];
 /** GET organizations/me/invoices/<id>/payment/?method=: links and codes from the gateway. */
 export const invoicePaymentSchema=z.object({method:z.enum(paymentMethods),amount:z.string(),payment_url:z.string().optional().default(''),bank_slip_url:z.string().optional().default(''),

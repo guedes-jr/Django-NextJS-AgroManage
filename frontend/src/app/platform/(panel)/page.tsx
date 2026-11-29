@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
+  Settings,
   Activity,
   Building2,
   CalendarCheck2,
@@ -23,13 +24,6 @@ import {
 
 import { platformService } from "@/services/platformApi";
 import type { PlatformDashboard } from "@/types/platform";
-
-const PLAN_NAMES: Record<string, string> = {
-  basic: "Básico",
-  starter: "Inicial",
-  professional: "Profissional",
-  enterprise: "Empresarial",
-};
 
 const PLAN_COLORS = ["#16803c", "#2f9e57", "#63b77c", "#a4d4af", "#dcecdf"];
 
@@ -63,12 +57,12 @@ export default function PlatformDashboardPage() {
 
   const planData = useMemo(() => {
     if (!data) return [];
-    return [...data.organizations.by_plan]
-      .sort((a, b) => b.total - a.total)
+    return [...data.segments]
+      .sort((a, b) => b.organizations - a.organizations)
       .map((item, index) => ({
         ...item,
-        label: PLAN_NAMES[item.plan] || item.plan,
-        percent: percentage(item.total, data.organizations.total),
+        label: item.name,
+        percent: percentage(item.organizations, data.organizations.total),
         color: PLAN_COLORS[index % PLAN_COLORS.length],
       }));
   }, [data]);
@@ -204,26 +198,23 @@ export default function PlatformDashboardPage() {
       <section className="platform-insight-grid">
         <article className="platform-dashboard-panel platform-plan-panel">
           <header className="platform-panel-heading">
-            <div><span className="platform-panel-kicker">Carteira de clientes</span><h2>Distribuição por plano</h2></div>
+            <div><span className="platform-panel-kicker">Carteira de clientes</span><h2>Organizações por segmento</h2><small className="text-muted">Uma organização pode contratar mais de um segmento.</small></div>
             <div className="platform-panel-total"><strong>{data.organizations.total}</strong><span>organizações</span></div>
           </header>
 
           {planData.length ? (
             <>
-              <div className="platform-plan-stacked" aria-label="Distribuição percentual por plano">
-                {planData.map((plan) => <span key={plan.plan} style={{ width: `${plan.percent}%`, background: plan.color }} title={`${plan.label}: ${plan.percent}%`} />)}
-              </div>
               <div className="platform-plan-list">
                 {planData.map((plan) => (
-                  <div className="platform-plan-row" key={plan.plan}>
+                  <div className="platform-plan-row" key={plan.code}>
                     <div className="platform-plan-name"><i style={{ background: plan.color }} /><span>{plan.label}</span></div>
                     <div className="platform-plan-bar"><span style={{ width: `${plan.percent}%`, background: plan.color }} /></div>
-                    <strong>{plan.total}</strong><small>{plan.percent}%</small>
+                    <strong>{plan.organizations}</strong><small>{plan.percent}%</small>
                   </div>
                 ))}
               </div>
             </>
-          ) : <div className="platform-panel-empty">Nenhum plano em uso no momento.</div>}
+          ) : <div className="platform-panel-empty">Nenhum segmento em uso no momento.</div>}
         </article>
 
         <article className="platform-dashboard-panel platform-health-panel">
@@ -252,7 +243,7 @@ export default function PlatformDashboardPage() {
       </section>
 
       <section className="platform-dashboard-panel platform-segments-panel">
-        <header className="platform-panel-heading"><div><span className="platform-panel-kicker">Resultados por segmento</span><h2>Desempenho das carteiras por plano</h2></div><Link href="/platform/plans" className="platform-inline-action">Gerenciar planos <ArrowRight size={15}/></Link></header>
+        <header className="platform-panel-heading"><div><span className="platform-panel-kicker">Resultados por segmento</span><h2>Desempenho das carteiras por segmento</h2></div><Link href="/platform/plans" className="platform-icon-action" title="Gerenciar assinaturas" aria-label="Gerenciar assinaturas"><Settings size={17} aria-hidden="true"/></Link></header>
         {data.segments.length ? <div className="platform-segments-grid">{data.segments.map((segment,index)=>{
           const organizationRate=percentage(segment.active_organizations,segment.organizations);
           const userRate=percentage(segment.active_users,segment.users);
@@ -303,7 +294,7 @@ export default function PlatformDashboardPage() {
           <div className="platform-shortcut-list">
             <Link href="/platform/organizations"><Building2 size={19} /><span><strong>Organizações</strong><small>Cadastros e acessos</small></span><ArrowRight size={17} /></Link>
             <Link href="/platform/users"><Users size={19} /><span><strong>Usuários</strong><small>Contas e vínculos</small></span><ArrowRight size={17} /></Link>
-            <Link href="/platform/plans"><Layers3 size={19} /><span><strong>Planos</strong><small>Assinaturas e limites</small></span><ArrowRight size={17} /></Link>
+            <Link href="/platform/plans"><Layers3 size={19} /><span><strong>Assinaturas</strong><small>Segmentos e cobranças</small></span><ArrowRight size={17} /></Link>
           </div>
         </article>
       </section>

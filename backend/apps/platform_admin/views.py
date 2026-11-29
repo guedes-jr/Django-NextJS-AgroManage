@@ -40,6 +40,7 @@ from apps.ai_assistant.models import (
     AIConversation, AIFeedback, AIMessage, AIModel, AIModelSyncRun,
     AIProviderConfiguration, AIUsage,
 )
+from apps.ai_assistant.services import operations as ai_operations
 from apps.ai_assistant.tasks import sync_opencode_zen_models_task
 from apps.ai_assistant.services.model_catalog import sync_openrouter_models
 from apps.ai_assistant.services.providers import AIConfigurationError, AIProviderError
@@ -167,7 +168,9 @@ def whatsapp_web_reconnect(request):
     data, detail = _wpp_request("start-session", method="POST", payload={"waitQrCode": False})
     if detail:
         return Response({"detail": detail}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-    record_platform_action(request=request, action="whatsapp.session_reconnected", object_type="WhatsAppWeb", object_id=settings.WPP_CONNECT_SESSION, description="Reconexão da sessão WhatsApp solicitada.")
+    from apps.integrations.providers.wppconnect import connection_values
+
+    record_platform_action(request=request, action="whatsapp.session_reconnected", object_type="WhatsAppWeb", object_id=connection_values()["session"], description="Reconexão da sessão WhatsApp solicitada.")
     return Response({"status": data.get("status"), "qrcode": data.get("qrcode")})
 
 
@@ -449,11 +452,17 @@ def ai_dashboard(request):
         {
             "id": str(item.id), "organization": item.conversation.organization.name,
             "subject": item.conversation.get_subject_display(), "role": item.get_role_display(),
-            "status": item.status, "error_code": item.error_code,
+            "flow": "support" if item.conversation.subject == AIConversation.Subject.SUPPORT else "assistant",
+            "status": item.status, "error_code": item.error_code or ("blocked" if item.status == AIMessage.Status.BLOCKED else ""),
+            # Context without content: who answered (or tried), the attempts and the time.
+            "provider": item.provider or next((row.get("provider") for row in reversed(item.provider_attempts or []) if row.get("provider")), ""),
+            "model": item.model or next((row.get("model") for row in reversed(item.provider_attempts or []) if row.get("model")), ""),
+            "attempts": [{key: row.get(key) for key in ("provider", "model", "status", "error", "latency_ms")} for row in (item.provider_attempts or [])],
+            "latency_ms": item.latency_ms,
             "created_at": item.created_at.isoformat(),
         }
         for item in messages.filter(status__in=[AIMessage.Status.BLOCKED, AIMessage.Status.FAILED])
-        .select_related("conversation__organization").order_by("-created_at")[:20]
+        .select_related("conversation__organization").order_by("-created_at")[:50]
     ]
     subjects = [
         {"subject": row["subject"], "label": dict(AIConversation.Subject.choices).get(row["subject"], row["subject"]), "total": row["total"]}
@@ -480,7 +489,27 @@ def ai_dashboard(request):
         "organizations": organization_rows,
         "incidents": incidents,
         "model_operations": get_ai_operations_snapshot(period_start=month_start),
+        "operations": ai_operations.snapshot(),
     })
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformStaff])
+def ai_operations_view(request):
+    """Operational state only (flows, alerts, providers): the mobile platform card reads this."""
+    return Response(ai_operations.snapshot())
+
+
+@api_view(["POST"])
+@permission_classes([IsPlatformAdmin])
+def ai_test_now(request):
+    """Fixed question through the router, without conversation or quota; shows every attempt."""
+    result = ai_operations.test_now()
+    record_platform_action(
+        request=request, action="ai.test_now", object_type="AIProviderConfiguration", object_id="router",
+        description="Teste do Assistente IA: " + ("concluído" if result["ok"] else f"falhou ({result.get('reason')})"),
+    )
+    return Response(result)
 
 
 @api_view(["PATCH"])
@@ -2333,3 +2362,16 @@ def approved_queries(request):
         description=f"Consulta aprovada {key} concluída com {result['row_count']} linhas.",
     )
     return Response({"execution_id": execution.id, **result})
+
+
+@api_view(["GET"])
+@permission_classes([IsPlatformStaff])
+def activation_report(request):
+    """Time to the first useful operation and return in the following week, per onboarding cohort."""
+    from .activation import report
+
+    try:
+        days = min(max(int(request.query_params.get("days", 90)), 7), 365)
+    except (TypeError, ValueError):
+        days = 90
+    return Response(report(days))

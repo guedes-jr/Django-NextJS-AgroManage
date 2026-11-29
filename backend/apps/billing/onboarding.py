@@ -156,7 +156,9 @@ def complete(organization, user, *, selections, billing_cycle, coupon="", accept
     subscription.started_at = now
     subscription.trial_ends_at = now + timedelta(days=trial_days())
     subscription.onboarding_completed_at = now
-    subscription.save(update_fields=["status", "started_at", "trial_ends_at", "onboarding_completed_at", "updated_at"])
+    # The founder (who completed the first access) gets the optional organization setup step.
+    subscription.setup_owner, subscription.setup_state = user, "pending"
+    subscription.save(update_fields=["status", "started_at", "trial_ends_at", "onboarding_completed_at", "setup_owner", "setup_state", "updated_at"])
     SubscriptionTermsAcceptance.objects.create(
         subscription=subscription, user=user, terms_version=TERMS_VERSION, accepted_at=now,
         ip_address=ip_address or None, user_agent=(user_agent or "")[:500],
@@ -168,8 +170,13 @@ def complete(organization, user, *, selections, billing_cycle, coupon="", accept
 
 
 def set_payment_method(subscription, method):
+    from .gateways.registry import enabled_methods_for
+
     if method not in PaymentMethod.values:
         raise ValidationError({"payment_method": "Escolha PIX, boleto ou cartão de crédito."})
+    enabled = enabled_methods_for(subscription.organization)
+    if enabled and method not in enabled:
+        raise ValidationError({"payment_method": "Esta forma de pagamento não está disponível para a sua assinatura."})
     subscription.preferred_payment_method = method
     subscription.save(update_fields=["preferred_payment_method", "updated_at"])
     return subscription
@@ -201,3 +208,15 @@ def subscribe(organization, *, payment_method=""):
         if invoice is not None:
             transaction.on_commit(lambda: recurring.charge_invoice(invoice))
     return subscription, invoice
+
+
+def finish_setup(subscription, user, action):
+    """``save``: setup confirmed; ``later``: postponed (edit later in Settings). Only the founder."""
+    if subscription.setup_owner_id != user.pk or subscription.setup_state != "pending":
+        raise ValidationError({"detail": "Esta etapa não está disponível para você."})
+    if action not in ("save", "later"):
+        raise ValidationError({"action": "Ação inválida."})
+    subscription.setup_state = "done" if action == "save" else "later"
+    subscription.save(update_fields=["setup_state", "updated_at"])
+    return subscription
+

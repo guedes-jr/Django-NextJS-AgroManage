@@ -70,6 +70,16 @@ def get_ai_operations_snapshot(*, period_start):
         .annotate(**consumption_aggregates()).order_by("-date")
     ]
 
+    # Daily chart of the panel: questions completed and failed (user messages) plus the cost of the day.
+    cost_by_day = {row["date"]: row["cost_usd"] for row in daily_usage}
+    daily_questions = [
+        {"date": row["date"].isoformat(), "completed": row["completed"], "failed": row["failed"], "cost_usd": cost_by_day.get(row["date"].isoformat())}
+        for row in AIMessage.objects.filter(created_at__date__gte=period_start, role=AIMessage.Role.USER)
+        .annotate(date=TruncDate("created_at")).values("date")
+        .annotate(completed=Count("id", filter=Q(status=AIMessage.Status.COMPLETED)),
+                  failed=Count("id", filter=Q(status__in=[AIMessage.Status.FAILED, AIMessage.Status.BLOCKED]))).order_by("date")
+    ]
+
     models = AIModel.objects.all()
     providers = AIProviderConfiguration.objects.all()
     default_provider = providers.filter(is_enabled=True, is_default=True).first()
@@ -146,5 +156,6 @@ def get_ai_operations_snapshot(*, period_start):
         "model_usage": usage_rows,
         "consumption": consumption,
         "daily_usage": daily_usage,
+        "daily_questions": daily_questions,
         "alerts": alerts,
     }

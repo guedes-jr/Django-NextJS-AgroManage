@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIRequestFactory, APITestCase, force_authenticate
 
@@ -19,7 +19,7 @@ from common.wppconnect import wpp_request
 
 @override_settings(WPP_CONNECT_URL="http://wpp.test", WPP_CONNECT_SESSION="test-session",
                    WPP_CONNECT_TOKEN="test-token", WPP_CONNECT_SECRET="")
-class WhatsAppFlowTests(SimpleTestCase):
+class WhatsAppFlowTests(TestCase):
     def call_view(self, view, method="get"):
         request = getattr(APIRequestFactory(), method)("/", {}, format="json")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True))
@@ -58,7 +58,7 @@ class WhatsAppFlowTests(SimpleTestCase):
         send_response = MagicMock()
         send_response.__enter__.return_value.read.return_value = b'{"status":"success"}'
         open_url.side_effect = [token_response, send_response]
-        notification = SimpleNamespace(user=SimpleNamespace(phone="81999990000", phone_is_whatsapp=True, receive_system_alerts=True), title="Vacina", message="Hoje")
+        notification = SimpleNamespace(pk=None, category="system", event_key="", user=SimpleNamespace(phone="81999990000", phone_is_whatsapp=True, receive_system_alerts=True, organization_id=None, notification_contact=lambda channel: "81999990000"), title="Vacina", message="Hoje")
         self.assertEqual(_send_whatsapp_web(notification), (True, ""))
         outbound = open_url.call_args_list[1].args[0]
         self.assertEqual(outbound.get_header("Authorization"), "Bearer generated-test-token")

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {actionLabel,canAnswerTickets,canManagePlatform,canReadAudit,canReadHealth,canRecordPayment,financeSummarySchema,nextStatuses,paymentInputSchema,platformDashboardSchema,platformOrganizationSchema,platformUserDraft,platformUserPayload,platformUserSchema,teamReplySchema} from '../src/features/platform/contracts';
+import {actionLabel,canAnswerTickets,canManagePlatform,canReadAudit,canReadHealth,canRecordPayment,financeSummarySchema,nextStatuses,paymentInputSchema,platformDashboardSchema,platformOrganizationSchema,platformSubscriptionPageSchema,platformUserDraft,platformUserPayload,platformUserSchema,teamReplySchema} from '../src/features/platform/contracts';
 import {platformMessages} from '../src/features/platform/messages';
+import axios from 'axios';
+import {createPlatformEndpoints} from '../src/services/platformApi';
 
 const staff=(role:string)=>({id:'s',email:'s@example.com',full_name:'S',role,role_display:'',mfa_required:false});
 
@@ -24,6 +26,40 @@ test('API payloads parse with optional blocks missing',()=>{
  assert.equal(platformOrganizationSchema.parse({id:'o',name:'Org',status:'suspended'}).users_count,0);
  const dashboard=platformDashboardSchema.parse({organizations:{total:3},users:{total:5},finance:{mrr:'10.5'}});
  assert.equal(dashboard.finance.mrr,'10.5');assert.equal(dashboard.support,undefined);
+});
+
+test('subscription preserves segment pricing and quote state',()=>{
+ const result=platformSubscriptionPageSchema.parse({count:1,next:null,previous:null,results:[{id:'s',organization:'o',organization_name:'Org',status:'active',status_display:'Ativa',billing_cycle_display:'Mensal',price:{currency:'BRL',total:'10.00',lines:[{segment_code:'suinocultura',name:'Suínos',tier_label:'Faixa 1',on_request:true}]}}]});
+ assert.equal(result.results[0]?.price.lines[0]?.on_request,true);
+ assert.equal(result.results[0]?.price.total,'10.00');
+});
+
+test('coupon search sends pagination and server filters',async()=>{
+ let params:unknown;
+ const http=axios.create({adapter:async config=>{params=config.params;return {data:{count:0,next:null,previous:null,results:[]},status:200,statusText:'OK',headers:{},config};}});
+ const api=createPlatformEndpoints(http,()=>({headers:{}}));
+ await api.platformCoupons({access:'token'},'pt-BR',undefined,{page:2,search:'VERAO',status:'false',kind:'percentage'});
+ assert.deepEqual(params,{page_size:25,page:2,search:'VERAO',is_active:'false',kind:'percentage'});
+});
+
+test('finance charts preserve aggregates and send the selected scope',async()=>{
+ let params:unknown;
+ const http=axios.create({adapter:async config=>{params=config.params;return {data:{receipts:[{month:'2026-01-01T00:00:00Z',amount:'12.50'}],distribution:[{status:'open',count:2,total:'90.00'}]},status:200,statusText:'OK',headers:{},config};}});
+ const api=createPlatformEndpoints(http,()=>({headers:{}}));
+ const result=await api.platformFinance({access:'token'},'pt-BR',undefined,{status:'open',search:'Org',date_from:'2026-01-01',date_to:'2026-01-31'});
+ assert.deepEqual(params,{status:'open',search:'Org',date_from:'2026-01-01',date_to:'2026-01-31'});
+ assert.equal(result.receipts[0]?.amount,'12.50');assert.equal(result.distribution[0]?.count,2);assert.equal(result.distribution[0]?.total,'90.00');
+});
+
+test('settings loads every page and disables the requested maintenance only',async()=>{
+ const calls:{url:string;method:string;data:unknown}[]=[];
+ const id='6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
+ const http=axios.create({adapter:async config=>{calls.push({url:config.url??'',method:config.method??'',data:config.data});const second=config.params?.page===2;const flag={id,key:'feature',name:'Feature',description:'',is_enabled:false,rollout_percentage:100};return {data:config.method==='patch'?{}:{count:2,next:config.url?.includes('feature-flags')&&!second?'next':null,previous:null,results:config.url?.includes('feature-flags')?[flag]:[]},status:200,statusText:'OK',headers:{},config};}});
+ const api=createPlatformEndpoints(http,()=>({headers:{}}));
+ const result=await api.platformSettings({access:'token'},'pt-BR');
+ assert.equal(result.flags.length,2);
+ await api.savePlatformSetting({access:'token'},'pt-BR','maintenance',{is_active:false},id);
+ assert.ok(calls.some(call=>call.url===`platform/maintenance/${id}/`&&call.method==='patch'&&JSON.parse(String(call.data)).is_active===false));
 });
 
 test('backoffice texts exist in the four languages',()=>{

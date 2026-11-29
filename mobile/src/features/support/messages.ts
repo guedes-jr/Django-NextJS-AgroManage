@@ -1,6 +1,6 @@
 import type {Language} from '../../i18n/messages';
 const pt={
- title:'Suporte',subtitle:'Seus chamados com a equipe Fazenda+',newTicket:'Abrir chamado',search:'Buscar pelo assunto',all:'Todos',empty:'Nenhum chamado encontrado.',
+ title:'Suporte',subtitle:'Seus chamados com a equipe Fazenda+',helpWiki:'Abrir central de ajuda no navegador',helpWikiError:'Não foi possível abrir a central de ajuda.',newTicket:'Abrir chamado',search:'Buscar pelo assunto',all:'Todos',empty:'Nenhum chamado encontrado.',
  statuses:{open:'Aberto',in_progress:'Em atendimento',waiting_customer:'Aguardando você',resolved:'Resolvido',closed:'Fechado'} as Record<string,string>,
  categories:{access:'Acesso',billing:'Cobrança',technical:'Problema técnico',question:'Dúvida',other:'Outro'} as Record<string,string>,
  priorities:{low:'Baixa',normal:'Normal',high:'Alta',urgent:'Urgente'} as Record<string,string>,
@@ -18,7 +18,7 @@ const pt={
 };
 type Copy=Omit<Record<keyof typeof pt,string>,'statuses'|'categories'|'priorities'>&{statuses:Record<string,string>;categories:Record<string,string>;priorities:Record<string,string>};
 const en:Copy={
- title:'Support',subtitle:'Your tickets with the Fazenda+ team',newTicket:'Open ticket',search:'Search by subject',all:'All',empty:'No tickets found.',
+ title:'Support',subtitle:'Your tickets with the Fazenda+ team',helpWiki:'Open help center in browser',helpWikiError:'Could not open the help center.',newTicket:'Open ticket',search:'Search by subject',all:'All',empty:'No tickets found.',
  statuses:{open:'Open',in_progress:'In progress',waiting_customer:'Waiting for you',resolved:'Resolved',closed:'Closed'},
  categories:{access:'Access',billing:'Billing',technical:'Technical issue',question:'Question',other:'Other'},
  priorities:{low:'Low',normal:'Normal',high:'High',urgent:'Urgent'},
@@ -35,7 +35,7 @@ const en:Copy={
  detail:'Ticket',
 };
 const es:Copy={
- title:'Soporte',subtitle:'Tus tickets con el equipo Fazenda+',newTicket:'Abrir ticket',search:'Buscar por asunto',all:'Todos',empty:'No se encontraron tickets.',
+ title:'Soporte',subtitle:'Tus tickets con el equipo Fazenda+',helpWiki:'Abrir centro de ayuda en el navegador',helpWikiError:'No se pudo abrir el centro de ayuda.',newTicket:'Abrir ticket',search:'Buscar por asunto',all:'Todos',empty:'No se encontraron tickets.',
  statuses:{open:'Abierto',in_progress:'En atención',waiting_customer:'Esperando tu respuesta',resolved:'Resuelto',closed:'Cerrado'},
  categories:{access:'Acceso',billing:'Cobro',technical:'Problema técnico',question:'Consulta',other:'Otro'},
  priorities:{low:'Baja',normal:'Normal',high:'Alta',urgent:'Urgente'},

@@ -11,8 +11,13 @@
   "dependencies": {
     "@lucide/lab": "^0.1.2",
     "@popperjs/core": "^2.11.8",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
     "axios": "^1.15.0",
     "bootstrap": "^5.3.8",
+    "cfb": "~1.2.2",
     "framer-motion": "^12.38.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
@@ -21,8 +26,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "recharts": "^3.8.1",
-    "xlsx": "^0.18.5",
-    "cfb": "~1.2.2"
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

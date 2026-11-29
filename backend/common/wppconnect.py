@@ -7,11 +7,17 @@ from urllib import error as urlerror
 from urllib import request as urlrequest
 from urllib.parse import quote, urlsplit
 
-from django.conf import settings
+
+def _config():
+    """Connection values from the saved integration, or the legacy WPP_CONNECT_* settings."""
+    from apps.integrations.providers.wppconnect import connection_values
+
+    return connection_values()
 
 
-def is_configured():
-    return bool(settings.WPP_CONNECT_URL and settings.WPP_CONNECT_SESSION and (settings.WPP_CONNECT_TOKEN or settings.WPP_CONNECT_SECRET))
+def is_configured(config=None):
+    config = config or _config()
+    return bool(config["url"] and config["session"] and (config["token"] or config["secret"]))
 
 
 def is_connected(data):
@@ -46,12 +52,13 @@ def _http_error(code, authenticating=False):
     return f"WhatsApp Web respondeu HTTP {code}."
 
 
-def wpp_request(path, method="GET", payload=None, *, session_name=None):
-    base_url = getattr(settings, "WPP_CONNECT_URL", "").rstrip("/")
-    token = getattr(settings, "WPP_CONNECT_TOKEN", "")
-    secret = getattr(settings, "WPP_CONNECT_SECRET", "")
-    session = session_name or getattr(settings, "WPP_CONNECT_SESSION", "")
-    if session_name and session_name != settings.WPP_CONNECT_SESSION and not secret:
+def wpp_request(path, method="GET", payload=None, *, session_name=None, config=None):
+    config = config or _config()
+    base_url = config["url"].rstrip("/")
+    token = config["token"]
+    secret = config["secret"]
+    session = session_name or config["session"]
+    if session_name and session_name != config["session"] and not secret:
         return None, "A chave secreta é necessária para gerenciar outras sessões."
     if not base_url or not session or (not token and not secret):
         return None, "WhatsApp Web não está configurado no servidor. Configure WPP_CONNECT_URL, WPP_CONNECT_SESSION e WPP_CONNECT_SECRET ou WPP_CONNECT_TOKEN no backend."
@@ -63,7 +70,7 @@ def wpp_request(path, method="GET", payload=None, *, session_name=None):
         valid_url = False
     if not valid_url:
         return None, "WPP_CONNECT_URL inválida. Configure um endereço HTTP ou HTTPS válido para o serviço."
-    timeout = getattr(settings, "WPP_CONNECT_TIMEOUT_SECONDS", 15)
+    timeout = config["timeout"]
     if secret:
         try:
             generated = urlrequest.Request(f"{base_url}/api/{session}/{secret}/generate-token", method="POST")
@@ -99,18 +106,19 @@ def wpp_request(path, method="GET", payload=None, *, session_name=None):
         return None, "O WPPConnect retornou uma resposta inválida. Verifique o endereço e a compatibilidade da API do serviço."
 
 
-def wpp_session_names():
+def wpp_session_names(config=None):
     """Inventory stays server-side: never expose the secret-bearing API URL."""
-    base = settings.WPP_CONNECT_URL.rstrip("/")
-    secret = settings.WPP_CONNECT_SECRET
-    default = settings.WPP_CONNECT_SESSION
+    config = config or _config()
+    base = config["url"].rstrip("/")
+    secret = config["secret"]
+    default = config["session"]
     if not secret:
         return [default] if default else [], "Somente a sessão configurada está disponível; a listagem completa exige a chave secreta no servidor."
     if not base:
         return [], "O serviço WhatsApp não está configurado."
     try:
         request = urlrequest.Request(f"{base}/api/{quote(secret, safe='')}/show-all-sessions")
-        with urlrequest.urlopen(request, timeout=settings.WPP_CONNECT_TIMEOUT_SECONDS) as response:
+        with urlrequest.urlopen(request, timeout=config["timeout"]) as response:
             data = json.loads(response.read().decode())
         names = data.get("response") if isinstance(data, dict) else None
         if not isinstance(names, list):

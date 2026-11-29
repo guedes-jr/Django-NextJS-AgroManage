@@ -124,9 +124,12 @@ def dispatch_queue_message(message_id):
             ]
             row.save()
             return
+        from apps.integrations.providers.whatsapp import uses_meta
+
+        meta = uses_meta()
         state, connection_error = (
-            wpp_request("status-session")
-            if is_configured()
+            ({"status": True}, None) if meta
+            else wpp_request("status-session") if is_configured()
             else (None, "Integração não configurada")
         )
         if connection_error or not state or not is_connected(state):
@@ -144,11 +147,7 @@ def dispatch_queue_message(message_id):
         return
     row.attempts += 1
     try:
-        _, detail = wpp_request(
-            "send-message",
-            method="POST",
-            payload={"phone": row.phone, "isGroup": False, "message": row.body},
-        )
+        detail = _record_queue_send(row, wpp_request)
         if detail:
             row.status = "unknown"
             row.last_error = (
@@ -182,6 +181,37 @@ def dispatch_queue_message(message_id):
             },
         ]
         current.save()
+
+
+def _record_queue_send(row, transport):
+    """Send a manual queue message once per attempt and record it in the integration history."""
+    from apps.integrations import operations
+    from apps.integrations.contracts.messaging import Message
+    from apps.integrations.providers.whatsapp import active
+    from apps.integrations.providers.wppconnect import provider
+    from apps.integrations.results import OperationResult, Status, UncertainOutcome
+
+    whatsapp = active()
+    if whatsapp.code == "meta_cloud":
+        # Free text only reaches contacts inside Meta's 24-hour window; refusals are recorded.
+        result = operations.run(
+            idempotency_key=f"whatsapp.queue:{row.pk}:{row.attempts}", provider=whatsapp, operation="send",
+            call=lambda: whatsapp.send(Message(destination=row.phone, text=row.body)),
+            organization=row.organization if row.organization_id else None, source=("notifications.whatsappqueuemessage", row.pk),
+        )
+        return "" if result.ok else (result.detail or "A Meta não confirmou o envio.")
+
+    def call():
+        _, detail = transport("send-message", method="POST", payload={"phone": row.phone, "isGroup": False, "message": row.body})
+        if detail:
+            raise UncertainOutcome(detail)
+        return OperationResult(Status.SENT)
+
+    result = operations.run(
+        idempotency_key=f"whatsapp.queue:{row.pk}:{row.attempts}", provider=provider(), operation="send", call=call,
+        organization=row.organization if row.organization_id else None, source=("notifications.whatsappqueuemessage", row.pk),
+    )
+    return "" if result.ok else (result.detail or "O WhatsApp Web não confirmou o envio.")
 
 
 def operational_message_active(row):

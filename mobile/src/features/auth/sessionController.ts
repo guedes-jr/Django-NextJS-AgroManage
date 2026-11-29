@@ -1,3 +1,6 @@
+import type {PushRegistration} from '../notifications/pushContracts';
+import type {MilkClosingAction} from '../milk/closingContracts';
+import {MAX_DETAILS,MAX_PAGES,STOCK_SCOPE,answerFromBundle,bundleFor,bundleKey,buildBundle,datasetsFor,inventoryBundleFor,manifestKey,type Bundle,type DatasetId,type DatasetState,type FarmManifest,type Row} from '../offline/farmDownload';
 import type {OrganizationContactDraft} from '../workspace/contracts';
 import type {UserContact} from './contactContracts';
 import type { SemenSaleCommand } from '../swine/semenSales';
@@ -76,6 +79,8 @@ import { canReadCattleSales, canSellCattle, type CattleSaleInput } from '../catt
 import { canUseAssistant } from '../assistant/contracts';
 import { canUseSupport, type OpenTicketInput, type ReplyInput, type TicketQuery } from '../support/contracts';
 import { canReadStructures, type StructureQuery } from '../structures/contracts';
+import type { InspectionInput } from '../qr/contracts';
+import type { BackupPolicyInput } from '../backup/contracts';
 import { canReadCrops, canWriteCrops, cropOperationSchema, operationPayload, type CropActivityKind, type CropOperationInput, type PlantationInput, type PlantationQuery } from '../crops/contracts';
 import { activePayment, canReadFinance, canReverse, canSettle, canWriteFinance, transactionInputSchema, FinanceChanged, type ReversalInput, type SettlementInput, type TransactionInput, type TransactionQuery } from '../finance/contracts';
 import { AuthFailure, MilkPeriodReadOnly, authError, MatingContextChanged, DiagnosisContextChanged, BirthContextChanged, SwineDiagnosisContextChanged, SwineBirthContextChanged, type AuthApi } from '../../services/authApi';
@@ -102,6 +107,7 @@ type Resolved = { kind: 'organization'; session: Session } | { kind: 'platform';
 export class SessionController {
   private state: SessionState = { status: 'restoring' };
   private tokens: Tokens | null = null;
+  private pushToken: string | null = null;
   private epoch = 0;
   private listeners = new Set<() => void>();
   private restoreTask: Promise<void> | null = null;
@@ -197,6 +203,8 @@ export class SessionController {
     const scope=cache&&this.snapshotScope();const key=cache&&snapshotKey(cache[0],cache[1]);
     if(this.state.offline){
      if(scope&&key){const hit=await this.local!.readSnapshot(scope,key).catch(()=>null);if(hit)return hit.data as T;}
+     // Farm download (section 10): lists and records answered from the downloaded bundles.
+     if(scope&&cache){const answer=await this.fromFarmBundle(scope,cache[0],cache[1]);if(answer!=null)return answer as T;}
      throw new AuthFailure('offline');
     }
     const epoch=this.epoch;
@@ -207,6 +215,78 @@ export class SessionController {
       else if(isAxiosError(error)&&error.response?.status===402&&epoch===this.epoch)void this.refreshAccess();
       throw error;
     }
+  }
+  private async fromFarmBundle(scope:string,name:string,args:unknown[]){
+    const herd=bundleFor(name,args);const stock=herd?null:inventoryBundleFor(name,args);
+    const read=herd??stock;if(!read)return null;
+    const hit=await this.local!.readSnapshot(scope,bundleKey(herd?herd.farm:STOCK_SCOPE,read.dataset)).catch(()=>null);
+    return hit?answerFromBundle(hit.data as Bundle,read,args):null;
+  }
+  /** Datasets this user may download (herd by contracted production and stock), same guards as the screens. */
+  farmDownloadDatasets(){
+    if(this.state.status!=='signedIn')return [];
+    const user=this.state.session.user;
+    const productions=(['dairy','beef'] as const).filter(production=>canReadCattle(user)&&canOpenModule(user.access,production));
+    return datasetsFor([...productions],canReadInventory(user));
+  }
+  async farmDownloadManifest(farm:string):Promise<FarmManifest|null>{
+    const scope=this.snapshotScope();if(!scope)return null;
+    const hit=await this.local!.readSnapshot(scope,manifestKey(farm)).catch(()=>null);
+    return hit?hit.data as FarmManifest:null;
+  }
+  /** Downloads each dataset completely before replacing its bundle: an interruption keeps the previous copy. */
+  async downloadFarm(farm:{id:string;name:string},onProgress?:(done:number,total:number)=>void):Promise<FarmManifest>{
+    if(this.state.status!=='signedIn'||!this.tokens)throw new AuthFailure('expired');
+    if(this.state.offline)throw new AuthFailure('offline');
+    const scope=this.snapshotScope();if(!scope)throw new AuthFailure('unsupported');
+    const epoch=this.epoch;const datasets=this.farmDownloadDatasets();const previous=await this.farmDownloadManifest(farm.id);
+    const states:DatasetState[]=[];const startedAt=Date.now();
+    for(const [index,dataset] of datasets.entries()){
+      try{
+        const bundle=await this.fetchDataset(dataset,farm.id,epoch);
+        if(epoch!==this.epoch)throw new AuthFailure('expired');
+        await this.local!.saveSnapshot(scope,bundleKey(dataset.startsWith('stock')?STOCK_SCOPE:farm.id,dataset),bundle);
+        states.push({dataset,updatedAt:bundle.updatedAt,count:bundle.rows.length,truncated:bundle.truncated,failed:false});
+      }catch(error){
+        if(epoch!==this.epoch)throw error;
+        const old=previous?.datasets.find(item=>item.dataset===dataset);
+        states.push({dataset,updatedAt:old?.updatedAt??null,count:old?.count??0,truncated:old?.truncated??false,failed:true});
+      }
+      onProgress?.(index+1,datasets.length);
+    }
+    const manifest:FarmManifest={farm:farm.id,farmName:farm.name,startedAt,finishedAt:Date.now(),datasets:states};
+    if(epoch===this.epoch)await this.local!.saveSnapshot(scope,manifestKey(farm.id),manifest);
+    return manifest;
+  }
+  async removeFarmDownload(farm:string){
+    const scope=this.snapshotScope();if(!scope)return;
+    await this.local!.deletePrefix(scope,`farmBundle:${farm}:`);
+    await this.local!.deletePrefix(scope,`farmBundle:${STOCK_SCOPE}:`);
+    await this.local!.deletePrefix(scope,manifestKey(farm));
+  }
+  private async fetchDataset(dataset:DatasetId,farm:string,epoch:number):Promise<Bundle>{
+    const tokens=this.tokens!;const now=Date.now();
+    if(dataset==='stock:summary')return buildBundle(dataset,STOCK_SCOPE,[],{},false,now,await this.api.inventorySummary(tokens,this.language));
+    const rows:Row[]=[];let truncated=false;
+    const [area,first,second]=dataset.split(':') as [string,string,string];
+    for(let page=1;page<=MAX_PAGES;page+=1){
+      if(epoch!==this.epoch)throw new AuthFailure('expired');
+      const data=area==='herd'
+        ?await this.api.cattleList(tokens,this.language,{production:first as Production,kind:second as CattleKind,farm,search:'',status:'active',page})
+        :await this.api.inventoryPage(tokens,this.language,{kind:first as 'items'|'alerts',search:'',status:'all',category:'',page});
+      rows.push(...(data.results as Row[]));
+      if(!data.next)break;
+      if(page===MAX_PAGES)truncated=true;
+    }
+    const details:Record<string,unknown>={};
+    if(dataset!=='stock:alerts')for(const row of rows.slice(0,MAX_DETAILS)){
+      if(epoch!==this.epoch)throw new AuthFailure('expired');
+      if(typeof row.id!=='string')continue;
+      details[row.id]=area==='herd'
+        ?await this.api.cattleDetail(tokens,this.language,second as CattleKind,row.id,first as Production,farm)
+        :await this.api.inventoryDetail(tokens,this.language,'items',row.id);
+    }
+    return buildBundle(dataset,area==='herd'?farm:STOCK_SCOPE,rows,details,truncated||rows.length>MAX_DETAILS,now);
   }
   /** Backoffice requests: active platform session only; an expired token signs out. Writes are checked by role server-side. */
   private async platformRead<T>(request:(tokens:Tokens)=>Promise<T>){
@@ -387,6 +467,29 @@ export class SessionController {
   myOrganization(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.myOrganization(tokens,this.language,signal));}
   /** Promo code on the subscription: organization admin only (re-read before sending). */
   redeemCoupon(code:string){if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(async tokens=>{const user=await this.api.user(tokens,this.language);if(!canEditOrganization(user))throw new AuthFailure('unsupported');return this.api.redeemCoupon(tokens,this.language,code);});}
+  // Organization backup (plan section 15): administrator only, server is the authority.
+  backupOverview(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.backupOverview(tokens,this.language,signal));}
+  saveBackupPolicy(input:BackupPolicyInput){return this.workspaceRead(tokens=>this.api.saveBackupPolicy(tokens,this.language,input));}
+  runBackup(){return this.workspaceRead(tokens=>this.api.runBackup(tokens,this.language));}
+  // QR labels (plan section 13).
+  // A label read before is answered offline from the local copy (72 h); the send revalidates everything on the server.
+  resolveQr(token:string,signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.resolveQr(tokens,this.language,token,signal),['qr',[token]]);}
+  inspections(kind:'asset'|'batch',objectId:string,signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.inspections(tokens,this.language,kind,objectId,signal),['inspections',[kind,objectId]]);}
+  recordInspection(input:InspectionInput){return this.workspaceRead(tokens=>this.api.recordInspection(tokens,this.language,input));}
+  planPurchase(item:string,expectedDate:string|null){return this.workspaceRead(tokens=>this.api.planPurchase(tokens,this.language,item,expectedDate));}
+  weeklySummary(farm?:string,signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.weeklySummary(tokens,this.language,farm,signal));}
+  gettingStarted(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.gettingStarted(tokens,this.language,signal));}
+  updateGettingStarted(action:'postpone'|'resume'){return this.workspaceRead(tokens=>this.api.updateGettingStarted(tokens,this.language,action));}
+  milkClosing(month:string,farm:string,signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.milkClosing(tokens,this.language,month,farm,signal));}
+  openMilkClosing(month:string,farm:string){return this.workspaceRead(tokens=>this.api.openMilkClosing(tokens,this.language,month,farm));}
+  milkClosingAction(id:string,action:MilkClosingAction,body:Record<string,unknown>={}){return this.workspaceRead(tokens=>this.api.milkClosingAction(tokens,this.language,id,action,body));}
+  /** Optional setup step after the first access; access is refreshed so the app continues. */
+  async finishOrganizationSetup(action:'save'|'later'){
+    const tokens=this.tokens;
+    if(!tokens||this.state.status!=='signedIn')throw new AuthFailure('expired');
+    await this.api.finishOrganizationSetup(tokens,this.language,action);
+    await this.refreshAccess();
+  }
   updateOrganization(input:OrganizationUpdate){if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(async tokens=>{const user=await this.api.user(tokens,this.language);if(!canEditOrganization(user))throw new AuthFailure('unsupported');return this.api.updateOrganization(tokens,this.language,input);});}
   private inventorySaving=false;
   private async inventoryMutation<T>(operation:(tokens:Tokens,current:()=>void,user:Session['user'])=>Promise<T>){
@@ -513,13 +616,35 @@ export class SessionController {
       return this.api.vetRegister(tokens,this.language,payload);
     });}finally{this.vetSaving=false;}
   }
-  private notificationRead<T>(read:(tokens:Tokens)=>Promise<T>){
-    if(this.state.status!=='signedIn'||!canReadNotifications(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read);
+  private notificationRead<T>(read:(tokens:Tokens)=>Promise<T>,cache?:[string,unknown[]]){
+    if(this.state.status!=='signedIn'||!canReadNotifications(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read,cache);
   }
   notifications(query:NotificationQuery,signal?:AbortSignal){return this.notificationRead(tokens=>this.api.notifications(tokens,this.language,query,signal));}
-  notification(id:string,archived:boolean,signal?:AbortSignal){return this.notificationRead(tokens=>this.api.notification(tokens,this.language,id,archived,signal));}
+  // Detail kept as a local copy (snapshot policy), so a push tapped without network opens it (plan section 6).
+  notification(id:string,archived:boolean,signal?:AbortSignal){return this.notificationRead(tokens=>this.api.notification(tokens,this.language,id,archived,signal),['notification',[id,archived]]);}
   notificationCount(signal?:AbortSignal){return this.notificationRead(tokens=>this.api.notificationCount(tokens,this.language,signal));}
   notificationPreferences(signal?:AbortSignal){return this.notificationRead(tokens=>this.api.notificationPreferences(tokens,this.language,signal));}
+  /** Registers this device for push (Expo token). The token is removed again on sign-out. */
+  async registerPushDevice(device:PushRegistration){
+    const tokens=this.tokens;
+    if(!tokens||this.state.status!=='signedIn')throw new AuthFailure('expired');
+    const epoch=this.epoch;
+    const result=await this.api.registerPushDevice(tokens,this.language,device);
+    if(epoch!==this.epoch)throw new AuthFailure('expired');
+    this.pushToken=device.permission==='granted'?device.token:null;
+    return result;
+  }
+  pushDevices(signal?:AbortSignal){return this.notificationRead(tokens=>this.api.pushDevices(tokens,this.language,signal));}
+  async removePushDeviceById(id:string){
+    const tokens=this.tokens;
+    if(!tokens||this.state.status!=='signedIn')throw new AuthFailure('expired');
+    await this.api.removePushDeviceById(tokens,this.language,id);
+  }
+  async removePushDevice(){
+    const tokens=this.tokens,token=this.pushToken;
+    this.pushToken=null;
+    if(tokens&&token)await this.api.removePushDevice(tokens,this.language,token);
+  }
   telegramConnection(signal?: AbortSignal) {
     return this.notificationRead(tokens => this.api.telegramConnection(tokens, this.language, signal));
   }
@@ -800,7 +925,7 @@ export class SessionController {
   castrationOptions(farm:string,production:Production,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canEnterPasture(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.castrationOptions(tokens,this.language,farm,production,signal));}
   castrationAnimals(farm:string,production:Production,page:number,search:string,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canEnterPasture(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.castrationAnimals(tokens,this.language,farm,production,page,search,signal));}
   createCastration(input:CastrationInput){return this.grazingEntryMutation(async(tokens,current)=>{const value=castrationInputSchema.parse(input);const options=await this.api.castrationOptions(tokens,this.language,value.farm,value.production);current();if(value.date>options.today||value.entries.length>options.max_participants)throw new WeighingContextChanged();return this.api.createCastration(tokens,this.language,value);});}
-  weighingOptions(farm:string,production:Production,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canEnterPasture(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.weighingOptions(tokens,this.language,farm,production,signal));}
+  weighingOptions(farm:string,production:Production,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canEnterPasture(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.weighingOptions(tokens,this.language,farm,production,signal),['weighingOptions',[farm,production]]);}
   weighingAnimals(farm:string,production:Production,page:number,search:string,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canEnterPasture(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.weighingAnimals(tokens,this.language,farm,production,page,search,signal));}
   createWeighing(input:WeighingInput){return this.grazingEntryMutation(async(tokens,current)=>{const value=weighingInputSchema.parse(input);const options=await this.api.weighingOptions(tokens,this.language,value.farm,value.production);current();if(value.date>options.today||value.entries.length>options.max_participants)throw new WeighingContextChanged();return this.api.createWeighing(tokens,this.language,value);});}
   private managementRead<T>(read:(tokens:Tokens)=>Promise<T>){if(this.state.status!=='signedIn'||!canReadManagements(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(read);}
@@ -932,12 +1057,12 @@ export class SessionController {
       assertCurrent();return this.api.saveCattleAnimal(tokens,this.language,payload,production,farm,id);
     });
   }
-  recordCattleWeight(kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput){
+  recordCattleWeight(kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput,requestKey?:string){
     return this.cattleWrite(async(tokens,user,today,assertCurrent)=>{
       const record=await this.api.cattleDetail(tokens,this.language,kind,id,production,farm);assertCurrent();
       if(!canWeighCattle(user,record)||!record.entry_date)throw new AuthFailure('unsupported');
       const payload=weightInputSchema(today,record.entry_date).parse(values);assertCurrent();
-      return this.api.recordCattleWeight(tokens,this.language,kind,id,production,farm,payload);
+      return this.api.recordCattleWeight(tokens,this.language,kind,id,production,farm,payload,requestKey);
     });
   }
   dairyOverview(date:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyOverview(tokens,this.language,date,signal),['dairyOverview',[date]]);}
@@ -1160,6 +1285,8 @@ export class SessionController {
     this.importReview=undefined;this.importCheckTicket=undefined;
     const tokens = this.tokens;
     const language = this.language;
+    const pushToken = this.pushToken;
+    this.pushToken = null;
     this.tokens = null;
     this.mustClear = true;
     this.language = this.initialLanguage;
@@ -1170,7 +1297,11 @@ export class SessionController {
       this.mustClear = false;
       this.set({ status: 'signedOut' });
     } catch { this.set({ status: 'unavailable', error: new AuthFailure('storage') }); }
-    if (tokens) void this.api.logout(tokens, language).catch(() => {});
+    // Stop pushes to this device before the session is revoked (both best effort offline).
+    if (tokens) void (async () => {
+      if (pushToken) await this.api.removePushDevice(tokens, language, pushToken).catch(() => {});
+      await this.api.logout(tokens, language).catch(() => {});
+    })();
   }
   async changePassword(password: string, confirmation: string) {
     const tokens = this.tokens;

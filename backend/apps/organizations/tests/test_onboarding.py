@@ -64,6 +64,26 @@ class OnboardingFlowTests(APITestCase):
         response = self.client.post("/api/v1/organizations/me/onboarding/preview/", self.body(0), format="json")
         self.assertEqual(response.status_code, 400)
 
+    def test_founder_gets_optional_setup_step_that_can_be_saved_or_postponed(self):
+        self.client.post("/api/v1/organizations/me/onboarding/complete/", self.body(5, accepted_terms=True, terms_version=TERMS_VERSION), format="json")
+        self.assertEqual(self.client.get("/api/v1/auth/me/").data["access"]["organization_setup"], "pending")
+        colleague = User.objects.create_user(email="colega@example.com", password="x", role="manager", organization=self.user.organization)
+        other = self.client_class()
+        other.force_authenticate(colleague)
+        self.assertIsNone(other.get("/api/v1/auth/me/").data["access"]["organization_setup"])
+        self.assertEqual(other.post("/api/v1/organizations/me/setup/", {"action": "save"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/v1/organizations/me/setup/", {"action": "later"}, format="json").status_code, 200)
+        self.assertEqual(Subscription.objects.get(pk=self.subscription.pk).setup_state, "later")
+        self.assertIsNone(self.client.get("/api/v1/auth/me/").data["access"]["organization_setup"])
+        self.assertEqual(self.client.post("/api/v1/organizations/me/setup/", {"action": "save"}, format="json").status_code, 400)
+        self.assertEqual(list(Subscription.objects.get(pk=self.subscription.pk).items.values_list("segment_code", flat=True)), ["plantacoes"])
+
+    def test_platform_created_organization_has_no_setup_step(self):
+        organization = Organization.objects.create(name="Criada pela plataforma", slug="criada-plataforma")
+        admin = User.objects.create_user(email="admin-plataforma@example.com", password="x", role="admin", organization=organization)
+        self.client.force_authenticate(admin)
+        self.assertIsNone(self.client.get("/api/v1/auth/me/").data["access"]["organization_setup"])
+
     def test_complete_requires_terms(self):
         response = self.client.post("/api/v1/organizations/me/onboarding/complete/", self.body(5), format="json")
         self.assertEqual(response.status_code, 400)

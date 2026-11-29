@@ -1,8 +1,9 @@
+import json
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
@@ -98,29 +99,38 @@ class TelegramConnectionTests(APITestCase):
         self.assertEqual(self.client.post(self.connection + "confirm/").status_code, 409)
 
 @override_settings(TELEGRAM_BOT_TOKEN="123:fake", FRONTEND_URL="https://example.invalid")
-class TelegramTransportTests(SimpleTestCase):
-    @patch("apps.notifications.telegram_delivery.HTTPSConnection")
-    def test_rate_limit_uses_retry_after_and_payload_contains_only_generic_message(self, connect):
-        import json
+class TelegramTransportTests(TestCase):
+    def test_rate_limit_uses_retry_after_and_payload_contains_only_generic_message(self):
+        from io import BytesIO
+        from unittest.mock import MagicMock
+        from urllib.error import HTTPError
 
+        from apps.integrations import http
         from apps.notifications.telegram_delivery import _send_message
 
-        response = connect.return_value.getresponse.return_value
-        response.status = 429
-        response.read.return_value = b'{"ok":false,"parameters":{"retry_after":45}}'
-        self.assertEqual(_send_message(123, "/home"), ("pending", "Limite de envio do Telegram.", 45))
-        connect.assert_called_once_with("api.telegram.org", timeout=8)
-        method, path, body, headers = connect.return_value.request.call_args.args
-        self.assertEqual((method, path, headers), (
-            "POST", "/bot123:fake/sendMessage", {"Content-Type": "application/json"},
-        ))
-        self.assertEqual(json.loads(body), {
-            "chat_id": 123,
+        limited = HTTPError("https://api.telegram.org", 429, "limit", {}, BytesIO(b'{"ok":false,"parameters":{"retry_after":45}}'))
+        with patch.object(http, "urlopen", MagicMock(side_effect=limited)) as opener, \
+                patch("apps.integrations.providers.telegram.request_json", lambda *a, **k: http.request_json(*a, opener=opener, **k)):
+            self.assertEqual(_send_message(123, "/home"), ("pending", "Limite de envio do Telegram.", 45))
+        request = opener.call_args.args[0]
+        self.assertEqual((request.method, request.full_url), ("POST", "https://api.telegram.org/bot123:fake/sendMessage"))
+        self.assertEqual(json.loads(request.data), {
+            "chat_id": "123",
             "text": "Você tem um alerta de reprodução ou vacinação no AgroManage.\nhttps://example.invalid/home",
             "link_preview_options": {"is_disabled": True},
         })
-        response.status = 200
-        response.read.return_value = b'{"ok":true}'
-        self.assertEqual(_send_message(123, "/home"), ("sent", "", None))
-        response.read.return_value = b'invalid'
-        self.assertEqual(_send_message(123, "/home")[0], "unknown")
+
+        def respond(body):
+            response = MagicMock(status=200)
+            response.read.return_value = body
+            response.__enter__.return_value = response
+            return MagicMock(return_value=response)
+
+        for body, expected in ((b'{"ok":true,"result":{"message_id":7}}', ("sent", "", None)), (b"invalid", ("unknown", "O Telegram não confirmou a entrega.", None))):
+            opener = respond(body)
+            with patch("apps.integrations.providers.telegram.request_json", lambda *a, **k: http.request_json(*a, opener=opener, **k)):
+                self.assertEqual(_send_message(123, "/home"), expected)
+        from apps.integrations.models import IntegrationOperation
+
+        self.assertEqual(IntegrationOperation.objects.filter(provider="telegram_bot", status="sent", external_reference="7").count(), 1)
+

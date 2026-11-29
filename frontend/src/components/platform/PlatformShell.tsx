@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bot, Building2, ClipboardList, CreditCard, Eye, Handshake, LayoutDashboard, LogOut, RefreshCw, ScrollText, Settings, ShieldCheck, Tags, Terminal, UserCog, Users, WalletCards, BookOpen, MessageCircle, Bell, Megaphone, ChevronDown, Menu, X, type LucideIcon, Layers, BadgePercent } from "lucide-react";
+import { Activity, Bot, Building2, CalendarDays, ClipboardList, CreditCard, Eye, Handshake, LayoutDashboard, LogOut, RefreshCw, ScrollText, Settings, ShieldCheck, Tags, Terminal, UserCog, Users, WalletCards, BookOpen, MessageCircle, Bell, Megaphone, ChevronDown, Menu, X, type LucideIcon, Layers, BadgePercent, Plug, Smartphone, DatabaseBackup } from "lucide-react";
 
 import { clearPlatformSession, platformService, PLATFORM_STAFF } from "@/services/platformApi";
 import type { PlatformStaff } from "@/types/platform";
@@ -21,12 +21,14 @@ const navigationGroups: { id: string; label: string; icon: LucideIcon; items: Na
     { href: "/platform/organizations", label: "Organizações", icon: Building2 },
     { href: "/platform/users", label: "Usuários", icon: Users },
     { href: "/platform/demo-requests", label: "Demonstrações", icon: ClipboardList },
+    { href: "/platform/activation", label: "Ativação", icon: Activity },
     { href: "/platform/tickets", label: "Chamados", icon: MessageCircle, roles: [...administrators, "platform_support"] },
     { href: "/platform/support", label: "Central de suporte", icon: BookOpen, roles: administrators },
+    { href: "/platform/wiki", label: "Wiki pública", icon: BookOpen, roles: administrators },
     { href: "/platform/support-access", label: "Acesso assistido", icon: Eye, roles: [...administrators, "platform_support"] },
   ] },
   { id: "commercial", label: "Comercial e financeiro", icon: WalletCards, items: [
-    { href: "/platform/plans", label: "Planos e assinaturas", icon: Tags },
+    { href: "/platform/plans", label: "Assinaturas", icon: Tags },
     { href: "/platform/segments", label: "Segmentos e preços", icon: Layers },
     { href: "/platform/coupons", label: "Cupons", icon: BadgePercent },
     { href: "/platform/finance", label: "Financeiro SaaS", icon: WalletCards },
@@ -37,10 +39,13 @@ const navigationGroups: { id: string; label: string; icon: LucideIcon; items: Na
     { href: "/platform/marketing", label: "Comunicações", icon: Megaphone, roles: administrators },
     { href: "/platform/notifications", label: "Notificações", icon: Bell, roles: administrators },
     { href: "/platform/whatsapp-web", label: "WhatsApp Web", icon: MessageCircle, roles: administrators },
+    { href: "/platform/push", label: "Push", icon: Smartphone },
   ] },
   { id: "management", label: "Gestão da plataforma", icon: Settings, items: [
     { href: "/platform/operations", label: "Operações", icon: Activity },
+    { href: "/platform/integrations", label: "Integrações", icon: Plug },
     { href: "/platform/ai", label: "Inteligência artificial", icon: Bot },
+    { href: "/platform/backups", label: "Backups", icon: DatabaseBackup },
     { href: "/platform/settings", label: "Configurações", icon: Settings },
     { href: "/platform/system-update", label: "Atualização do sistema", icon: RefreshCw, roles: administrators },
     { href: "/platform/team", label: "Equipe interna", icon: UserCog, roles: administrators },
@@ -140,6 +145,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           <Link href="/platform" className={pathname === "/platform" ? "active" : ""} aria-current={pathname === "/platform" ? "page" : undefined} onClick={() => setMobileMenuOpen(false)}>
             <LayoutDashboard size={19} /><span className="nav-label">Visão geral</span>
           </Link>
+          <Link href="/platform/agenda" className={pathname === "/platform/agenda" ? "active" : ""} aria-current={pathname === "/platform/agenda" ? "page" : undefined} onClick={() => setMobileMenuOpen(false)}><CalendarDays size={19}/><span className="nav-label">Agenda</span></Link>
           <div className="platform-nav-caption">Áreas da plataforma</div>
           {groups.map((group) => {
             const open = expandedGroup === group.id;

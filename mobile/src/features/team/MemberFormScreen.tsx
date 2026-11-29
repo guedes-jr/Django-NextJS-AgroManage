@@ -96,6 +96,7 @@ export function MemberFormScreen(){
    <SectionLabel title={t.role}/>
    {roleLocked&&<Notice tone="info" text={t.lockedRole}/>}
    {memberRoles.map(role=><ListRow key={role} title={t.roles[role]??role} subtitle={roleHint[role]} selected={current.role===role} disabled={roleLocked||busy} onPress={()=>setDraft(withRole(current,role))} accessibilityLabel={`${t.roles[role]}. ${roleHint[role]}`}/>)}
+   <Notice tone="info" text={t.externalChannels}/>
 
    {scopedRoles.includes(current.role)&&<>
     <SectionLabel title={t.segments}/>

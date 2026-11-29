@@ -39,9 +39,10 @@ class NotificationService:
     def schedule_external_delivery(notification, policy=None, only_channels=None):
         from .models import NotificationDelivery
         from .tasks import dispatch_notification
+        from .policy import external_role_allowed
         from .telegram_delivery import telegram_delivery_configured, telegram_recipient
 
-        if not notification.user.receive_system_alerts:
+        if not notification.user.receive_system_alerts or not external_role_allowed(notification.user):
             return
         pref = NotificationService.get_user_preferences(notification.user)
         channels = []
@@ -49,6 +50,9 @@ class NotificationService:
             channels.append(NotificationDelivery.Channel.EMAIL)
         if pref.push_notifications:
             channels.append(NotificationDelivery.Channel.WEB_PUSH)
+            from .push import active_devices
+            if active_devices(notification.user).exists():
+                channels.append(NotificationDelivery.Channel.MOBILE_PUSH)
         if (
             ((notification.category == "agenda" and notification.event_key.startswith("agenda.reminder:")) or pref.whatsapp_reproductive_alerts)
             and notification.user.phone_is_whatsapp

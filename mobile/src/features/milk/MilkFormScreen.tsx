@@ -1,4 +1,8 @@
 import { useEffect,useId,useMemo,useRef,useState } from 'react';
+import {randomUUID} from 'expo-crypto';
+import {queueMilk} from '../offline/milkOutbox';
+import {outboxMessages} from '../offline/outboxMessages';
+import {notifyDrafts} from '../drafts/store';
 import { Alert,KeyboardAvoidingView,Platform,Pressable,ScrollView,Text,TextInput,View } from 'react-native';
 import { useLocalSearchParams,usePreventRemove,useRouter } from 'expo-router';
 import { useQuery,useQueryClient } from '@tanstack/react-query';
@@ -17,7 +21,7 @@ import { AuthFailure,MilkPeriodReadOnly } from '../../services/authApi';
 import { milkCommandSchema,milkValuesSchema,isPeriodMilkTotal,type MilkCommand,type MilkValues } from './contracts';
 import { milkMessages } from './messages';
 import { MilkPeriodDetails } from './MilkPeriodDetails';
-import { useLocalDraft } from '../drafts/useLocalDraft';
+import { draftStore, useDraftScope, useLocalDraft } from '../drafts/useLocalDraft';
 import { DraftNotice } from '../drafts/DraftScreens';
 import { textDraft } from '../drafts/contracts';
 const milkDraftSchema=textDraft({liters:z.string().max(20),discarded_liters:z.string().max(20),discard_reason:z.string().max(500),notes:z.string().max(5000),session:z.enum(['morning','afternoon','evening']).nullable()});
@@ -44,7 +48,7 @@ export function MilkFormScreen(){
  return <MilkEditor command={d.command} initial={d.record??{liters:'',discarded_liters:'0',discard_reason:'',notes:''}} label={d.animal&&'identifier' in d.animal?`${d.animal.identifier} · ${d.animal.farm_name}`:d.record?.farm_name??creationFarm?.name??''}/>;
 }
 function MilkEditor({command,initial,label}:{command:MilkCommand;initial:MilkValues;label:string}){
- const {controller,language}=useAuth();const t=milkMessages[language],w=workspaceMessages[language];const router=useRouter();const client=useQueryClient();const [session,setSession]=useState(command.mode==='individual'?command.session:'morning');
+ const {controller,language,state}=useAuth();const scope=useDraftScope();const offline=state.status==='signedIn'&&!!state.offline;const t=milkMessages[language],w=workspaceMessages[language];const router=useRouter();const client=useQueryClient();const [session,setSession]=useState(command.mode==='individual'?command.session:'morning');
  const {control,handleSubmit,setFocus,getValues,reset,formState:{isDirty,isSubmitting,errors}}=useForm<MilkValues>({resolver:zodResolver(milkValuesSchema(command.mode)),defaultValues:initial});
  // Local draft only for a new record; editing starts from the server record.
  const draft=useLocalDraft({feature:'milk-record',context:`${command.mode}:${command.date}:${command.mode==='individual'?command.animal:command.farm}`,schema:milkDraftSchema,enabled:!command.id,onRestore:({session:kept,...rest})=>{reset({...getValues(),...rest},{keepDefaultValues:true});if(kept&&command.mode==='individual')setSession(kept);}});
@@ -60,6 +64,7 @@ function MilkEditor({command,initial,label}:{command:MilkCommand;initial:MilkVal
  useEffect(()=>{if(saved){if(router.canGoBack())router.back();else router.replace('/milk');}},[saved,router]);
  const persist=async(values:MilkValues)=>{
   if(saving.current||uncertain||saved)return;saving.current=true;setMessage('');
+  if(offline&&!command.id&&scope){try{await queueMilk(draftStore,scope,{key:randomUUID(),command:command.mode==='individual'?{...command,session}:command,values,label});await draft.discard();notifyDrafts();if(mounted.current)setSaved(true);}catch{setMessage(t.invalid);}finally{saving.current=false;}return;}
   try{await controller.saveMilk(command.mode==='individual'?{...command,session}:command,values);await draft.discard();if(mounted.current){setSaved(true);void client.invalidateQueries({queryKey:['milk-list']});void client.invalidateQueries({queryKey:['milk-summary']});void client.invalidateQueries({queryKey:['cattle-history']});}}
   catch(error){if(mounted.current){const unknown=!(error instanceof AuthFailure)&&(!isAxiosError(error)||!error.response||error.response.status>=500);setUncertain(unknown);if(unknown)draft.markUnconfirmed({...values,session:command.mode==='individual'?session:null},label,draftRoute);let detail='';if(isAxiosError(error)&&[400,403,409,422].includes(error.response?.status??0)){const body=error.response?.data?.error?.detail??error.response?.data;detail=typeof body?.detail==='string'?body.detail:['liters','discarded_liters','discard_reason','date','session','animal','farm','period_start','non_field_errors'].flatMap(k=>typeof body?.[k]==='string'?[body[k]]:Array.isArray(body?.[k])?body[k].filter((v:unknown)=>typeof v==='string'):[]).join(' ');}setMessage(error instanceof MilkPeriodReadOnly?t.periodReadonly:unknown?t.uncertain:detail.slice(0,800)||t.failed);}}
   finally{saving.current=false;}
@@ -72,6 +77,6 @@ function MilkEditor({command,initial,label}:{command:MilkCommand;initial:MilkVal
   <View style={s.card}><Text style={s.title}>{label}</Text><Text style={s.body}>{new Intl.DateTimeFormat(language,{dateStyle:'long'}).format(new Date(`${command.date}T12:00:00`))}</Text></View><Text style={s.muted}>{t.modeHint}</Text>{command.id&&<Text style={s.muted}>{t.scope}</Text>}{draft.enabled&&<DraftNotice draft={draft} language={language} onDiscard={()=>{void draft.discard();reset();if(command.mode==='individual')setSession(command.session);}}/>}
   {command.mode==='individual'&&<View style={{gap:6}}><Text style={s.label}>{t.session}</Text><View accessibilityRole="radiogroup" style={[s.viewTabs,{alignSelf:'stretch'}]}>{(['morning','afternoon','evening'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityState={{checked:session===value,disabled:disabled||!!command.id}} disabled={disabled||!!command.id} onPress={()=>setSession(value)} style={[s.viewTab,{flex:1},session===value&&s.viewTabActive]}><Text style={[s.viewTabText,session===value&&s.viewTabTextActive]}>{t[value]}</Text></Pressable>)}</View><Text style={s.muted}>{t.withdrawal}</Text></View>}
   {input('liters',t.produced,false,'discarded_liters')}{input('discarded_liters',t.discarded,false,'discard_reason')}{input('discard_reason',t.reason,false,'notes')}{input('notes',t.notes,true)}{!!message&&<Text accessibilityRole="alert" style={s.error}>{message}</Text>}
-  <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?t.saving:t.save} disabled={disabled} onPress={()=>{void handleSubmit(persist,()=>setMessage(t.invalid))();}}/>{uncertain&&<AgendaButton label={t.review} onPress={()=>router.push('/milk')}/>}
+  <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?t.saving:offline&&!command.id?outboxMessages[language].queue:t.save} disabled={disabled} onPress={()=>{void handleSubmit(persist,()=>setMessage(t.invalid))();}}/>{offline&&!command.id&&<Text style={s.muted}>{outboxMessages[language].offlineNote}</Text>}{uncertain&&<AgendaButton label={t.review} onPress={()=>router.push('/milk')}/>}
  </ScrollView></KeyboardAvoidingView></AgendaShell>;
 }

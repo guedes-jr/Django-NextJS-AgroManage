@@ -43,6 +43,8 @@ export const userSchema = z.object({
     access_stage: z.enum(['onboarding', 'trial_expired', 'suspended']).nullable().optional(),
     trial_ends_at: z.string().nullable().optional(),
     welcome_tour_pending: z.boolean().optional(),
+    // "pending": optional organization setup step for the founder right after the first access.
+    organization_setup: z.enum(['pending']).nullable().optional(),
   }),
 });
 export type User = z.infer<typeof userSchema>;
@@ -52,6 +54,7 @@ export const isSuspended = (user: Pick<User, 'access'>) => user.access.subscript
 /** First access pending (segments, price and terms) or free trial over (subscription confirmation). */
 export const isOnboarding = (user: Pick<User, 'access'>) => user.access.access_stage === 'onboarding';
 export const isTrialExpired = (user: Pick<User, 'access'>) => user.access.access_stage === 'trial_expired';
+export const isOrganizationSetupPending = (user: Pick<User, 'access'>) => user.access.organization_setup === 'pending';
 export const isVeterinarian = (user: Pick<User, 'access'>) => user.access.role === 'veterinarian';
 /** Operator and veterinarian only open the segments enabled for them in Membros. */
 export const isScoped = (access: User['access']) => access.role === 'operator' || access.role === 'veterinarian';

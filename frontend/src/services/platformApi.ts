@@ -3,6 +3,7 @@ import type { PaginatedResponse } from "@/types";
 
 import type {
   PlatformDashboard,
+  IntegrationCatalog, IntegrationConfigurationItem, IntegrationOperationRow, IntegrationPayload, OrganizationPaymentGateway, PushCredential, PushDiagnosis, PushOverview,
   OrganizationBatch, OrganizationBatchItem, OrganizationBatchSelection,
   OrganizationAdoption,
   OrganizationOperations,
@@ -58,6 +59,8 @@ import type {
   PlatformSupportAccessPage,
   CommercialDashboard,
   PlatformAIDashboard,
+  PlatformAIOperations,
+  PlatformAITestResult,
   PlatformAIProvider,
   PlatformAIModel,
   PlatformAIModelSyncRun,
@@ -216,8 +219,76 @@ export const platformService = {
     const { data } = await platformApi.patch<PlatformPaymentGateway>(`platform/payment-gateways/${id}/`,payload);
     return data;
   },
+  async pushOverview() {
+    const { data } = await platformApi.get<PushOverview>("platform/push/overview/");
+    return data;
+  },
+  async pushDiagnosis(q: string) {
+    const { data } = await platformApi.get<PushDiagnosis[]>("platform/push/users/", { params: { q } });
+    return data;
+  },
+  async pushTest(deviceId: string) {
+    const { data } = await platformApi.post<{ status: string; reason: string; detail: string; ticket: string }>(`platform/push/devices/${deviceId}/test/`);
+    return data;
+  },
+  async pushPause(provider: "expo" | "web_push", paused: boolean) {
+    const { data } = await platformApi.post<{ provider: string; paused: boolean }>("platform/push/pause/", { provider, paused });
+    return data;
+  },
+  async pushOrganization(id: string, enabled: boolean, reason = "") {
+    const { data } = await platformApi.post<{ organization: string; push_enabled: boolean; result: string }>(`platform/push/organizations/${id}/`, { enabled, reason });
+    return data;
+  },
+  async pushDevicesDeactivate(filters: { app_version?: string; organization?: string; inactive_days?: number; platform?: string }, dryRun: boolean) {
+    const { data } = await platformApi.post<{ matching?: number; deactivated?: number }>("platform/push/devices/deactivate/", { ...filters, dry_run: dryRun });
+    return data;
+  },
+  async pushCredentials() {
+    const { data } = await platformApi.get<PushCredential[]>("platform/push/credentials/");
+    return data;
+  },
+  async pushReceiptsNow() {
+    const { data } = await platformApi.post<{ confirmed: number }>("platform/push/receipts/");
+    return data;
+  },
+  async integrationCatalog() {
+    const { data } = await platformApi.get<IntegrationCatalog>("platform/integrations/catalog/");
+    return data;
+  },
+  async integrations() {
+    const { data } = await platformApi.get<IntegrationConfigurationItem[]>("platform/integrations/");
+    return data;
+  },
+  async createIntegration(payload: IntegrationPayload) {
+    const { data } = await platformApi.post<IntegrationConfigurationItem>("platform/integrations/", payload);
+    return data;
+  },
+  async updateIntegration(id: string, payload: IntegrationPayload) {
+    const { data } = await platformApi.patch<IntegrationConfigurationItem>(`platform/integrations/${id}/`, payload);
+    return data;
+  },
+  async testIntegration(id: string) {
+    const { data } = await platformApi.post<{ healthy: boolean; message: string; configuration: IntegrationConfigurationItem }>(`platform/integrations/${id}/test/`);
+    return data;
+  },
+  async sendIntegrationTestEmail(id: string, to: string) {
+    const { data } = await platformApi.post<{ sent: boolean; message: string; reason: string }>(`platform/integrations/${id}/test-email/`, { to }, { validateStatus: status => status === 200 || status === 502 });
+    return data;
+  },
+  async integrationOperations(params: Record<string, string>) {
+    const { data } = await platformApi.get<IntegrationOperationRow[]>("platform/integrations/operations/", { params });
+    return data;
+  },
   async aiDashboard() {
     const { data } = await platformApi.get<PlatformAIDashboard>("platform/ai/dashboard/");
+    return data;
+  },
+  async aiOperations() {
+    const { data } = await platformApi.get<PlatformAIOperations>("platform/ai/operations/");
+    return data;
+  },
+  async aiTestNow() {
+    const { data } = await platformApi.post<PlatformAITestResult>("platform/ai/test/");
     return data;
   },
   async updateOrganizationAI(id: string, payload: { enabled?: boolean; limit?: number }) {
@@ -247,6 +318,15 @@ export const platformService = {
   async syncAIModels(provider: "opencode_zen" | "openrouter" = "opencode_zen") {
     const { data } = await platformApi.post<{task_id?:string;run_id?:string;status:"queued"|"completed"}>("platform/ai/model-sync/",{provider},{timeout:120000});
     return data;
+  },
+  async organizationPaymentGateway(id: string) {
+    return (await platformApi.get<OrganizationPaymentGateway>(`platform/organizations/${id}/payment-gateway/`)).data;
+  },
+  async updateOrganizationPaymentGateway(id: string, gateway: string | null) {
+    return (await platformApi.patch<OrganizationPaymentGateway>(`platform/organizations/${id}/payment-gateway/`, { payment_gateway: gateway })).data;
+  },
+  async updateOrganizationInvoiceReminder(id: string, enabled: boolean, days: number) {
+    return (await platformApi.patch<OrganizationPaymentGateway>(`platform/organizations/${id}/payment-gateway/`, { payment_reminder_enabled: enabled, payment_reminder_days: days })).data;
   },
   async prepareOrganizationBatch(payload: OrganizationBatchSelection) {
     return (await platformApi.post<OrganizationBatch>("platform/organization-batches/", payload)).data;
@@ -569,12 +649,14 @@ export const platformService = {
   async operationsHealth(){ const {data}=await platformApi.get<PlatformHealth>("platform/operations/health/"); return data; },
   async taskRuns(params?:Record<string,string|number>){const {data}=await platformApi.get<PlatformTaskRunPage>("platform/task-runs/",{params});return data;},
   async retryTask(id:string){await platformApi.post(`platform/task-runs/${id}/retry/`);},
-  async featureFlags(){const {data}=await platformApi.get<{results:PlatformFeatureFlag[]}>("platform/feature-flags/",{params:{page_size:100}});return data.results;},
+  async featureFlags(){const rows:PlatformFeatureFlag[]=[];let page=1;let next=true;while(next){const {data}=await platformApi.get<PaginatedResponse<PlatformFeatureFlag>>("platform/feature-flags/",{params:{page_size:100,page}});rows.push(...data.results);next=!!data.next;page++;}return rows;},
   async saveFeatureFlag(payload:Partial<PlatformFeatureFlag>){if(payload.id)await platformApi.patch(`platform/feature-flags/${payload.id}/`,payload);else await platformApi.post("platform/feature-flags/",payload);},
-  async announcements(){const {data}=await platformApi.get<{results:PlatformAnnouncement[]}>("platform/announcements/",{params:{page_size:100}});return data.results;},
+  async announcements(){const rows:PlatformAnnouncement[]=[];let page=1;let next=true;while(next){const {data}=await platformApi.get<PaginatedResponse<PlatformAnnouncement>>("platform/announcements/",{params:{page_size:100,page}});rows.push(...data.results);next=!!data.next;page++;}return rows;},
   async createAnnouncement(payload:Partial<PlatformAnnouncement>){await platformApi.post("platform/announcements/",payload);},
-  async maintenance(){const {data}=await platformApi.get<{results:PlatformMaintenance[]}>("platform/maintenance/",{params:{page_size:100}});return data.results;},
+  async updateAnnouncement(id:string,payload:Partial<PlatformAnnouncement>){await platformApi.patch(`platform/announcements/${id}/`,payload);},
+  async maintenance(){const rows:PlatformMaintenance[]=[];let page=1;let next=true;while(next){const {data}=await platformApi.get<PaginatedResponse<PlatformMaintenance>>("platform/maintenance/",{params:{page_size:100,page}});rows.push(...data.results);next=!!data.next;page++;}return rows;},
   async createMaintenance(payload:Partial<PlatformMaintenance>){await platformApi.post("platform/maintenance/",payload);},
+  async updateMaintenance(id:string,payload:Partial<PlatformMaintenance>){await platformApi.patch(`platform/maintenance/${id}/`,payload);},
   async systemUpdateStatus() {
     const { data } = await platformApi.get<{
       status: "idle" | "running" | "success" | "failed";

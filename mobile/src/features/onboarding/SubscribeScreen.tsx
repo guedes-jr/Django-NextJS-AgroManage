@@ -10,7 +10,7 @@ import {AgendaShell} from '../workspace/AppShell';
 import {ErrorState,Notice,SkeletonList,mobileStyles as ms} from '../../components/mobile';
 import {firstApiMessage} from '../../services/authApi';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {paymentMethods,type PaymentMethod} from '../organization/contracts';
+import {enabledPaymentMethods,type PaymentMethod} from '../organization/contracts';
 import {fill,onboardingMessages} from './messages';
 
 /** Free trial over (only screen of the app) or, from Início during the trial, payment method and early subscription. */
@@ -20,7 +20,7 @@ export function SubscribeScreen(){
  const expired=!!user&&isTrialExpired(user);const isAdmin=user?.access.role==='admin';
  const org=useQuery({queryKey:['organization','subscribe'],enabled:isAdmin,queryFn:({signal})=>controller.myOrganization(signal)});
  const subscription=org.data?.subscription as (NonNullable<NonNullable<typeof org.data>['subscription']>&{preferred_payment_method?:string;trial_ends_at?:string|null})|null|undefined;
- const saved=paymentMethods.find(m=>m===subscription?.preferred_payment_method);
+ const offered=enabledPaymentMethods(subscription);const saved=offered.find(m=>m===subscription?.preferred_payment_method);
  const [picked,setPicked]=useState<PaymentMethod|null>(null);const method=picked??saved??null;
  const [busy,setBusy]=useState<''|'save'|'subscribe'>('');
  const [message,setMessage]=useState<{tone:'success'|'danger'|'info';text:string}|null>(null);
@@ -50,7 +50,7 @@ export function SubscribeScreen(){
     <Text style={type.caption}>{t.changeSegments}</Text>
    </View>}
    <Text style={ui.label}>{t.method}</Text>
-   {paymentMethods.map(code=><AgendaButton key={code} label={label[code]} selected={method===code} variant={method===code?'primary':'secondary'} onPress={()=>{setPicked(code);setMessage(null);}}/>)}
+   {offered.map(code=><AgendaButton key={code} label={label[code]} selected={method===code} variant={method===code?'primary':'secondary'} onPress={()=>{setPicked(code);setMessage(null);}}/>)}
    <Text style={type.meta}>{t.methodHint}</Text>
    {message&&<Notice tone={message.tone} text={message.text}/>}
    <AgendaButton variant="primary" label={expired?t.subscribe:t.subscribeNow} busy={busy==='subscribe'} disabled={!!busy} onPress={()=>void confirm()}/>

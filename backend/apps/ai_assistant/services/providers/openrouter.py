@@ -30,7 +30,7 @@ class OpenRouterProvider(AIProvider):
             api_key=key,
             base_url=settings.OPENROUTER_BASE_URL,
             timeout=timeout or settings.OPENROUTER_TIMEOUT_SECONDS,
-            max_retries=1,
+            max_retries=0,  # the router falls back to the next model inside the time budget
             default_headers={"X-Title": "AgroManage"},
         )
         self.model = model or settings.OPENROUTER_MODEL

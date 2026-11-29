@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { Activity, Archive, BadgePercent, Trash2, ArrowLeft, Boxes, Building2, ClipboardList, CreditCard, DatabaseBackup, Download, Eye, FileText, Gauge, History, Layers, LayoutDashboard, LifeBuoy, Pencil, RefreshCcw, PauseCircle, Receipt, ShieldCheck, Sprout, Users, WalletCards, type LucideIcon } from "lucide-react";
+import { Activity, Archive, BadgePercent, Trash2, ArrowLeft, Boxes, Building2, ClipboardList, CreditCard, DatabaseBackup, Download, Eye, FileText, Gauge, History, Layers, LayoutDashboard, LifeBuoy, Pencil, RefreshCcw, PauseCircle, Receipt, Settings, ShieldCheck, Sprout, Users, WalletCards, type LucideIcon } from "lucide-react";
 
 import { useToast } from "@/components/ui/Toast";
 import { OrganizationDossierSection as DossierSection } from "@/components/platform/OrganizationDossierSections";
@@ -12,6 +12,7 @@ import { OrganizationResponsibleModal } from "@/components/platform/Organization
 import { OrganizationFormModal } from "@/components/platform/OrganizationFormModal";
 import { OrganizationSegmentsSection } from "@/components/platform/OrganizationSegmentsSection";
 import { OrganizationDiscountsSection } from "@/components/platform/OrganizationDiscountsSection";
+import { OrganizationGatewaySection } from "@/components/platform/OrganizationGatewaySection";
 import { OrganizationDeleteForm } from "@/components/platform/OrganizationDeleteForm";
 import { usePlatformIsOwner } from "@/components/platform/usePlatformRole";
 import { getOrganizationErrorMessage } from "@/services/organizationInvitations";
@@ -129,7 +130,7 @@ export default function PlatformOrganizationDetailPage() {
         <div>
           <div className="platform-badges">
             <span className={`platform-pill ${organization.status === "active" ? "success" : organization.status === "suspended" ? "danger" : ""}`}>{organization.status_display}</span>
-            <span className="platform-pill text-uppercase">{organization.subscription_plan_code || organization.plan}</span>
+            <span className="platform-pill">Referência legada: {organization.subscription_plan_code || organization.plan}</span>
           </div>
           <h1>{organization.name}</h1>
           <p>{organization.document || "Documento não informado"} · {organization.slug}{organization.responsible && <> · Responsável: {organization.responsible.full_name}</>}</p>
@@ -165,9 +166,9 @@ export default function PlatformOrganizationDetailPage() {
         {requestedSection !== selectedSection && <p className="alert alert-info py-2 small">Esta seção não está disponível para seu perfil. O resumo da organização está aberto.</p>}
         {selectedSection === "summary" ? <>
           <div className="platform-card p-3 mb-3"><strong>Estado: {organization.status_display}</strong><div className="text-muted small">Última alteração: {new Date(organization.status_changed_at).toLocaleString("pt-BR")}</div>{organization.status_reason && <p className="mb-0 mt-2">Motivo: {organization.status_reason}</p>}</div>
-          <section className="platform-card p-3 mb-3"><div className="d-flex flex-wrap justify-content-between gap-3"><div><h2 className="h6 fw-bold">Responsável pela organização</h2>{organization.responsible ? <><strong>{organization.responsible.full_name}</strong><div>{organization.responsible.email}</div><span className={`platform-pill mt-2 ${organization.responsible.is_active ? "success" : "danger"}`}>{organization.responsible.is_active ? "Usuário ativo" : "Usuário inativo"}</span></> : <p className="text-muted mb-0">Nenhum responsável definido.</p>}</div><div className="platform-actions align-items-start">{organization.responsible && <Link className="btn btn-sm btn-outline-secondary" href={`/platform/users/${organization.responsible.id}`}>Gerenciar usuário</Link>}{canManage && <button className="btn btn-sm btn-outline-secondary" onClick={() => setShowResponsible(true)}>{organization.responsible ? "Transferir responsável" : "Definir responsável"}</button>}</div></div>{organization.administrator_invitation && !organization.administrator_invitation.accepted_at && !organization.administrator_invitation.revoked_at && <div className="small mt-3">Convite: {invitationLabels[organization.administrator_invitation.state]} <button type="button" className="btn btn-outline-secondary btn-sm platform-section-action" onClick={() => selectSection("users")}>Ver convite</button></div>}</section>
+          <section className="platform-card p-3 mb-3"><div className="d-flex flex-wrap justify-content-between gap-3"><div><h2 className="h6 fw-bold">Responsável pela organização</h2>{organization.responsible ? <><strong>{organization.responsible.full_name}</strong><div>{organization.responsible.email}</div><span className={`platform-pill mt-2 ${organization.responsible.is_active ? "success" : "danger"}`}>{organization.responsible.is_active ? "Usuário ativo" : "Usuário inativo"}</span></> : <p className="text-muted mb-0">Nenhum responsável definido.</p>}</div><div className="platform-actions align-items-start">{organization.responsible && <Link className="platform-icon-action" href={`/platform/users/${organization.responsible.id}`} title="Gerenciar usuário" aria-label={`Gerenciar ${organization.responsible.full_name}`}><Settings size={17} aria-hidden="true"/></Link>}{canManage && <button className="btn btn-sm btn-outline-secondary" onClick={() => setShowResponsible(true)}>{organization.responsible ? "Transferir responsável" : "Definir responsável"}</button>}</div></div>{organization.administrator_invitation && !organization.administrator_invitation.accepted_at && !organization.administrator_invitation.revoked_at && <div className="small mt-3">Convite: {invitationLabels[organization.administrator_invitation.state]} <button type="button" className="btn btn-outline-secondary btn-sm platform-section-action" onClick={() => selectSection("users")}>Ver convite</button></div>}</section>
           <OrganizationOperationsSection organization={organization} onNavigate={selectSection}/>
-        </> : selectedSection === "segments" ? <OrganizationSegmentsSection organizationId={organization.id} canManage={canManage}/> : selectedSection === "discounts" ? <OrganizationDiscountsSection organizationId={organization.id} canManage={canManage}/> : <>
+        </> : selectedSection === "segments" ? <OrganizationSegmentsSection organizationId={organization.id} canManage={canManage}/> : selectedSection === "discounts" ? <><OrganizationGatewaySection organizationId={organization.id} canManage={canManage}/><OrganizationDiscountsSection organizationId={organization.id} canManage={canManage}/></> : <>
           {selectedSection === "users" && <>
             {organization.administrator_invitation && <section className="platform-card p-3 mb-3">
               <div className="d-flex flex-wrap justify-content-between gap-3">

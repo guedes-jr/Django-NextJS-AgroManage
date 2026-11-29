@@ -1,13 +1,9 @@
 """Telegram opt-in and account linking."""
 import hashlib
-import json
 import re
 import secrets
-from contextlib import closing
-from http.client import HTTPException, HTTPSConnection
 from datetime import datetime, timedelta, timezone as datetime_timezone
 
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -15,10 +11,15 @@ from .models import TelegramConnection
 
 
 def bot_username():
-    username = settings.TELEGRAM_BOT_USERNAME.lower()
-    if settings.TELEGRAM_WEBHOOK_SECRET and re.fullmatch(r"[a-z0-9_]{5,32}", username):
-        return username
-    return ""
+    from apps.integrations.providers.telegram import provider
+
+    return provider().username
+
+
+def webhook_secret():
+    from apps.integrations.providers.telegram import provider
+
+    return provider().webhook_secret
 
 
 def connection_status(user):
@@ -132,19 +133,16 @@ def _phone_matches(connection):
 
 
 def _request_phone(chat_id):
-    token = settings.TELEGRAM_BOT_TOKEN
-    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
-        return
-    payload = json.dumps({
-        "chat_id": chat_id,
-        "text": "Compartilhe seu próprio número para verificar o contato de notificações do AgroManage.",
-        "reply_markup": {"keyboard": [[{"text": "Compartilhar meu número", "request_contact": True}]], "one_time_keyboard": True, "resize_keyboard": True},
-    })
+    from apps.integrations.providers.telegram import provider
+    from apps.integrations.results import IntegrationError
+
     try:
-        with closing(HTTPSConnection("api.telegram.org", timeout=5)) as connection:
-            connection.request("POST", f"/bot{token}/sendMessage", payload, {"Content-Type": "application/json"})
-            connection.getresponse()
-    except (OSError, HTTPException):
+        provider().api("sendMessage", {
+            "chat_id": chat_id,
+            "text": "Compartilhe seu próprio número para verificar o contato de notificações do AgroManage.",
+            "reply_markup": {"keyboard": [[{"text": "Compartilhar meu número", "request_contact": True}]], "one_time_keyboard": True, "resize_keyboard": True},
+        }, timeout=5)
+    except IntegrationError:
         # The user can request the keyboard again with /telefone.
         return
 

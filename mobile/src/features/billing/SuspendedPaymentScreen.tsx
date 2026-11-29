@@ -6,7 +6,7 @@ import {useAuth} from '../auth/AuthProvider';
 import {AgendaButton} from '../agenda/ui';
 import {ErrorState,Notice,SectionLabel,SkeletonList,mobileStyles as ms} from '../../components/mobile';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {canReadOrganization,invoiceState,paymentMethods,safePaymentUrl,type InvoicePayment,type PaymentMethod} from '../organization/contracts';
+import {canReadOrganization,enabledPaymentMethods,invoiceState,safePaymentUrl,type InvoicePayment,type PaymentMethod} from '../organization/contracts';
 import {billingMessages} from './messages';
 
 /** Only screen while the subscription is suspended for non-payment (no navigation, no other module). */
@@ -14,6 +14,8 @@ export function SuspendedPaymentScreen(){
  const {state,controller,language}=useAuth();const t=billingMessages[language];
  const user=state.status==='signedIn'?state.session.user:null;const canPay=!!user&&canReadOrganization(user);
  const inv=useQuery({queryKey:['plan-invoices','suspended'],enabled:canPay,queryFn:({signal})=>controller.planInvoices(signal)});
+ const org=useQuery({queryKey:['organization','suspended-payment'],enabled:canPay,queryFn:({signal})=>controller.myOrganization(signal)});
+ const offered=enabledPaymentMethods(org.data?.subscription);
  const [selected,setSelected]=useState<{invoice:string;method:PaymentMethod}|null>(null);
  const [option,setOption]=useState<InvoicePayment|null>(null);const [optionState,setOptionState]=useState<'idle'|'loading'|'error'>('idle');
  const [notice,setNotice]=useState('');const [checking,setChecking]=useState(false);
@@ -34,7 +36,7 @@ export function SuspendedPaymentScreen(){
      <Text style={type.meta}>{t.due} {date(row.due_date)} · {t.invoice} {row.number}</Text>
      <Text style={[type.sectionTitle,type.numeric]}>{money(row.balance)}</Text>
      <SectionLabel title={t.choose}/>
-     {paymentMethods.map(method=><AgendaButton key={method} label={label[method]} selected={selected?.invoice===row.id&&selected.method===method} disabled={optionState==='loading'} variant={selected?.invoice===row.id&&selected.method===method?'primary':'secondary'} onPress={()=>void choose(row.id,method)}/>)}
+     {offered.map(method=><AgendaButton key={method} label={label[method]} selected={selected?.invoice===row.id&&selected.method===method} disabled={optionState==='loading'} variant={selected?.invoice===row.id&&selected.method===method?'primary':'secondary'} onPress={()=>void choose(row.id,method)}/>)}
      {selected?.invoice===row.id&&<View style={{gap:space.sm}} accessibilityLiveRegion="polite">
       {optionState==='loading'&&<Text style={type.meta}>{t.loading}</Text>}
       {optionState==='error'&&<Notice tone="danger" text={t.optionError}/>}

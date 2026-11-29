@@ -16,7 +16,7 @@ from .models import OrganizationBatch, OrganizationBatchItem
 from .organization_filters import validated_filters, filter_organizations
 from .services import record_platform_action
 
-ACTIONS = ("export", "suspend", "activate", "resend_invitation")
+ACTIONS = ("export", "suspend", "activate", "resend_invitation", "change_gateway", "push_on", "push_off")
 MAX_ITEMS = 10000
 
 
@@ -34,13 +34,27 @@ def audit(batch, item, request, message):
 
 
 @transaction.atomic
-def prepare_batch(*, request, action, reason="", filters=None, ids=None, all_matching=False, parent=None):
+def _gateway_payload(payload):
+    """``{"payment_gateway": id}`` of an enabled gateway, or ``None`` to return to the platform default."""
+    from apps.billing.models import PaymentGatewayConfiguration
+
+    gateway = (payload or {}).get("payment_gateway")
+    if gateway in (None, ""):
+        return {"payment_gateway": None}
+    configuration = PaymentGatewayConfiguration.objects.filter(pk=gateway, is_enabled=True).first()
+    if configuration is None:
+        raise ValidationError({"payment_gateway": "Escolha um gateway habilitado."})
+    return {"payment_gateway": str(configuration.pk), "display_name": configuration.display_name}
+
+
+def prepare_batch(*, request, action, reason="", filters=None, ids=None, all_matching=False, parent=None, payload=None):
     if action not in ACTIONS:
         raise ValidationError({"action": "Ação inválida."})
     if not permitted(request.user, action):
         raise PermissionDenied()
-    if action in {"suspend", "activate"} and not reason.strip():
-        raise ValidationError({"reason": "Informe o motivo da alteração de estado."})
+    if action in {"suspend", "activate", "change_gateway", "push_off"} and not reason.strip():
+        raise ValidationError({"reason": "Informe o motivo da alteração."})
+    payload = _gateway_payload(payload) if action == "change_gateway" else {}
     if bool(ids) == bool(all_matching):
         raise ValidationError("Selecione IDs ou todos os resultados, exclusivamente.")
     if ids and filters:
@@ -59,7 +73,7 @@ def prepare_batch(*, request, action, reason="", filters=None, ids=None, all_mat
         raise ValidationError(f"Selecione entre 1 e {MAX_ITEMS} organizações por lote.")
     # Normalize dates using the same validated representation used by directory queries.
     normalized = {key: value.isoformat() if hasattr(value, "isoformat") else value for key, value in values.items()}
-    batch = OrganizationBatch.objects.create(actor=request.user, action=action, reason=reason.strip(), filters=normalized, total=len(records), expires_at=timezone.now() + timedelta(hours=1), parent=parent)
+    batch = OrganizationBatch.objects.create(actor=request.user, action=action, reason=reason.strip(), filters=normalized, payload=payload, total=len(records), expires_at=timezone.now() + timedelta(hours=1), parent=parent)
     items = []
     for row in records:
         org_id = row.pop("id")
@@ -67,7 +81,7 @@ def prepare_batch(*, request, action, reason="", filters=None, ids=None, all_mat
         row["created_at"] = row["created_at"].isoformat()
         items.append(OrganizationBatchItem(batch=batch, organization_id=org_id, snapshot=row))
     OrganizationBatchItem.objects.bulk_create(items)
-    record_platform_action(request=request, action="organization.batch_prepared", object_type="OrganizationBatch", object_id=batch.pk, description="Seleção de organizações congelada para revisão.", extra_data={"action": action, "total": batch.total, "filters": normalized, "parent_id": str(parent.pk) if parent else None})
+    record_platform_action(request=request, action="organization.batch_prepared", object_type="OrganizationBatch", object_id=batch.pk, description="Seleção de organizações congelada para revisão.", extra_data={"action": action, "total": batch.total, "filters": normalized, "payload": payload, "parent_id": str(parent.pk) if parent else None})
     return batch
 
 
@@ -138,6 +152,10 @@ def process_batch(batch_id):
                         organization = Organization.objects.select_for_update().get(pk=item.organization_id)
                         if batch.action == "export":
                             item.status, item.message = "succeeded", "Registro incluído na exportação revisada."
+                        elif batch.action in {"push_on", "push_off"}:
+                            item.status, item.message = set_push(organization, batch.action == "push_on")
+                        elif batch.action == "change_gateway":
+                            item.status, item.message = change_gateway(organization, batch.payload.get("payment_gateway"))
                         elif batch.action in {"suspend", "activate"}:
                             from apps.organizations.services import transition_organization
                             target = "suspended" if batch.action == "suspend" else "active"
@@ -181,7 +199,7 @@ def retry_batch(*, batch_id, request):
             raise PermissionDenied()
         return existing
     ids = list(parent.items.filter(status="failed").values_list("organization_id", flat=True))
-    return prepare_batch(request=request, action=parent.action, reason=parent.reason, ids=ids, parent=parent)
+    return prepare_batch(request=request, action=parent.action, reason=parent.reason, ids=ids, parent=parent, payload=parent.payload)
 
 
 def batch_csv(batch):
@@ -194,3 +212,30 @@ def batch_csv(batch):
     for item in batch.items.filter(status="succeeded").order_by("pk").iterator(chunk_size=200):
         writer.writerow([str(item.organization_id)] + [cell(item.snapshot.get(key)) for key in ("name", "slug", "document", "email", "status", "plan", "created_at")])
     return "\ufeff" + output.getvalue()
+
+
+def set_push(organization, enabled):
+    """App and browser push for every user of the organization (the global pause stays separate)."""
+    if organization.push_enabled == enabled:
+        return "skipped", "O push já está no estado solicitado."
+    organization.push_enabled = enabled
+    organization.save(update_fields=["push_enabled", "updated_at"])
+    return "succeeded", "Push ativado." if enabled else "Push desativado."
+
+
+def change_gateway(organization, gateway_id):
+    """Next invoices use the new gateway; invoices already charged keep theirs (Payment.provider)."""
+    from apps.billing.models import PaymentGatewayConfiguration, Subscription
+
+    subscription = Subscription.objects.select_for_update().filter(organization=organization).first()
+    if subscription is None:
+        return "skipped", "Organização sem assinatura."
+    if gateway_id and not PaymentGatewayConfiguration.objects.filter(pk=gateway_id, is_enabled=True).exists():
+        return "failed", "O gateway escolhido foi desabilitado."
+    current = str(subscription.payment_gateway_id) if subscription.payment_gateway_id else None
+    if current == (str(gateway_id) if gateway_id else None):
+        return "skipped", "A organização já usa este gateway."
+    subscription.payment_gateway_id = gateway_id or None
+    subscription.save(update_fields=["payment_gateway", "updated_at"])
+    return "succeeded", "Gateway atualizado para as próximas faturas."
+

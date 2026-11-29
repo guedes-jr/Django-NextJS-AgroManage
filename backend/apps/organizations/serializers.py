@@ -60,6 +60,7 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "discount_percent": item.discount_percent,
             "final_monthly_price": item.final_monthly_price,
         } for item in subscription.items.all() if item.is_active]  # Inactive segments stay hidden from the client.
+        from apps.billing.gateways.registry import enabled_methods_for
         from apps.billing.pricing import breakdown
 
         price = breakdown(subscription)
@@ -72,6 +73,8 @@ class OrganizationSerializer(serializers.ModelSerializer):
             "current_period_ends_at": subscription.current_period_ends_at,
             "trial_ends_at": subscription.trial_ends_at,
             "preferred_payment_method": subscription.preferred_payment_method,
+            # Methods enabled in the organization's gateway (Web and Mobile show only these).
+            "payment_methods": list(enabled_methods_for(subscription.organization)),
             "price": price,
             "has_active_discount": Decimal(price["discount_total"]) > 0,
             "monthly_total": monthly_total,

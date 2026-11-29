@@ -11,7 +11,7 @@ import { canReadTeam } from '../team/contracts';
 import { homeMessages } from './messages';
 import { HomeIcon, type HomeIconName } from './HomeIcon';
 import { useRouter } from 'expo-router';
-import { ActionTile, styles as ui } from '../agenda/ui';
+import { ActionTile, AgendaButton, styles as ui } from '../agenda/ui';
 import { HomePriorities } from '../workspace/HomePriorities';
 import { DairyHomePanel } from './DairyHomePanel';
 import { homeSections } from './homeSections';
@@ -19,6 +19,8 @@ import { quickActions, quickActionMessages } from '../workspace/quickActions';
 import { colors } from '../../theme/tokens';
 import { WelcomeTour } from '../onboarding/WelcomeTour';
 import { TrialNotice } from '../onboarding/TrialNotice';
+import { GettingStartedCard } from '../onboarding/GettingStartedCard';
+import { weeklySummaryMessages } from '../reports/weeklySummaryMessages';
 export function HomeScreen({ session }: { session: Session }) {
   const { language, controller } = useAuth();
   const t = homeMessages[language];
@@ -58,6 +60,8 @@ export function HomeScreen({ session }: { session: Session }) {
         <View style={s.intro}><Text accessibilityRole="header" style={s.greeting}>{t.hello} <Text style={s.green}>{session.user.full_name.split(' ')[0] || session.organization.name}!</Text></Text></View>
         {session.user.access.read_only && <Text style={s.notice}>{t.readonly}</Text>}
         <TrialNotice user={session.user} onOpen={() => router.push('/subscribe')} />
+        <GettingStartedCard />
+        {['admin','manager'].includes(session.user.access.role) && <AgendaButton label={weeklySummaryMessages[language].open} onPress={() => router.push('/weekly-summary')} />}
         {sections.map(section => {
           switch (section) {
             case 'actions': return actions.length > 0 && <View key={section}><View style={{ gap: 8 }}><View style={ui.sectionHeader}><Text accessibilityRole="header" style={ui.sectionHeading}>{qa.title}</Text></View><View style={ui.tileGrid}>{actions.map(action => { const copy = qa.actions[action.id]; return <ActionTile key={action.id} label={copy.label} description={copy.description} icon={<HomeIcon name={action.icon} size={20}/>} compact onPress={() => action.destination && router.navigate(action.destination)}/>; })}</View></View></View>;

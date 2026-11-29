@@ -10,7 +10,7 @@ import { isAxiosError } from 'axios';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthFailure } from '../../services/authApi';
-import { taskInputSchema, taskWriteAccess, taskStatuses, taskPriorities, daySchema, type AgendaTask, type taskOptionsSchema, type TaskInput } from './contracts';
+import { taskInputSchema, taskWriteAccess, taskStatuses, taskPriorities, daySchema, reminderChannels, zonedIso, zonedLocal, type AgendaTask, type ReminderChannel, type taskOptionsSchema, type TaskInput } from './contracts';
 import { agendaLabel, agendaMessages } from './messages';
 import { taskFormMessages } from './formMessages';
 import { AgendaButton, Busy, styles as s } from './ui';
@@ -55,8 +55,15 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
     start_time:task?.start_time?.slice(0,5)??null,end_time:task?.end_time?.slice(0,5)??null,location:task?.location??'',
     event_kind:(task?.event_kind as TaskInput['event_kind'])??'task',priority:(task?.priority as TaskInput['priority'])??'medium',status:(task?.status as TaskInput['status'])??'open',
   }});
+  // Reminders belong to the creator; the in-app notification is always included.
+  const ownReminder=!task||task.created_by===options.user_id;
+  const [reminderOn,setReminderOn]=useState(!!task?.whatsapp_remind_at);
+  const [reminderLocal,setReminderLocal]=useState(task?.whatsapp_remind_at?zonedLocal(task.whatsapp_remind_at,options.timezone):'');
+  const [channels,setChannels]=useState<ReminderChannel[]>(task?.reminder_channels??[]);
+  const reminderDirty=reminderOn!==!!task?.whatsapp_remind_at||(task?.whatsapp_remind_at?zonedLocal(task.whatsapp_remind_at,options.timezone):'')!==reminderLocal||[...channels].sort().join()!==[...(task?.reminder_channels??[])].sort().join();
+  const externalAllowed=options.external_channels?.allowed!==false;
   const [discarding,setDiscarding]=useState(false);
-  usePreventRemove(!discarding&&!saved&&(isDirty||isSubmitting||uncertain),({repeat})=>{
+  usePreventRemove(!discarding&&!saved&&(isDirty||reminderDirty||isSubmitting||uncertain),({repeat})=>{
     const discard=()=>{setDiscarding(true);repeat();};
     if(saving.current)return;
     if(Platform.OS==='web'){
@@ -64,8 +71,15 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
     }else Alert.alert(f.leaveTitle,f.leaveBody,[{text:f.stay,style:'cancel'},{text:f.discard,style:'destructive',onPress:()=>discard()}]);
   });
   useEffect(()=>{if(saved)onBack();},[saved,onBack]);
-  const persist=async(values:TaskInput)=>{
-    if(saving.current||uncertain||contextChanged||saved)return;saving.current=true;setError('');
+  const persist=async(input:TaskInput)=>{
+    if(saving.current||uncertain||contextChanged||saved)return;
+    let values=input;
+    if(access==='full'&&ownReminder){
+      const remindAt=reminderOn?(task?.whatsapp_remind_at&&reminderLocal===zonedLocal(task.whatsapp_remind_at,options.timezone)?task.whatsapp_remind_at:zonedIso(reminderLocal,options.timezone)):null;
+      if(reminderOn&&!remindAt){setError(f.remindInvalid);return;}
+      values={...input,remind_at:remindAt,reminder_channels:reminderOn&&externalAllowed?channels:[]};
+    }
+    saving.current=true;setError('');
     try{await controller.saveAgendaTask(access==='status'?{status:values.status}:values,task?.id,{farm:creationFarm?.id??null,taskFarm:task?.farm,assertCurrent});if(mounted.current)setSaved(true);}
     catch(error){if(mounted.current){const unknown=!(error instanceof AuthFailure)&&(!isAxiosError(error)||!error.response||error.response.status>=500);setUncertain(unknown);setError(unknown?f.uncertain:f.serverError);}}
     finally{saving.current=false;}
@@ -76,6 +90,16 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
     <Text style={s.muted}>{f.timeHint} {options.timezone}</Text>
     {access==='status'?<Text style={s.body}>{f.restricted}</Text>:<>{!task&&<><Text style={s.muted}>{f.self}</Text>{creationFarm&&<Text style={s.badge}>{workspaceMessages[language].farms}: {creationFarm.name}</Text>}</>}{input('title',f.title)}{input('description',t.description,true)}{choices('event_kind',f.kind,['task','event','appointment'],value=>f[value])}{input('due_date',f.date)}{input('start_time',f.start)}{input('end_time',f.end)}{input('location',t.location)}{choices('priority',t.priority,taskPriorities,value=>agendaLabel(t,value))}</>}
     {choices('status',t.status,taskStatuses,value=>agendaLabel(t,value))}
+    {access==='full'&&ownReminder&&<View style={{gap:8}}>
+      <AgendaButton label={f.remind} selected={reminderOn} disabled={isSubmitting||uncertain||contextChanged||saved} onPress={()=>setReminderOn(value=>!value)}/>
+      <Text style={s.muted}>{f.remindNote}</Text>
+      {reminderOn&&<><Text style={s.label}>{f.remindAt}</Text><TextInput accessibilityLabel={f.remindAt} value={reminderLocal} onChangeText={setReminderLocal} editable={!isSubmitting&&!uncertain&&!contextChanged&&!saved} placeholder="AAAA-MM-DD HH:MM" keyboardType="numbers-and-punctuation" autoCapitalize="none" style={s.input}/>
+        {externalAllowed?<><Text style={s.label}>{f.alsoSend}</Text><View style={s.row}>{reminderChannels.map(channel=>{const available=!!options.reminder_channels?.[channel];const selected=channels.includes(channel);return <AgendaButton key={channel} label={channel==='whatsapp'?'WhatsApp':'Telegram'} selected={selected} disabled={(!available&&!selected)||isSubmitting||uncertain||contextChanged||saved} onPress={()=>setChannels(current=>selected?current.filter(item=>item!==channel):[...current,channel])}/>;})}</View>
+          {!options.reminder_channels?.whatsapp&&<Text style={s.muted}>{f.whatsappUnavailable}</Text>}
+          {!options.reminder_channels?.telegram&&<Text style={s.muted}>{f.telegramUnavailable}</Text>}</>
+          :<Text style={s.muted}>{f.externalBlocked}</Text>}
+        {task?.whatsapp_remind_at&&<Text style={s.badge}>{task.reminder_sent_at?f.reminderSent:f.reminderScheduled}</Text>}</>}
+    </View>}
     {contextChanged&&<Text accessibilityRole="alert" style={s.error}>{t.contextChanged}</Text>}
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:f.save} disabled={isSubmitting||uncertain||saved||contextChanged} onPress={()=>{void handleSubmit(persist,()=>setError(f.invalid))();}}/>

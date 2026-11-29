@@ -4,7 +4,7 @@ import {create,AxiosError,type AxiosAdapter} from 'axios';
 import {createAuthApi,NotificationSaveUnconfirmed} from '../src/services/authApi';
 import {SessionController} from '../src/features/auth/sessionController';
 import {userSchema} from '../src/features/auth/contracts';
-import {canReadNotifications,notificationQuerySchema,notificationSchema,notificationOrigin,preferencesSchema,preferencesPatch,preferenceFields,telegramConnectionSchema,type NotificationQuery} from '../src/features/notifications/contracts';
+import {canReadNotifications,externalChannelsAllowed,notificationQuerySchema,notificationSchema,notificationOrigin,preferencesSchema,preferencesPatch,preferenceFields,telegramConnectionSchema,type NotificationQuery} from '../src/features/notifications/contracts';
 import {notificationMessages} from '../src/features/notifications/messages';
 const id='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';
 const user=userSchema.parse({id,full_name:'Gestor',email:'test@example.com',force_password_change:false,is_platform_staff:false,affiliate_portal_only:false,access:{role:'manager',can_manage_users:true,can_view_financial:true,can_operate_crops:false,livestock_species:['bovinos'],read_only:false}});
@@ -28,6 +28,13 @@ test('notification query bounds filters/pages and personal access includes read-
  assert.equal(notificationQuerySchema.safeParse({...query,page:0}).success,false);assert.equal(notificationQuerySchema.safeParse({...query,category:'unknown'}).success,false);assert.equal(notificationQuerySchema.safeParse({...query,search:'x'.repeat(101)}).success,false);
  const feeder={...user,access:{...user.access,role:'veterinarian' as const,can_view_financial:false,read_only:true}};assert.equal(canReadNotifications(feeder),true);assert.equal(preferenceFields(feeder).includes('financial_alerts'),false);assert.equal(preferenceFields(feeder).includes('stock_alerts'),false);
  assert.equal(canReadNotifications({...user,force_password_change:true}),false);
+});
+test('external notification channels follow the backend role rule',()=>{
+ const operator={...user,access:{...user.access,role:'operator' as const}};const vet={...user,access:{...user.access,role:'veterinarian' as const}};
+ assert.equal(externalChannelsAllowed(operator),false);assert.equal(externalChannelsAllowed(vet),true);
+ for(const key of ['email_notifications','push_notifications','whatsapp_reproductive_alerts','telegram_reproductive_alerts'] as const)assert.equal(preferenceFields(operator).includes(key),false);
+ assert.equal(preferenceFields(vet).includes('email_notifications'),true);
+ assert.equal(telegramConnectionSchema.parse({status:'role_not_allowed'}).status,'role_not_allowed');
 });
 test('notification origins allow only recognized authorized tenant destinations',()=>{
  assert.deepEqual(notificationOrigin('/home/clinico',user),{path:'/home/clinico'});assert.deepEqual(notificationOrigin('/home/agenda',user),{path:'/home/agenda'});assert.deepEqual(notificationOrigin('/home/seguimento/pecuaria-leiteira/racao/tratos',user),{path:'/home/seguimento/pecuaria-leiteira/racao/tratos',production:'dairy'});

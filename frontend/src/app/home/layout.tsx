@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { getOrganizationAccess, canAccessOrganizationPath, stagePath, type OrganizationAccess, SUSPENDED_PATH, ONBOARDING_PATH, VETERINARY_PATH, ACCESS_CHANGED_EVENT } from "@/services/organizationAccess";
+import { getOrganizationAccess, canAccessOrganizationPath, stagePath, type OrganizationAccess, SUSPENDED_PATH, ONBOARDING_PATH, SETUP_PATH, VETERINARY_PATH, ACCESS_CHANGED_EVENT } from "@/services/organizationAccess";
 import { TrialBanner } from "@/components/onboarding/TrialBanner";
 import { WelcomeTour } from "@/components/onboarding/WelcomeTour";
 import Link from "next/link";
@@ -55,7 +55,7 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
   const stage = stagePath(access);
   useEffect(() => {
     if (stage && pathname !== stage) router.replace(stage);
-    if (!stage && access && (pathname === SUSPENDED_PATH || pathname === ONBOARDING_PATH)) router.replace("/home");
+    if (!stage && access && (pathname === SUSPENDED_PATH || pathname === ONBOARDING_PATH || pathname === SETUP_PATH)) router.replace("/home");
   }, [access, stage, pathname, router]);
   useEffect(() => {
     // A veterinarian without other segments works only in the Área do veterinário.

@@ -24,15 +24,21 @@ class NotificationSerializer(serializers.ModelSerializer):
 
 
 class NotificationPreferenceSerializer(serializers.ModelSerializer):
+    external_channels = serializers.SerializerMethodField()
+
     class Meta:
         model = NotificationPreference
         fields = [
             "id", "marketing_alerts", "stock_alerts", "animal_alerts", "financial_alerts",
             "report_alerts", "email_notifications", "push_notifications",
             "whatsapp_reproductive_alerts", "telegram_reproductive_alerts",
-            "frequency", "updated_at"
+            "frequency", "external_channels", "updated_at"
         ]
-        read_only_fields = ["id", "updated_at"]
+        read_only_fields = ["id", "external_channels", "updated_at"]
+
+    def get_external_channels(self, obj):
+        from .policy import external_channels_status
+        return external_channels_status(obj.user)
 
 
 class NotificationTemplateSerializer(serializers.ModelSerializer):

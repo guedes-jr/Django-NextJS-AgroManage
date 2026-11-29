@@ -36,3 +36,25 @@ class PlatformSettingsAPITestCase(APITestCase):
         self.assertEqual(customer_client.get(reverse("my-organization")).status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.client.force_authenticate(user=self.admin)
         self.assertEqual(self.client.get(reverse("platform-dashboard")).status_code, status.HTTP_200_OK)
+
+    def test_stopping_one_window_preserves_other_active_windows(self):
+        first = MaintenanceWindow.objects.create(title="Primeira", message="Aguarde", is_active=True, starts_at=timezone.now() - timedelta(minutes=1))
+        second = MaintenanceWindow.objects.create(title="Segunda", message="Aguarde", is_active=True, starts_at=timezone.now() - timedelta(minutes=1))
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(reverse("platform-maintenance-detail", args=[first.pk]), {"is_active": False}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertFalse(first.is_in_effect)
+        self.assertTrue(second.is_in_effect)
+
+    def test_support_staff_can_read_but_cannot_change_maintenance(self):
+        operator = User.objects.create_user(email="support-settings@platform.local", password="SafePassword-8472", full_name="Suporte")
+        PlatformStaffProfile.objects.create(user=operator, role=PlatformStaffProfile.Role.SUPPORT)
+        window = MaintenanceWindow.objects.create(title="Manutenção", message="Aguarde", is_active=True, starts_at=timezone.now())
+        self.client.force_authenticate(user=operator)
+        url = reverse("platform-maintenance-detail", args=[window.pk])
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.patch(url, {"is_active": False}, format="json").status_code, status.HTTP_403_FORBIDDEN)
+        window.refresh_from_db()
+        self.assertTrue(window.is_active)

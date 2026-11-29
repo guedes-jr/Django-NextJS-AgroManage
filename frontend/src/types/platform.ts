@@ -182,6 +182,7 @@ export interface OrganizationAdoption {
 }
 
 export interface PlatformOrganization {
+  push_enabled?: boolean;
   quota_snapshot: { near_limit: boolean; calculated_at: string } | null;
   subscription_plan_code: string | null;
   adoption: OrganizationAdoption | null;
@@ -392,7 +393,20 @@ export type PlatformSubscriptionPage = PaginatedResponse<PlatformSubscription>;
 
 export interface PlatformFinanceDashboard { mrr:string; arr:string; received_month:string; outstanding:string; active_subscriptions:number; open_invoices:number; overdue_invoices:number; failed_payments:number; received_period:string; overdue_amount:string; billed:string; overdue_rate:number; invoice_count:number; distribution:{status:string;count:number;total:string}[]; receipts:{month:string;amount:string}[]; }
 export interface PlatformAIOrganization { id:string; name:string; plan:string; enabled:boolean; limit:number|null; used:number; remaining:number|null; users:number; input_tokens:number; output_tokens:number; cost_usd:number; }
-export interface PlatformAIIncident { id:string; organization:string; subject:string; role:string; status:"blocked"|"failed"; error_code:string; created_at:string; }
+export interface PlatformAIAttempt { provider:string; model:string; status:string; error?:string|null; latency_ms?:number|null; }
+export interface PlatformAIIncident { id:string; organization:string; subject:string; role:string; flow:"assistant"|"support"; status:"blocked"|"failed"; error_code:string; provider:string; model:string; attempts:PlatformAIAttempt[]; latency_ms:number|null; created_at:string; }
+export interface PlatformAIRate { total:number; completed:number; rate:number|null; }
+export interface PlatformAIFlowState { flow:"assistant"|"support"; last_answer:{at:string;provider:string;model:string}|null; success:{hour:PlatformAIRate;day:PlatformAIRate;week:PlatformAIRate}; latency_ms:{p50:number|null;p95:number|null;sample:number}; unanswered:Record<string,number>; questions_last_2h:number; pending:number; }
+export interface PlatformAIOperations {
+  flows:PlatformAIFlowState[];
+  providers:{provider:string;name:string;is_default:boolean;is_enabled:boolean;credential_source:"panel"|"environment"|null;health:string;health_message:string;health_checked_at:string|null;moderation:"provider"|"local_only";key_info:{usage?:number;limit?:number|null;limit_remaining?:number|null;is_free_tier?:boolean;checked_at?:string}|null}[];
+  routing_plan:{candidates:{provider:string;model:string;is_free:boolean}[];max_attempts:number;total_timeout_seconds:number;min_attempt_seconds:number};
+  failures:{provider:string;model:string;attempts:number;errors:number;error_rate:number;codes:Record<string,number>;last_error:{at:string;code:string}|null}[];
+  quality:{provider:string;model:string;total:number;helpful_rate:number|null}[];
+  support:{ai_enabled:boolean;daily_question_limit:number};
+  alerts:{code:string;severity:"critical"|"warning"|"info";message:string}[];
+}
+export interface PlatformAITestResult { ok:boolean; provider?:string; model?:string; latency_ms?:number; reason?:string; detail?:string; attempts:PlatformAIAttempt[]; }
 export interface PlatformAIConsumption {
   requests:number; answers:number; blocked_answers:number; input_tokens:number; output_tokens:number;
   cached_tokens:number; reasoning_tokens:number; cost_usd:number|null; reported_cost_usd:number|null;
@@ -404,9 +418,10 @@ export interface PlatformAIModelOperations {
   routing:{completed_answers:number;fallback_answers:number;fallback_total:number;fallback_rate:number;paid_fallback_allowed:boolean};
   model_usage:(PlatformAIConsumption & {provider:string;model:string;average_latency_ms:number;fallback_answers:number;fallback_total:number})[];
   consumption:PlatformAIConsumption; daily_usage:(PlatformAIConsumption & {date:string})[];
+  daily_questions:{date:string;completed:number;failed:number;cost_usd:number|null}[];
   alerts:{code:string;severity:"critical"|"warning"|"info";message:string}[];
 }
-export interface PlatformAIDashboard { period:{start:string;end:string}; metrics:{questions:number;input_tokens:number;output_tokens:number;cost_usd:number;active_users:number;active_organizations:number;completed_answers:number;blocked:number;failed:number;feedback_total:number;helpful:number;helpful_rate:number}; subjects:{subject:string;label:string;total:number}[]; organizations:PlatformAIOrganization[]; incidents:PlatformAIIncident[]; model_operations:PlatformAIModelOperations; }
+export interface PlatformAIDashboard { period:{start:string;end:string}; metrics:{questions:number;input_tokens:number;output_tokens:number;cost_usd:number;active_users:number;active_organizations:number;completed_answers:number;blocked:number;failed:number;feedback_total:number;helpful:number;helpful_rate:number}; subjects:{subject:string;label:string;total:number}[]; organizations:PlatformAIOrganization[]; incidents:PlatformAIIncident[]; model_operations:PlatformAIModelOperations; operations:PlatformAIOperations; }
 export interface PlatformAIProvider { id:string; provider:string; display_name:string; base_url:string; is_enabled:boolean; is_default:boolean; timeout_seconds:number; prefer_free_models:boolean; allow_paid_models:boolean; max_model_attempts:number; max_output_tokens:number; credential_configured:boolean; last_health_status:"unknown"|"healthy"|"degraded"|"unavailable"; health_status_display:string; last_health_check_at:string|null; last_health_message:string; created_at:string; updated_at:string; }
 export interface PlatformAIModel { id:string; provider:string; provider_name:string; provider_code:string; external_id:string; display_name:string; endpoint_type:"chat_completions"|"responses"; endpoint_type_display:string; is_free:boolean; is_available:boolean; is_enabled:boolean; is_primary:boolean; priority:number; supports_streaming:boolean; supports_tools:boolean; input_price:string|null; output_price:string|null; context_window:number|null; first_seen_at:string|null; last_seen_at:string|null; last_verified_at:string|null; created_at:string; updated_at:string; }
 export interface PlatformAIModelSyncRun { id:string; provider:string; provider_name:string; status:"running"|"success"|"failure"; status_display:string; trigger:"scheduled"|"manual"; trigger_display:string; started_at:string; finished_at:string|null; models_found:number; free_models_found:number; models_created:number; models_updated:number; models_unavailable:number; added_model_ids:string[]; unavailable_model_ids:string[]; error_class:string; error_message:string; response_summary:Record<string,unknown>; created_at:string; }
@@ -543,11 +558,12 @@ export interface OrganizationQuotaOverrides {
   inherit?: ("max_users" | "max_farms" | "max_storage_mb" | "warning_threshold_percent")[];
 }
 
-export type OrganizationBatchAction = "export" | "suspend" | "activate" | "resend_invitation";
+export type OrganizationBatchAction = "export" | "suspend" | "activate" | "resend_invitation" | "change_gateway" | "push_on" | "push_off";
 export interface OrganizationBatch {
   id: string; action: OrganizationBatchAction; reason: string; filters: Record<string, string | number | boolean>;
   status: "draft" | "queued" | "running" | "completed"; total: number; succeeded: number; failed: number; skipped: number;
   expires_at: string; confirmed_at: string | null; completed_at: string | null; created_at: string; parent: string | null;
+  payload?: { payment_gateway?: string | null; display_name?: string };
 }
 export interface OrganizationBatchItem {
   id: string; organization_id: string; snapshot: {name: string; slug: string; status: string; plan: string};
@@ -555,6 +571,7 @@ export interface OrganizationBatchItem {
 }
 export interface OrganizationBatchSelection {
   action: OrganizationBatchAction; reason: string; filters?: Record<string, string>; ids?: string[]; all_matching?: boolean;
+  payload?: { payment_gateway: string | null };
 }
 
 
@@ -572,3 +589,65 @@ export interface OrganizationOperations {
   support: OrganizationSupportMetrics | null;
   issues: {code: string; severity: "warning" | "info"; section: OrganizationDossierSection}[];
 }
+
+/** /platform → Integrações: field schema declared by each provider (apps/integrations/fields.py). */
+export type IntegrationFieldKind = "text" | "secret" | "url" | "email" | "number" | "boolean" | "select" | "multiselect" | "textarea";
+export interface IntegrationField {
+  key: string; label: string; kind: IntegrationFieldKind; required: boolean; help: string;
+  choices: { value: string; label: string }[]; default: unknown; depends_on: Record<string, string[]>; is_option: boolean;
+}
+export interface IntegrationProviderDescription {
+  purpose: string; provider: string; display_name: string; channel: string; fields: IntegrationField[];
+  links: { label: string; url: string }[]; managed_at?: string;
+}
+export interface IntegrationCatalog { purposes: { value: string; label: string }[]; providers: IntegrationProviderDescription[] }
+export interface IntegrationConfigurationItem {
+  id: string; purpose: string; purpose_display: string; provider: string; provider_name: string; channel: string;
+  display_name: string; environment: "sandbox" | "production"; environment_display: string;
+  organization: { id: string; name: string } | null; is_enabled: boolean; is_default: boolean;
+  options: Record<string, unknown>; settings: Record<string, unknown>; secrets: Record<string, string>;
+  missing_fields: string[]; ready: boolean; health: { status: "unknown" | "healthy" | "error"; message: string; checked_at: string | null };
+  links: { label: string; url: string }[]; updated_at: string; updated_by?: string | null; credentials_expire_at?: string | null;
+}
+export interface IntegrationOperationRow {
+  id: string; created_at: string; completed_at: string | null; purpose: string; provider: string; channel: string;
+  operation: string; status: string; status_display: string; reason: string; detail: string; attempts: number;
+  latency_ms: number | null; external_reference: string; source_type: string; organization: { id: string; name: string } | null;
+}
+export type IntegrationPayload = {
+  purpose?: string; provider?: string; environment?: string; display_name?: string; options?: Record<string, unknown>;
+  settings?: Record<string, unknown>; secrets?: Record<string, string>; clear_secrets?: string[]; is_enabled?: boolean; is_default?: boolean; credentials_expire_at?: string | null;
+};
+
+/** /platform → Push (apps/notifications/push_overview.py). */
+export interface PushVolume { total: number; accepted: number; delivered: number; failed: number; skipped: number; unknown: number; pending: number; delivery_rate: number | null }
+export interface PushOverview {
+  providers: { provider: "expo" | "web_push"; paused: boolean; last_accepted: string | null; last_confirmed: string | null; last_credential_error: { reason: string; created_at: string } | null }[];
+  volume: { day: PushVolume; week: PushVolume };
+  by_platform: Record<string, { accepted: number; delivered: number; failed: number; delivery_rate: number | null }>;
+  errors: { reason: string; total: number; explanation: string; action: string }[];
+  pending_receipts: { total: number; oldest: string | null };
+  devices: {
+    active_by_platform: Record<string, number>; active_by_version: { app_version: string; total: number }[];
+    active_by_organization: { organization__name: string; total: number }[]; permission_denied: number;
+    deactivated_last_week: Record<string, number>; browsers_active: number;
+  };
+  alerts: { code: string; severity: "critical" | "warning"; message: string }[];
+  links: { label: string; url: string }[];
+}
+export interface PushDiagnosis {
+  user: { id: string; email: string; role: string; organization: string };
+  blocking_reasons: string[];
+  devices: { id: string; platform: string; app_version: string; permission: string; is_active: boolean; deactivated_reason: string; last_seen_at: string; last_push_at: string | null }[];
+  browsers: number;
+  deliveries: { id: string; channel: string; status: string; last_error: string; category: string; created_at: string }[];
+}
+
+export interface OrganizationPaymentGateway {
+  payment_gateway: string | null; payment_methods: string[];
+  payment_reminder_enabled: boolean; payment_reminder_days: number;
+  options: { id: string; display_name: string; is_default: boolean; methods: string[] }[];
+}
+
+
+export interface PushCredential { id:string; provider:string; provider_name:string; display_name:string; environment:string; is_enabled:boolean; secrets:Record<string,string>; missing_fields:string[]; updated_at:string; updated_by:string|null; credentials_expire_at:string|null; health:{status:string;message:string;checked_at:string|null}; }

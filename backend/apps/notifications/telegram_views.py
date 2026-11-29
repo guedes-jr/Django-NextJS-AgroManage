@@ -1,6 +1,5 @@
 import secrets
 
-from django.conf import settings
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
@@ -8,6 +7,7 @@ from common.permissions import IsTenantAccessAllowed
 
 from . import telegram
 from .models import TelegramConnection
+from .policy import ROLE_NOT_ALLOWED, external_role_allowed
 
 
 @api_view(["GET", "POST", "DELETE"])
@@ -15,6 +15,8 @@ from .models import TelegramConnection
 def connection(request):
     if request.method == "DELETE":
         TelegramConnection.objects.filter(user=request.user).delete()
+    if not external_role_allowed(request.user):
+        return Response({"status": ROLE_NOT_ALLOWED}, status=403 if request.method == "POST" else 200)
     if request.method != "POST":
         return Response(telegram.connection_status(request.user))
     username = telegram.bot_username()
@@ -31,6 +33,8 @@ def connection(request):
 @api_view(["POST"])
 @permission_classes([IsTenantAccessAllowed])
 def confirm(request):
+    if not external_role_allowed(request.user):
+        return Response({"status": ROLE_NOT_ALLOWED}, status=403)
     username = telegram.bot_username()
     if not username:
         return Response({"status": "unavailable"}, status=503)
@@ -45,7 +49,7 @@ def confirm(request):
 def webhook(request):
     username = telegram.bot_username()
     secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not username or not secrets.compare_digest(secret.encode(), settings.TELEGRAM_WEBHOOK_SECRET.encode()):
+    if not username or not secrets.compare_digest(secret.encode(), telegram.webhook_secret().encode()):
         return Response(status=403)
     telegram.handle_update(request.data, username)
     return Response(status=204)

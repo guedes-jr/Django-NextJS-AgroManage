@@ -8,9 +8,12 @@ DATABASES = {
 }
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
-EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+# A saved SMTP integration (/platform) takes over; otherwise this backend is used.
+INTEGRATIONS_FALLBACK_EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+EMAIL_BACKEND = "apps.integrations.mail_backend.IntegrationEmailBackend"
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
+AI_QUEUE_ENABLED = True
 DEFAULT_FILE_STORAGE = "django.core.files.storage.InMemoryStorage"
 
 # Test project update command simulation

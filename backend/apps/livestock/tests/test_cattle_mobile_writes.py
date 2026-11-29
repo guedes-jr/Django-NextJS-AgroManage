@@ -70,6 +70,24 @@ class CattleMobileWritesTests(APITestCase):
         animal.refresh_from_db()
         self.assertEqual(animal.current_weight_kg, Decimal("200.25"))
 
+    def test_weight_request_key_replays_instead_of_duplicating(self):
+        import uuid
+
+        animal = self.create_animal()
+        response = self.client.post(reverse("cattle-animal-list"), {**self.values(), "identifier": "OUTRO-1"}, format="json")
+        other = Animal.objects.get(pk=response.data["id"])
+        url = reverse("cattle-animal-register-weight", args=[animal.pk]) + "?production=beef&farm=" + str(self.farm.pk)
+        body = {"weight_kg": "210", "weighing_date": str(self.today), "notes": "", "request_key": str(uuid.uuid4())}
+        first = self.client.post(url, body, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        count = WeightRecord.objects.filter(animal=animal).count()
+        again = self.client.post(url, body, format="json")
+        self.assertEqual((again.status_code, again.data["id"], again.data["replayed"]), (200, first.data["id"], True))
+        self.assertEqual(WeightRecord.objects.filter(animal=animal).count(), count)
+        other_url = reverse("cattle-animal-register-weight", args=[other.pk]) + "?production=beef&farm=" + str(self.farm.pk)
+        self.assertEqual(self.client.post(other_url, body, format="json").status_code, 409)
+        self.assertEqual(self.client.post(url, {**body, "request_key": "não-é-uuid"}, format="json").status_code, 400)
+
     def test_readonly_operator_cannot_create_or_weigh(self):
         animal = self.create_animal()
         self.user.role = "operator"

@@ -67,6 +67,9 @@ LOCAL_APPS = [
     "apps.billing",
     "apps.affiliates",
     "apps.ai_assistant",
+    "apps.integrations",
+    "apps.backups",
+    "apps.wiki",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -159,6 +162,11 @@ MEDIA_ROOT = BASE_DIR / "media"
 ORGANIZATION_RECOVERY_MAX_BYTES = env.int("ORGANIZATION_RECOVERY_MAX_BYTES", default=256 * 1024**2)
 ORGANIZATION_RECOVERY_MAX_ROWS = env.int("ORGANIZATION_RECOVERY_MAX_ROWS", default=100000)
 ORGANIZATION_EXPORT_ROOT = env("ORGANIZATION_EXPORT_ROOT", default=str(BASE_DIR / "private_exports"))
+# External backups (plan section 15): master keys only in the environment ("v1:<base64 32 bytes>,v2:...").
+BACKUP_ENCRYPTION_KEYS = env("BACKUP_ENCRYPTION_KEYS", default="")
+BACKUP_ACTIVE_KEY_VERSION = env("BACKUP_ACTIVE_KEY_VERSION", default="")
+BACKUP_DEFAULT_RETENTION = env.int("BACKUP_DEFAULT_RETENTION", default=30)
+BACKUP_QUEUE = env("BACKUP_QUEUE", default="backups")
 ORGANIZATION_EXPORT_RETENTION_DAYS = env.int("ORGANIZATION_EXPORT_RETENTION_DAYS", default=7)
 ORGANIZATION_EXPORT_MAX_BYTES = env.int("ORGANIZATION_EXPORT_MAX_BYTES", default=5 * 1024 ** 3)
 ORGANIZATION_EXPORT_MAX_ROWS = env.int("ORGANIZATION_EXPORT_MAX_ROWS", default=1000000)
@@ -167,8 +175,12 @@ SUPPORT_ATTACHMENT_ROOT = env("SUPPORT_ATTACHMENT_ROOT", default=str(BASE_DIR / 
 
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@agromanage.com")
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:3000")
+# Public base of the API for gateway notifications (same domain as the site behind Nginx by default).
+BILLING_WEBHOOK_BASE_URL = env("BILLING_WEBHOOK_BASE_URL", default="")
 ORGANIZATION_INVITATION_HOURS = env.int("ORGANIZATION_INVITATION_HOURS", default=24)
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+INTEGRATIONS_FALLBACK_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = "apps.integrations.mail_backend.IntegrationEmailBackend"
 DEMO_REQUEST_NOTIFICATION_EMAILS = env.list(
     "DEMO_REQUEST_NOTIFICATION_EMAILS",
     default=["contato@agromanage.com"],
@@ -179,6 +191,15 @@ DEMO_REQUEST_NOTIFICATION_EMAILS = env.list(
 # ---------------------------------------------------------------------------
 AI_DEFAULT_PROVIDER = env("AI_DEFAULT_PROVIDER", default="opencode_zen")
 AI_ALLOW_PAID_FALLBACK = env.bool("AI_ALLOW_PAID_FALLBACK", default=False)
+# Time budget per question, below Nginx's proxy_read_timeout (60 s) and Gunicorn's --timeout (120 s):
+# split among the model attempts; an attempt that would start with less than AI_MIN_ATTEMPT_SECONDS left is skipped.
+AI_TOTAL_TIMEOUT_SECONDS = env.int("AI_TOTAL_TIMEOUT_SECONDS", default=40)
+AI_MIN_ATTEMPT_SECONDS = env.int("AI_MIN_ATTEMPT_SECONDS", default=5)
+AI_MAX_MODEL_ATTEMPTS = env.int("AI_MAX_MODEL_ATTEMPTS", default=3)
+# Generation on a dedicated Celery queue (clients send {"async": true} and poll the message).
+# Off by default: turn on (AI_QUEUE_ENABLED=true) only with the agromanage-celery-ai worker running.
+AI_QUEUE_ENABLED = env.bool("AI_QUEUE_ENABLED", default=False)
+AI_QUEUE = env("AI_QUEUE", default="ai")
 OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
 OPENAI_AI_MODEL = env("OPENAI_AI_MODEL", default="gpt-5.6-terra")
 OPENAI_AI_MAX_OUTPUT_TOKENS = env.int("OPENAI_AI_MAX_OUTPUT_TOKENS", default=1200)
@@ -273,6 +294,10 @@ WPP_CONNECT_SECRET = env("WPP_CONNECT_SECRET", default="")
 WPP_CONNECT_SESSION = env("WPP_CONNECT_SESSION", default="agromanage")
 WPP_CONNECT_TIMEOUT_SECONDS = env.int("WPP_CONNECT_TIMEOUT_SECONDS", default=15)
 WPP_CONNECT_RECOVERY_ENABLED = env.bool("WPP_CONNECT_RECOVERY_ENABLED", default=False)
+# Expo push: required only when enhanced push security is enabled in the Expo project.
+EXPO_PUSH_ACCESS_TOKEN = env("EXPO_PUSH_ACCESS_TOKEN", default="")
+# Environment whose integration configurations are active (sandbox in homologation servers).
+INTEGRATIONS_ENVIRONMENT = env("INTEGRATIONS_ENVIRONMENT", default="production")
 TELEGRAM_BOT_USERNAME = env("TELEGRAM_BOT_USERNAME", default="")
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
 TELEGRAM_DELIVERY_ENABLED = env.bool("TELEGRAM_DELIVERY_ENABLED", default=False)
@@ -286,10 +311,11 @@ AI_MODEL_CATALOG_STALE_DAYS = env.int("AI_MODEL_CATALOG_STALE_DAYS", default=14)
 BILLING_AUTO_INVOICING_ENABLED = env.bool("BILLING_AUTO_INVOICING_ENABLED", default=False)
 BILLING_INVOICE_LEAD_DAYS = env.int("BILLING_INVOICE_LEAD_DAYS", default=7)
 BILLING_SUSPEND_AFTER_DAYS = env.int("BILLING_SUSPEND_AFTER_DAYS", default=15)
-BILLING_DEFAULT_PAYMENT_METHOD = env("BILLING_DEFAULT_PAYMENT_METHOD", default="any")
+# First choice when the customer has no preference; must be enabled in the gateway.
+BILLING_DEFAULT_PAYMENT_METHOD = env("BILLING_DEFAULT_PAYMENT_METHOD", default="")
 
 CELERY_BEAT_SCHEDULE = {
-    "agenda-whatsapp-reminders": {"task": "apps.tasks.tasks.collect_agenda_reminders", "schedule": 60.0},
+    "agenda-reminders": {"task": "apps.tasks.tasks.collect_agenda_reminders", "schedule": 60.0},
     "organization-recovery-maintenance": {"task": "apps.platform_admin.tasks.maintain_organization_recoveries", "schedule": 60.0},
     "organization-export-maintenance": {"task": "apps.platform_admin.tasks.maintain_organization_exports", "schedule": 60.0},
     "organization-batch-resume": {"task": "apps.platform_admin.tasks.resume_organization_batches", "schedule": 60.0},
@@ -298,6 +324,7 @@ CELERY_BEAT_SCHEDULE = {
     "billing-recurring-cycle": {"task": "apps.billing.tasks.run_recurring_billing", "schedule": crontab(minute=20, hour=6)},
     "billing-reconcile-payments": {"task": "apps.billing.tasks.reconcile_gateway_payments", "schedule": crontab(minute=40)},
     "billing-expire-quotes": {"task": "apps.billing.tasks.expire_subscription_quotes", "schedule": crontab(minute=5, hour=1)},
+    "billing-invoice-reminders": {"task": "apps.billing.tasks.send_invoice_reminders", "schedule": crontab(minute=0, hour=8)},
     "organization-storage-reconciliation": {"task": "apps.billing.tasks.reconcile_organization_storage", "schedule": crontab(minute=15, hour=2)},
     "marketing-outbox": {"task": "apps.notifications.tasks.process_marketing_outbox", "schedule": 60.0},
     "notifications-daily-digest": {"task": "apps.notifications.tasks.send_daily_notifications_digest", "schedule": crontab(minute=0, hour=7)},
@@ -306,8 +333,13 @@ CELERY_BEAT_SCHEDULE = {
     "notifications-stock-levels": {"task": "apps.notifications.tasks.check_stock_levels_notifications", "schedule": crontab(minute=0, hour="*/6")},
     "notifications-operational-alerts": {"task": "apps.notifications.tasks.check_operational_notifications", "schedule": 120.0},
     "telegram-outbox": {"task": "apps.notifications.tasks.process_telegram_outbox", "schedule": 30.0},
+    "push-receipts": {"task": "apps.notifications.tasks.collect_push_receipts", "schedule": 900.0},
+    "push-devices-cleanup": {"task": "apps.notifications.tasks.cleanup_push_devices", "schedule": crontab(minute=45, hour=3)},
     "whatsapp-outbox": {"task": "apps.notifications.tasks.process_whatsapp_outbox", "schedule": 30.0},
     "notifications-cleanup": {"task": "apps.notifications.tasks.cleanup_old_notifications", "schedule": crontab(minute=30, hour=3, day_of_week="sunday")},
+    "integration-credential-expiry": {"task": "apps.integrations.tasks.remind_expiring_credentials", "schedule": crontab(minute=10, hour=8)},
+    "backups-schedule": {"task": "apps.backups.tasks.schedule_backups", "schedule": crontab(minute="*/15")},
+    "ai-operational-alerts": {"task": "apps.ai_assistant.tasks.send_ai_operational_alerts", "schedule": crontab(minute="*/15")},
     "sync-opencode-zen-models-weekly": {
         "task": "apps.ai_assistant.tasks.sync_opencode_zen_models_task",
         "schedule": crontab(

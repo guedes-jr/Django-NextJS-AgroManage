@@ -43,3 +43,12 @@ def reconcile_gateway_payments():
     from .recurring import enabled, reconcile_pending_payments
 
     return reconcile_pending_payments() if enabled() else 0
+
+
+@shared_task
+def send_invoice_reminders():
+    """E-mail the organization administrators a few days before an open invoice is due."""
+    from .reminders import send_invoice_reminders as run
+
+    return run()
+

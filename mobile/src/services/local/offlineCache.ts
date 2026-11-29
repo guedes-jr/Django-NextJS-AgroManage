@@ -29,8 +29,10 @@ export function createOfflineCache(namespace:string):LocalCache{
    await db.runAsync('INSERT INTO snapshots(scope,key,format,payload,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET format=excluded.format,payload=excluded.payload,updated_at=excluded.updated_at',scope,key,format,payload,now);
    // Retention: drop old results and keep the most recent ones per account.
    await db.runAsync('DELETE FROM snapshots WHERE updated_at < ?',now-SNAPSHOT_MAX_AGE_MS);
-   await db.runAsync('DELETE FROM snapshots WHERE scope = ? AND key NOT IN (SELECT key FROM snapshots WHERE scope = ? ORDER BY updated_at DESC LIMIT ?)',scope,scope,MAX_SNAPSHOTS);
+   // Farm downloads are chosen by the user: kept out of the count limit (they still expire by age).
+   await db.runAsync("DELETE FROM snapshots WHERE scope = ? AND key NOT LIKE 'farm%' AND key NOT IN (SELECT key FROM snapshots WHERE scope = ? AND key NOT LIKE 'farm%' ORDER BY updated_at DESC LIMIT ?)",scope,scope,MAX_SNAPSHOTS);
   },
   async clearScope(scope){await (await localDatabase()).runAsync('DELETE FROM snapshots WHERE scope = ?',scope);},
+  async deletePrefix(scope,prefix){await (await localDatabase()).runAsync("DELETE FROM snapshots WHERE scope = ? AND substr(key,1,?) = ?",scope,prefix.length,prefix);},
  };
 }

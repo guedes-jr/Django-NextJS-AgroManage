@@ -157,7 +157,8 @@ class WhatsAppContactTests(APITestCase):
         for channel in NotificationDelivery.Channel.values:
             NotificationDelivery.objects.create(notification=notification, channel=channel)
         dispatch_notification.run(str(notification.pk))
-        self.assertEqual(notification.deliveries.filter(status=NotificationDelivery.Status.SKIPPED).count(), 3)
+        # Every channel except Telegram, which has its own outbox (e-mail, Web Push, mobile push, WhatsApp).
+        self.assertEqual(notification.deliveries.filter(status=NotificationDelivery.Status.SKIPPED).count(), 4)
         EmailNotificationService.send_notification_email(self.user, notification)
         EmailNotificationService.send_daily_digest(self.user)
         EmailNotificationService.send_weekly_digest(self.user)

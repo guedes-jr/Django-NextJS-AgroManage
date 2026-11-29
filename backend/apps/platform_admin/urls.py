@@ -2,7 +2,7 @@ from . import whatsapp_queue
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import views, notification_views, marketing_views
+from . import views, notification_views, marketing_views, integration_views, push_views
 from .batch_views import OrganizationBatchViewSet
 from .billing_catalog_views import PlatformCouponViewSet, PlatformSegmentCatalogViewSet
 from .exports.views import OrganizationExportViewSet
@@ -60,10 +60,28 @@ urlpatterns = [
     path("whatsapp-web/alerts/", views.whatsapp_web_alerts, name="platform-whatsapp-web-alerts"),
     path("whatsapp-web/messages/", views.whatsapp_web_messages, name="platform-whatsapp-web-messages"),
     path("commercial/dashboard/", views.commercial_dashboard, name="platform-commercial-dashboard"),
+    path("push/overview/", push_views.push_overview_view, name="platform-push-overview"),
+    path("push/users/", push_views.push_user_diagnosis, name="platform-push-users"),
+    path("push/devices/<uuid:device_id>/test/", push_views.push_test, name="platform-push-test"),
+    path("push/pause/", push_views.push_pause, name="platform-push-pause"),
+    path("push/receipts/", push_views.push_receipts_now, name="platform-push-receipts"),
+    path("push/organizations/<uuid:organization_id>/", push_views.push_organization, name="platform-push-organization"),
+    path("push/devices/deactivate/", push_views.push_devices_deactivate, name="platform-push-devices-deactivate"),
+    path("push/credentials/", push_views.push_credentials, name="platform-push-credentials"),
+    path("organizations/<uuid:organization_id>/payment-gateway/", integration_views.organization_payment_gateway, name="platform-organization-payment-gateway"),
+    path("integrations/", integration_views.integrations, name="platform-integrations"),
+    path("integrations/catalog/", integration_views.integration_catalog, name="platform-integration-catalog"),
+    path("integrations/operations/", integration_views.integration_operations, name="platform-integration-operations"),
+    path("integrations/<uuid:configuration_id>/", integration_views.integration_detail, name="platform-integration-detail"),
+    path("integrations/<uuid:configuration_id>/test/", integration_views.integration_test, name="platform-integration-test"),
+    path("integrations/<uuid:configuration_id>/test-email/", integration_views.integration_test_email, name="platform-integration-test-email"),
     path("payment-gateways/", views.payment_gateways, name="platform-payment-gateways"),
     path("payment-gateways/<uuid:gateway_id>/", views.update_payment_gateway, name="platform-payment-gateway-detail"),
     path("finance/dashboard/", views.finance_dashboard, name="platform-finance-dashboard"),
+    path("activation/", views.activation_report, name="platform-activation"),
     path("ai/dashboard/", views.ai_dashboard, name="platform-ai-dashboard"),
+    path("ai/operations/", views.ai_operations_view, name="platform-ai-operations"),
+    path("ai/test/", views.ai_test_now, name="platform-ai-test"),
     path("ai/providers/", views.ai_providers, name="platform-ai-providers"),
     path("ai/providers/<uuid:provider_id>/", views.update_ai_provider, name="platform-ai-provider-detail"),
     path("ai/models/", views.ai_models, name="platform-ai-models"),

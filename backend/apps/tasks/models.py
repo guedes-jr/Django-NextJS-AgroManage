@@ -36,8 +36,13 @@ class Task(BaseModel):
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
     location = models.CharField(max_length=255, blank=True)
+    # Reminder time for any channel; the legacy column name keeps exported packages restorable.
     whatsapp_remind_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # Channels chosen by the creator besides the in-app notification: "whatsapp", "telegram".
+    reminder_channels = models.JSONField(default=list, blank=True)
     reminder_version = models.UUIDField(default=uuid.uuid4, editable=False)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    reminder_notification = models.ForeignKey("notifications.Notification", null=True, blank=True, on_delete=models.SET_NULL, related_name="agenda_tasks")
     reminder_delivery = models.ForeignKey("notifications.NotificationDelivery", null=True, blank=True, on_delete=models.SET_NULL, related_name="agenda_tasks")
     assigned_to = models.ForeignKey(
         "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="assigned_tasks"

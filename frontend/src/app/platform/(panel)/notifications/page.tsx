@@ -43,9 +43,9 @@ export default function PlatformNotificationsPage() {
     finally { setSaving(null); }
   };
   return <div>
-    <header className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
-      <div><span className="platform-kicker">Comunicação</span><h1 className="platform-title"><Bell size={26} className="me-2" />Notificações</h1><p className="text-muted mb-0">Categorias, canais de envio e histórico da plataforma.</p></div>
-      <button className="btn btn-outline-secondary" disabled={loading || historyLoading || saving !== null} onClick={() => { setLoading(true); setHistoryLoading(true); setError(""); setRefresh(value => value + 1); }}><RefreshCw size={16} className="me-2" />Atualizar</button>
+    <header className="platform-page-header">
+      <div><span className="platform-kicker">Comunicação</span><h1><Bell size={26} className="me-2" />Notificações</h1><p>Categorias, canais de envio e histórico da plataforma.</p></div>
+      <div className="platform-actions"><button className="btn btn-outline-secondary" disabled={loading || historyLoading || saving !== null} onClick={() => { setLoading(true); setHistoryLoading(true); setError(""); setRefresh(value => value + 1); }}><RefreshCw size={16} className="me-2" />Atualizar</button></div>
     </header>
     {error && <div role="alert" className="alert alert-danger">{error}</div>}
     {notice && <div role="status" className="alert alert-success">{notice}</div>}

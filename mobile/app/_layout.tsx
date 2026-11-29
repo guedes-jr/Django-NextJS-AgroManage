@@ -11,6 +11,8 @@ import { Platform } from 'react-native';
 import { AuthProvider } from '../src/features/auth/AuthProvider';
 import { BiometricLockProvider } from '../src/features/security/BiometricLock';
 import { AppLoading } from '../src/components/AppLoading';
+import { PushBridge } from '../src/features/notifications/PushBridge';
+import { PendingSendsBridge } from '../src/features/offline/PendingSendsBridge';
 import { messages, resolveLanguage } from '../src/i18n/messages';
 
 if (Platform.OS !== 'web') void preventAutoHideAsync().catch(() => {});
@@ -29,6 +31,8 @@ function StartupGate({ children }: PropsWithChildren) {
 export default function RootLayout() {
   return <SafeAreaProvider><StartupGate><AuthProvider><BiometricLockProvider><SessionQueryProvider><WorkspaceProvider>
     <StatusBar style="dark" />
+    <PushBridge />
+    <PendingSendsBridge />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F5F7F2' } }} />
   </WorkspaceProvider></SessionQueryProvider></BiometricLockProvider></AuthProvider></StartupGate></SafeAreaProvider>;
 }

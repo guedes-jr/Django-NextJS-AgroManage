@@ -125,7 +125,9 @@ class OperationalQueueTests(APITestCase):
             with patch("apps.notifications.telegram_delivery._send_message", return_value=("pending", "Limite", 20)) as send:
                 dispatch_telegram_delivery(delivery.pk)
                 dispatch_telegram_delivery(delivery.pk)
-                send.assert_called_once_with(123, "/home/seguimento/suinos")
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[:2], (123, "/home/seguimento/suinos"))
+                self.assertEqual(send.call_args.args[2].pk, delivery.pk)
             delivery.refresh_from_db()
             self.assertEqual(delivery.status, "pending")
             self.assertGreater(delivery.telegram_send_after, timezone.now())
@@ -152,15 +154,16 @@ class OperationalQueueTests(APITestCase):
         collect_operational_notifications()
         self.assertEqual(WhatsAppQueueMessage.objects.count(), before)
 
-    def test_operator_receives_only_authorized_species_and_organization(self):
+    def test_operator_never_receives_external_alerts(self):
         operator = User.objects.create_user(
             email="operator@queue.test",
             role="operator",
             organization=self.org,
-            phone=self.user.phone,
+            phone="11988887777",
             phone_is_whatsapp=True,
             receive_system_alerts=True,
         )
+        operator.allowed_livestock.add(self.species)
         NotificationPreference.objects.update_or_create(
             user=operator, defaults={"whatsapp_reproductive_alerts": True}
         )
@@ -170,29 +173,48 @@ class OperationalQueueTests(APITestCase):
                 delivery__notification__user=operator
             ).exists()
         )
-        operator.allowed_livestock.add(self.species)
+
+    def test_veterinarian_receives_only_authorized_species_and_organization(self):
+        vet = User.objects.create_user(
+            email="vet@queue.test",
+            role="veterinarian",
+            organization=self.org,
+            phone="11977776666",
+            phone_is_whatsapp=True,
+            receive_system_alerts=True,
+        )
+        NotificationPreference.objects.update_or_create(
+            user=vet, defaults={"whatsapp_reproductive_alerts": True}
+        )
+        collect_operational_notifications()
+        self.assertFalse(
+            WhatsAppQueueMessage.objects.filter(
+                delivery__notification__user=vet
+            ).exists()
+        )
+        vet.allowed_livestock.add(self.species)
         collect_operational_notifications()
         self.assertTrue(
             WhatsAppQueueMessage.objects.filter(
-                delivery__notification__user=operator
+                delivery__notification__user=vet
             ).exists()
         )
         from apps.notifications.operator_scope import event_allowed
 
         row = WhatsAppQueueMessage.objects.filter(
-            delivery__notification__user=operator
+            delivery__notification__user=vet
         ).first()
         key = row.delivery.notification.event_key
-        self.assertTrue(event_allowed(operator, "animal_cycle", key))
+        self.assertTrue(event_allowed(vet, "animal_cycle", key))
         self.assertFalse(
             event_allowed(
-                operator,
+                vet,
                 "animal_cycle",
                 key.replace(str(self.org.pk), "00000000-0000-0000-0000-000000000000"),
             )
         )
-        operator.allowed_livestock.clear()
-        self.assertFalse(event_allowed(operator, "animal_cycle", key))
+        vet.allowed_livestock.clear()
+        self.assertFalse(event_allowed(vet, "animal_cycle", key))
 
     def test_confirmation_and_optout_prevent_queue_creation(self):
         from apps.livestock.operational_alerts import operational_alerts

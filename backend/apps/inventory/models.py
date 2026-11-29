@@ -544,3 +544,27 @@ class ConsumoRacao(BaseModel):
     def __str__(self) -> str:
         destino = self.lote_animal.batch_code if self.lote_animal else f"{self.animais.count()} animais"
         return f"Consumo {destino} - {self.item_estoque.nome}"
+
+
+class CompraProgramada(BaseModel):
+    """Purchase planned for a stock item (plan section 12): no financial value, only the date and quantity
+    expected. Closed automatically by the first purchase/entry movement of the item after it was created."""
+
+    class Status(models.TextChoices):
+        ABERTA = "aberta", "Programada"
+        RECEBIDA = "recebida", "Recebida"
+        CANCELADA = "cancelada", "Cancelada"
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="compras_programadas")
+    item = models.ForeignKey(ItemEstoque, on_delete=models.CASCADE, related_name="compras_programadas")
+    data_prevista = models.DateField()
+    quantidade = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    observacao = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.ABERTA, db_index=True)
+    recebida_em = models.DateTimeField(null=True, blank=True)
+    movimentacao = models.ForeignKey(MovimentacaoEstoque, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_by = models.ForeignKey("accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta(BaseModel.Meta):
+        ordering = ["data_prevista"]
+        constraints = [models.UniqueConstraint(fields=["item"], condition=models.Q(status="aberta"), name="uma_compra_programada_aberta_por_item")]

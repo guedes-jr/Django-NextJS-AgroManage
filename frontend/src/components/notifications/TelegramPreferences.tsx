@@ -38,7 +38,7 @@ export default function TelegramPreferences({ enabled, onChange }: {
   }
 
   const status = connection?.status;
-  if (status === "unavailable") return null;
+  if (status === "unavailable" || status === "role_not_allowed") return null;
   const canStart = status === "disconnected" || status === "awaiting_telegram";
   const canOpen = status === "awaiting_telegram" && link && /^https:\/\/t\.me\/[a-z0-9_]{5,32}\?start=[\w-]{43}$/.test(link);
 

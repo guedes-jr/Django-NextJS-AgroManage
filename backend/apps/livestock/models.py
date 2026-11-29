@@ -662,6 +662,8 @@ class WeightRecord(BaseModel):
     weight_kg = models.DecimalField(max_digits=10, decimal_places=3)
     weighing_date = models.DateField()
     notes = models.TextField(blank=True)
+    # Mobile idempotency key: a retried or offline-queued send returns the record already created.
+    request_key = models.UUIDField(null=True, blank=True, unique=True)
 
     class Meta(BaseModel.Meta):
         verbose_name = "Weight Record"
@@ -1258,3 +1260,47 @@ class SemenCollectionComponent(BaseModel):
 
     class Meta(BaseModel.Meta):
         ordering = ["created_at"]
+
+
+class MilkMonthlyClosing(BaseModel):
+    """Monthly management closing of milk production for one farm.
+
+    Values are recomputed while open or in review; closing freezes them (``snapshot``) with the
+    rules used, so later changes in the source records do not alter a closed month. Reopening
+    keeps the previous version in ``history``.
+    """
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Aberto"
+        REVIEW = "review", "Em revisão"
+        CLOSED = "closed", "Fechado"
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="milk_closings")
+    farm = models.ForeignKey("farms.Farm", on_delete=models.PROTECT, related_name="milk_closings")
+    competence = models.DateField(help_text="Primeiro dia do mês de competência.")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    version = models.PositiveIntegerField(default=1)
+    snapshot = models.JSONField(default=dict, blank=True)
+    history = models.JSONField(default=list, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta(BaseModel.Meta):
+        ordering = ["-competence", "farm__name"]
+        constraints = [models.UniqueConstraint(fields=["organization", "farm", "competence"], name="unique_milk_closing_month")]
+
+
+class MilkClosingAdjustment(BaseModel):
+    """Justified manual adjustment of one indicator, added while the closing is not closed."""
+
+    class Indicator(models.TextChoices):
+        VOLUME = "volume", "Volume produzido (L)"
+        REVENUE = "revenue", "Receita do leite (R$)"
+        FEED_COST = "feed_cost", "Custo alimentar (R$)"
+
+    closing = models.ForeignKey(MilkMonthlyClosing, on_delete=models.CASCADE, related_name="adjustments")
+    indicator = models.CharField(max_length=12, choices=Indicator.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    justification = models.CharField(max_length=500)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    removed_at = models.DateTimeField(null=True, blank=True)

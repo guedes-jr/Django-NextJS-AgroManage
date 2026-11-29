@@ -35,6 +35,15 @@ export function SuspendedPayment() {
   const [feedback, setFeedback] = useState("");
   const [checking, setChecking] = useState(false);
 
+  // Methods enabled in the organization's gateway; null keeps all while loading or on older APIs.
+  const [enabled, setEnabled] = useState<Method[] | null>(null);
+  useEffect(() => {
+    if (!canPay) return;
+    let active = true;
+    apiClient.get<{ subscription: { payment_methods?: Method[] } | null }>("/organizations/me/")
+      .then(({ data }) => { if (active && data.subscription?.payment_methods) setEnabled(data.subscription.payment_methods); }).catch(() => {});
+    return () => { active = false; };
+  }, [canPay]);
   useEffect(() => {
     if (!canPay) return;
     let active = true;
@@ -68,11 +77,12 @@ export function SuspendedPayment() {
     window.setTimeout(() => { setChecking(false); setFeedback(t("payment.stillSuspended")); }, 2500);
   };
 
-  const methods: { code: Method; label: string; Icon: typeof Barcode }[] = [
+  const allMethods: { code: Method; label: string; Icon: typeof Barcode }[] = [
     { code: "pix", label: t("payment.pix"), Icon: QrCode },
     { code: "boleto", label: t("payment.boleto"), Icon: Barcode },
     { code: "credit_card", label: t("payment.card"), Icon: CreditCard },
   ];
+  const methods = allMethods.filter(item => !enabled || enabled.includes(item.code));
 
   return <div className="settings-page" style={{ maxWidth: 760, margin: "0 auto" }}>
     <section className="settings-section" aria-labelledby="suspended-title">

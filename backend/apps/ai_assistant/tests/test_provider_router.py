@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from django.test import TestCase, override_settings
 
@@ -112,7 +112,7 @@ class AIProviderRouterTests(TestCase):
         )
         self.assertEqual(answer.model, "legacy-free-model")
         create_client.assert_called_once_with(
-            "opencode_zen", model="legacy-free-model", endpoint_type="chat_completions"
+            "opencode_zen", model="legacy-free-model", endpoint_type="chat_completions", timeout=ANY
         )
 
     @patch("apps.ai_assistant.services.provider_factory.create_provider_client")

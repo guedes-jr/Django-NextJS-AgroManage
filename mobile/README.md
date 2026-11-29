@@ -26,3 +26,21 @@ Instruções de trabalho: [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md). Arqui
 `/platform` está fora do escopo. O PWA continua atendido pelo frontend existente.
 
 Consulta de tanques de leite: lista paginada por fazenda e situação, ficha com capacidade, saldo e observações, navegação compartilhada e sem campos financeiros. Histórico e ficha de movimentos de entrada/coleta/descarte disponíveis em consulta, incluindo cancelados, filtros e paginação, sem dados financeiros. Histórico e ficha de qualidade disponíveis com amostra, temperatura, gordura, proteína, CCS/CBT, antibióticos e autoria, preservando valores ausentes. Cadastro/edição essencial de tanques disponíveis a gerente/admin, com versão, capacidade protegida pelo histórico e bloqueio de reenvio após resposta incerta. Lançamentos, cancelamentos e registro de qualidade continuam pendentes no app.
+
+## Notificações push (Expo Push)
+
+O push nativo usa `expo-notifications` e o Expo Push Service, e funciona apenas em builds instaladas (development, preview ou production). O **Expo Go não recebe push**.
+
+1. Crie o projeto no EAS (`npx eas init`) e exporte `EAS_PROJECT_ID` antes de gerar a build. O `app.config.ts` grava o valor em `extra.eas.projectId`, e o token de cada aparelho é gerado para esse projeto.
+2. **Android:** crie um projeto Firebase só para o FCM e informe o caminho do `google-services.json` em `GOOGLE_SERVICES_JSON`, sem versionar o arquivo. Envie ao EAS a chave da conta de serviço FCM V1 (`npx eas credentials`).
+3. **iOS:** deixe o EAS gerar e guardar a chave APNs (`npx eas credentials`).
+4. Gere as builds pelos perfis de `eas.json`: `npx eas build --profile development|preview|production --platform android|ios`.
+5. Se a segurança reforçada de push estiver ativa no Expo, salve o token de acesso em `/platform → Integrações → Expo Push` ou em `EXPO_PUSH_ACCESS_TOKEN` no backend.
+
+O app só pede permissão quando a pessoa toca em **Ativar neste aparelho** (Preferências de notificações). Ao sair da conta, o token é removido antes de a sessão ser revogada. Um push tocado abre o detalhe da notificação da conta conectada.
+
+## Wiki pública
+
+Vídeos enviados (MP4/WebM) e links do YouTube/Vimeo usam a mesma experiência da wiki aberta no navegador. A leitura e o envio nativos seguem pendentes.
+
+O aplicativo abre a central de ajuda e a gestão da wiki no navegador, onde a pesquisa no conteúdo, a gestão de livros e capítulos, os filtros e o arquivamento de artigos, a navegação por assuntos e identidade do livro, o sumário, as sugestões relacionadas, o histórico e a prévia de publicações e rascunhos também estão disponíveis. As páginas públicas de artigos também são renderizadas no servidor para descoberta por mecanismos de busca. A leitura e a edição nativas, incluindo gestão de livros e capítulos, filtros e arquivamento de artigos, pesquisa, navegação por assuntos, sumário, sugestões, destaques, código, listas, links, edição e mesclagem de tabelas, imagens e sua apresentação, vídeos, prévia e restauração de versões, permanecem pendentes: dependem de uma interface móvel própria para o documento estruturado e para a autenticação da gestão. No navegador, a gestão exige uma sessão da plataforma.

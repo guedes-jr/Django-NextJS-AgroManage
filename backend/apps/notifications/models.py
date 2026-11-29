@@ -142,6 +142,7 @@ class NotificationDelivery(models.Model):
     class Channel(models.TextChoices):
         EMAIL = "email", "E-mail"
         WEB_PUSH = "web_push", "Web Push"
+        MOBILE_PUSH = "mobile_push", "Push no aplicativo"
         TELEGRAM = "telegram", "Telegram"
         WHATSAPP_WEB = "whatsapp_web", "WhatsApp Web"
 
@@ -178,8 +179,44 @@ class PushSubscription(models.Model):
     auth = models.CharField(max_length=255)
     user_agent = models.CharField(max_length=500, blank=True)
     is_active = models.BooleanField(default=True)
+    # Same lifecycle as PushDevice (plan section 6): organization of the session, why it stopped, last push.
+    organization = models.ForeignKey("organizations.Organization", null=True, blank=True, on_delete=models.CASCADE, related_name="push_subscriptions")
+    deactivated_reason = models.CharField(max_length=40, blank=True)
+    last_push_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class PushDevice(models.Model):
+    """Device registered for push by the mobile app (Expo push token)."""
+
+    class Provider(models.TextChoices):
+        EXPO = "expo", "Expo Push"
+
+    class Permission(models.TextChoices):
+        GRANTED = "granted", "Concedida"
+        DENIED = "denied", "Negada"
+        UNDETERMINED = "undetermined", "Não solicitada"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_devices")
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="push_devices")
+    provider = models.CharField(max_length=20, choices=Provider.choices, default=Provider.EXPO)
+    token = models.CharField(max_length=255)
+    platform = models.CharField(max_length=10, choices=[("android", "Android"), ("ios", "iOS")])
+    app_version = models.CharField(max_length=30, blank=True)
+    language = models.CharField(max_length=5, blank=True)
+    permission = models.CharField(max_length=15, choices=Permission.choices, default=Permission.GRANTED)
+    is_active = models.BooleanField(default=True, db_index=True)
+    deactivated_reason = models.CharField(max_length=40, blank=True)
+    last_seen_at = models.DateTimeField(auto_now_add=True)
+    last_push_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["provider", "token"], name="unique_push_device_token")]
+        indexes = [models.Index(fields=["user", "is_active"])]
 
 
 class NotificationDailyGuard(models.Model):

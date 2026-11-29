@@ -1,3 +1,5 @@
+import {conflictReason,retryConflict} from '../offline/weightOutbox';
+import {outboxMessages} from '../offline/outboxMessages';
 import {useEffect,useState} from 'react';
 import {FlatList,Text,View} from 'react-native';
 import {useRouter} from 'expo-router';
@@ -10,7 +12,7 @@ import {EmptyState,ErrorState,Notice,ScreenIntro,SkeletonList,mobileStyles as ms
 import {colors,radius,space,type as typo} from '../../theme/tokens';
 import type {Language} from '../../i18n/messages';
 import {draftDaysLeft,draftExpiringSoon,type DraftRecord} from './contracts';
-import {subscribeDrafts} from './store';
+import {notifyDrafts,subscribeDrafts} from './store';
 import {draftStore,purgeDrafts,useDraftScope,type DraftStatus} from './useLocalDraft';
 import {confirmAction} from './hooks';
 import {draftMessages} from './messages';
@@ -36,7 +38,7 @@ export function DraftNotice({draft,language,onDiscard}:{draft:{restoredAt:number
 
 /** P08.06 — drafts center: identification, date, state and resume/discard. */
 export function DraftsScreen(){
- const {language}=useAuth();const t=draftMessages[language],w=workspaceMessages[language];const router=useRouter();const {farm,selectFarm}=useWorkspace();
+ const {language}=useAuth();const t=draftMessages[language],w=workspaceMessages[language],o=outboxMessages[language];const router=useRouter();const {farm,selectFarm}=useWorkspace();
  const scope=useDraftScope();const [rows,setRows]=useState<DraftRecord[]|null>(null);const [now,setNow]=useState(0);const [failed,setFailed]=useState(false);
  useEffect(()=>{
   if(!scope)return;let live=true;
@@ -59,10 +61,15 @@ export function DraftsScreen(){
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:space.sm,alignItems:'center'}}>
      <Text style={{...typo.meta,color:colors.muted,fontVariant:['tabular-nums']}}>{t.updated.replace('{date}',at(item.updatedAt,language,'date'))}</Text>
      {item.state==='unconfirmed'&&<StatusPill label={t.unconfirmedTag} tone="warning"/>}
+     {item.state==='pending'&&<StatusPill label={o.pendingTag} tone="neutral"/>}
+     {item.state==='conflict'&&<StatusPill label={o.conflictTag} tone="danger"/>}
      <StatusPill label={t.expires.replace('{days}',String(draftDaysLeft(item,now)))} tone={draftExpiringSoon(item,now)?'warning':'neutral'}/>
     </View>
+    {item.state==='pending'&&<Text style={{...typo.meta,color:colors.muted}}>{o.pendingNote}</Text>}
+    {item.state==='conflict'&&<Text style={{...typo.meta,color:colors.danger}} accessibilityRole="alert">{conflictReason(item)||o.conflictNote}</Text>}
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:space.sm}}>
-     <AgendaButton variant="secondary" style={{flexGrow:1}} label={t.resume} onPress={()=>resume(item)}/>
+     {item.state==='conflict'&&<AgendaButton variant="secondary" style={{flexGrow:1}} label={o.retry} onPress={()=>void retryConflict(draftStore,item).then(()=>notifyDrafts())}/>}
+     {item.feature!=='cattle-weight'&&<AgendaButton variant="secondary" style={{flexGrow:1}} label={t.resume} onPress={()=>resume(item)}/>}
      <AgendaButton style={{flexGrow:1}} label={t.discard} onPress={()=>discard(item)}/>
     </View>
    </View>}/>

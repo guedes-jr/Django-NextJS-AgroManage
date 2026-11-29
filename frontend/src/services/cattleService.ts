@@ -109,3 +109,27 @@ export function cattleError(error: unknown, language: AppLanguage = "pt-BR"): st
   };
   return messages(body).join(" ") || translateMessage(language, "workspace.couldNotCompleteTheOperationTryAgain");
 }
+
+/** Monthly milk closing (backend apps/livestock/milk_closing.py). */
+export type MilkClosingIndicators = { volume_liters: string; produced_liters: string; discarded_liters: string; revenue: string; feed_cost: string; feed_cost_per_liter: string | null };
+export type MilkClosing = {
+  id: string | null; status: "not_started" | "open" | "review" | "closed"; status_display: string; version: number;
+  closed_at?: string | null; closed_by?: string | null; competence: string; farm: { id: string; name: string };
+  indicators: MilkClosingIndicators; computed: { volume_liters: string; revenue: string; feed_cost: string };
+  pending: { code: string; count: number; message: string }[]; missing_days: string[]; rules: string[];
+  adjustments: { id: string; indicator: "volume" | "revenue" | "feed_cost"; indicator_display: string; amount: string; justification: string; created_by: string; created_at: string }[];
+  history: { version: number; closed_at: string | null; closed_by: string | null; reopened_at: string; reopened_by: string; reopen_reason: string; indicators: MilkClosingIndicators | null }[];
+  sources: {
+    production: { date: string; liters: string; discarded: string; sources: string[] }[];
+    revenue: { id: string; date: string; liters: string; unit_price: string | null; amount: string | null; buyer: string; document: string }[];
+    feed: { id: string; date: string; description: string; amount: string | null }[];
+  };
+};
+export const milkClosingService = {
+  preview: async (month: string, farm: string, signal?: AbortSignal) =>
+    (await apiClient.get<MilkClosing>("/livestock/milk-closings/", { params: { month, farm }, signal })).data,
+  open: async (month: string, farm: string) => (await apiClient.post<MilkClosing>("/livestock/milk-closings/", { month, farm })).data,
+  action: async (id: string, action: "review" | "close" | "reopen" | "adjustments" | "remove-adjustment", body: Record<string, unknown> = {}) =>
+    (await apiClient.post<MilkClosing>(`/livestock/milk-closings/${id}/${action}/`, body)).data,
+};
+

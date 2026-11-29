@@ -15,6 +15,7 @@ from apps.organizations.models import Organization
 
 from .categories import category_policy
 from .models import MarketingCampaign, MarketingRecipient, NotificationDelivery
+from .policy import external_role_allowed
 from .services import NotificationService
 from .tasks import _whatsapp_phone
 
@@ -94,7 +95,11 @@ def resolve(campaign):
     )
     recipients, phones = [], set()
     for user in users:
-        phone = _whatsapp_phone(user.notification_contact("whatsapp")) if user.phone_is_whatsapp else ""
+        phone = (
+            _whatsapp_phone(user.notification_contact("whatsapp"))
+            if user.phone_is_whatsapp and external_role_allowed(user)
+            else ""
+        )
         whatsapp = bool(campaign.send_whatsapp and phone and phone not in phones)
         if whatsapp:
             phones.add(phone)
@@ -307,7 +312,7 @@ def prepare_campaign(campaign_id, batch_size=50, user_id=None):
                     row.skip_reason = (
                         "Preferências, categoria ou limite diário impedem o envio."
                     )
-                elif row.whatsapp:
+                elif row.whatsapp and external_role_allowed(user):
                     NotificationDelivery.objects.get_or_create(
                         notification=notification, channel="whatsapp_web"
                     )

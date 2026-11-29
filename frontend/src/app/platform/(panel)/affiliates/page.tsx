@@ -58,7 +58,7 @@ export default function PlatformAffiliatesPage(){
   ]:[];
 
   return <>
-    <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4"><div><div className="platform-label mb-2">Programa comercial</div><h1 className="h2 fw-bold mb-1">Afiliados e vendedores</h1><p className="text-muted mb-0">Gerencie indicações, conversões e pagamentos de comissão.</p></div><button className="btn btn-dark d-flex gap-2" onClick={openCreate}><Plus size={17}/>Novo afiliado</button></div>
+    <div className="platform-page-header"><div><div className="platform-label">Programa comercial</div><h1>Afiliados e vendedores</h1><p>Gerencie indicações, conversões e pagamentos de comissão.</p></div><div className="platform-actions"><button className="btn btn-dark" onClick={openCreate}><Plus size={17}/>Novo afiliado</button></div></div>
     <div className="row g-3 mb-4">{metrics.map(metric=><div className="col-sm-6 col-xl" key={metric.label}><div className="platform-card platform-metric h-100"><div className="d-flex justify-content-between"><div className="platform-label">{metric.label}</div><div className="platform-icon"><metric.icon size={18}/></div></div><div className="fs-4 fw-bold mt-3">{metric.value}</div></div></div>)}</div>
     {showForm&&<form className="platform-card p-4 mb-4" onSubmit={save}>
       <div className="d-flex justify-content-between mb-3"><h2 className="h5 fw-bold mb-0">{editing?"Editar comissão":"Cadastrar afiliado"}</h2><button type="button" className="btn-close" onClick={()=>setShowForm(false)}/></div>

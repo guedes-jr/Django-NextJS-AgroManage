@@ -103,12 +103,18 @@ def get_or_create_opencode_zen_configuration():
     return provider
 
 
+def _credential(provider_id, configuration):
+    from .provider_factory import resolve_credential
+
+    return resolve_credential(provider_id, configuration)[0]
+
+
 def sync_opencode_zen_models(*, trigger=AIModelSyncRun.Trigger.MANUAL, provider_client=None):
     provider_config = get_or_create_opencode_zen_configuration()
     return _sync_models(
         provider_config, trigger=trigger,
         provider_client=provider_client,
-        client_factory=lambda: OpenCodeZenProvider(api_key=provider_config.get_api_key()),
+        client_factory=lambda: OpenCodeZenProvider(api_key=_credential(OPENCODE_ZEN_PROVIDER_ID, provider_config)),
     )
 
 

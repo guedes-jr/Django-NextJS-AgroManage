@@ -236,10 +236,14 @@ class CattleAnimalViewSet(AnimalViewSet):
             raise serializers.ValidationError(
                 {"weighing_date": "A pesagem não pode anteceder a entrada."}
             )
+        replay = _weight_replay(request, animal=animal)
+        if replay is not None:
+            return replay
         record = WeightRecord.objects.create(
             animal=animal,
             farm=animal.farm,
             species=animal.species,
+            request_key=_weight_key(request),
             **data.validated_data,
         )
         # Historical entries must not replace a more recent current weight.
@@ -428,8 +432,11 @@ class CattleBatchViewSet(AnimalBatchViewSet):
             raise serializers.ValidationError(
                 "Selecione um lote ativo e uma data posterior à entrada."
             )
+        replay = _weight_replay(request, batch=batch)
+        if replay is not None:
+            return replay
         record = WeightRecord.objects.create(
-            batch=batch, farm=batch.farm, species=batch.species, **data.validated_data
+            batch=batch, farm=batch.farm, species=batch.species, request_key=_weight_key(request), **data.validated_data
         )
         latest = batch.weights.order_by("-weighing_date", "-created_at").first()
         AnimalBatch.objects.filter(pk=batch.pk).update(avg_weight_kg=latest.weight_kg)
@@ -1219,3 +1226,24 @@ class CattleTroughReadingViewSet(viewsets.GenericViewSet):
         values.is_valid(raise_exception=True)
         reading = record_trough_reading(request.user, **values.validated_data)
         return Response(CattleTroughReadingSerializer(reading).data, status=201)
+
+
+def _weight_key(request):
+    value = request.data.get("request_key")
+    if value in (None, ""):
+        return None
+    return serializers.UUIDField().run_validation(value)
+
+
+def _weight_replay(request, *, animal=None, batch=None):
+    """Same key and target: the weighing already exists (retry after timeout or reconnection)."""
+    key = _weight_key(request)
+    if key is None:
+        return None
+    existing = WeightRecord.objects.filter(request_key=key).first()
+    if existing is None:
+        return None
+    if (animal is not None and existing.animal_id != animal.pk) or (batch is not None and existing.batch_id != batch.pk):
+        return Response({"detail": "Esta chave de envio já foi usada em outra pesagem."}, status=status.HTTP_409_CONFLICT)
+    return Response({"id": existing.pk, "replayed": True}, status=status.HTTP_200_OK)
+

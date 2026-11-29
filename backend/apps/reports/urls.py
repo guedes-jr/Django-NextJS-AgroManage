@@ -1,7 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import views
+from . import views, weekly_summary_views
 
 router = DefaultRouter()
 router.register(r"configs", views.ReportConfigViewSet, basename="report-config")
@@ -14,6 +14,7 @@ urlpatterns = [
     path("livestock/productivity/", views.livestock_productivity_report, name="livestock-productivity-report"),
     path("livestock/lot-indicators/", views.livestock_lot_indicators_report, name="livestock-lot-indicators-report"),
     path("dashboard/", views.dashboard_summary, name="dashboard-summary"),
+    path("weekly-summary/", weekly_summary_views.weekly_summary, name="weekly-summary"),
     path("stock/general/", views.stock_general_report, name="stock-general-report"),
     path("stock/movement/", views.stock_movement_report, name="stock-movement-report"),
     path("stock/low/", views.stock_low_report, name="stock-low-report"),

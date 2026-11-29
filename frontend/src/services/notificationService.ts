@@ -34,14 +34,25 @@ export interface NotificationPreference {
   whatsapp_reproductive_alerts: boolean;
   telegram_reproductive_alerts?: boolean;
   frequency: string;
+  external_channels?: ExternalChannels;
   updated_at: string;
 }
 
-export type TelegramConnectionStatus = "unavailable" | "disconnected" | "awaiting_telegram" | "awaiting_phone" | "ready_to_confirm" | "connected";
+/** Shared with Mobile: external channels (e-mail, push, WhatsApp, Telegram) depend on the role. */
+export type ExternalChannels = { allowed: boolean; reason: "" | "role_not_allowed"; roles: string[] };
+
+export type TelegramConnectionStatus = "unavailable" | "disconnected" | "awaiting_telegram" | "awaiting_phone" | "ready_to_confirm" | "connected" | "role_not_allowed";
 export type TelegramConnection = { status: TelegramConnectionStatus; link?: string; requires_phone_verification?: boolean };
 const telegramConnectionPath = "/notifications/telegram/connection/";
+export type PushDevices = {
+  devices: { id: string; platform: "android" | "ios"; app_version: string; last_seen_at: string; last_push_at: string | null }[];
+  browsers: { id: string; user_agent: string; last_seen_at: string }[];
+};
 
 export const notificationService = {
+  pushDevices: async (signal?: AbortSignal) =>
+    (await apiClient.get<PushDevices>("/notifications/push-devices/", { signal })).data,
+  removePushDevice: async (id: string) => { await apiClient.delete(`/notifications/push-devices/${id}/`); },
   getTelegramConnection: async (signal?: AbortSignal) =>
     (await apiClient.get<TelegramConnection>(telegramConnectionPath, { signal })).data,
   startTelegramConnection: async () =>

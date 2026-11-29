@@ -24,6 +24,8 @@ export type OrganizationAccess = {
   trial_ends_at?: string | null;
   /** Welcome tour shown once after the first access. */
   welcome_tour_pending?: boolean;
+  /** "pending": optional organization setup step for the founder right after the first access. */
+  organization_setup?: "pending" | null;
 };
 
 export type SegmentFeatures = Record<string, Record<string, boolean>>;
@@ -36,11 +38,14 @@ export const isSuspended = (access: OrganizationAccess | null | undefined) => ac
 export const ONBOARDING_PATH = "/home/primeiro-acesso";
 /** Subscription confirmation and payment method (required once the free trial ends). */
 export const SUBSCRIBE_PATH = "/home/assinar";
+/** Optional organization setup after the first access (can be postponed). */
+export const SETUP_PATH = "/home/configurar-organizacao";
 /** The only path open in a blocking stage, or null when the workspace is available. */
 export function stagePath(access: OrganizationAccess | null | undefined) {
   if (access?.access_stage === "onboarding") return ONBOARDING_PATH;
   if (access?.access_stage === "trial_expired") return SUBSCRIBE_PATH;
   if (isSuspended(access)) return SUSPENDED_PATH;
+  if (access?.organization_setup === "pending") return SETUP_PATH;
   return null;
 }
 /** Fired after the admin changes something the access payload carries (segment features). */
@@ -81,7 +86,7 @@ export function canAccessOrganizationPath(access: OrganizationAccess | null, pat
   // page also opens to the admin during the free trial).
   const stage = stagePath(access);
   if (stage) return path === stage;
-  if (path === SUSPENDED_PATH || path === ONBOARDING_PATH) return false;
+  if (path === SUSPENDED_PATH || path === ONBOARDING_PATH || path === SETUP_PATH) return false;
   if (path === SUBSCRIBE_PATH) return access.role === "admin" && !!access.trial_ends_at;
   if (path === VETERINARY_PATH || path.startsWith(`${VETERINARY_PATH}/`)) return !!access.veterinary;
   if (required && access.segments && !required.some(code => access.segments!.includes(code))) return false;

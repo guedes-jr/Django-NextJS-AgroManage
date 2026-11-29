@@ -12,12 +12,19 @@ export const canManagePlatform=(staff:PlatformStaff)=>staff.role==='platform_own
 const n=z.number().optional().default(0);
 const money=z.union([z.string(),z.number()]).transform(String).optional().default('0');
 const page=<T extends z.ZodTypeAny>(row:T)=>z.object({count:z.number(),next:z.string().nullable().optional(),previous:z.string().nullable().optional(),results:z.array(row)});
+export const platformFlagSchema=z.object({id:z.string(),key:z.string(),name:z.string(),description:z.string(),is_enabled:z.boolean(),rollout_percentage:z.number()});
+export const platformAnnouncementSchema=z.object({id:z.string(),title:z.string(),message:z.string(),level:z.string(),level_display:z.string(),is_active:z.boolean(),starts_at:z.string(),ends_at:z.string().nullable()});
+export const platformMaintenanceSchema=z.object({id:z.string(),title:z.string(),message:z.string(),is_active:z.boolean(),starts_at:z.string(),ends_at:z.string().nullable(),is_in_effect:z.boolean()});
+export const platformFlagPageSchema=page(platformFlagSchema);
+export const platformAnnouncementPageSchema=page(platformAnnouncementSchema);
+export const platformMaintenancePageSchema=page(platformMaintenanceSchema);
+export const platformSubscriptionPageSchema=page(z.object({id:z.string(),organization:z.string(),organization_name:z.string(),status:z.string(),status_display:z.string(),billing_cycle_display:z.string(),price:z.object({currency:z.string(),total:money,lines:z.array(z.object({segment_code:z.string(),name:z.string(),tier_label:z.string(),on_request:z.boolean()}))})}));
 
 export const platformDashboardSchema=z.object({
  organizations:z.object({total:n,active:n,suspended:n,created_last_30_days:n}).passthrough(),
  users:z.object({total:n,active:n,created_last_30_days:n,without_organization:n}).passthrough(),
  finance:z.object({mrr:money,active_subscriptions:n,trialing_subscriptions:n,open_invoices:n,overdue_invoices:n,outstanding:money}).passthrough(),
- support:z.object({active:n,awaiting_team:n,unassigned:n,urgent:n}).passthrough().nullable().optional(),
+ support:z.object({total:n,active:n,awaiting_team:n,waiting_customer:n,unassigned:n,urgent:n,without_first_response:n}).passthrough().nullable().optional(),
  commercial:z.object({open_leads:n,scheduled_demos:n}).passthrough().optional(),
 }).passthrough();
 export type PlatformDashboard=z.infer<typeof platformDashboardSchema>;
@@ -89,7 +96,7 @@ export const nextStatuses=(status:TeamTicket['status']):TeamTicket['status'][]=>
 export const canAnswerTickets=(staff:PlatformStaff)=>['platform_owner','platform_admin','platform_support'].includes(staff.role);
 
 /** PL06 — SaaS finance. */
-export const financeSummarySchema=z.object({mrr:money,arr:money,received_month:money,outstanding:money,overdue_amount:money,open_invoices:n,overdue_invoices:n,active_subscriptions:n}).passthrough();
+export const financeSummarySchema=z.object({mrr:money,arr:money,received_month:money,outstanding:money,overdue_amount:money,open_invoices:n,overdue_invoices:n,active_subscriptions:n,receipts:z.array(z.object({month:z.string(),amount:money})).optional().default([]),distribution:z.array(z.object({status:z.string(),count:z.number(),total:money})).optional().default([])}).passthrough();
 export type FinanceSummary=z.infer<typeof financeSummarySchema>;
 export const invoiceSchema=z.object({id:z.string(),number:z.string(),organization_name:z.string().nullable().optional(),status:z.string(),status_display:z.string().optional().default(''),effective_status:z.string().optional().default(''),total:money,amount_due:money,due_date:z.string(),plan_name:z.string().nullable().optional()}).passthrough();
 export type PlatformInvoice=z.infer<typeof invoiceSchema>;
@@ -108,6 +115,14 @@ export const catalogSchema=z.array(z.object({id:z.string(),code:z.string(),name:
 /** PL08 — audit trail and service health. */
 export const auditRowSchema=z.object({id:z.string(),action:z.string(),actor_name:z.string().nullable().optional(),organization_name:z.string().nullable().optional(),description:z.string().optional().default(''),created_at:z.string()}).passthrough();
 export const auditPageSchema=page(auditRowSchema);
+// AI operational state (backend apps/ai_assistant/services/operations.py); configuration stays on the web.
+const aiRate=z.object({total:z.number(),completed:z.number(),rate:z.number().nullable()});
+export const aiOperationsSchema=z.object({
+ flows:z.array(z.object({flow:z.enum(['assistant','support']),last_answer:z.object({at:z.string(),provider:z.string(),model:z.string()}).nullable(),
+  success:z.object({hour:aiRate,day:aiRate,week:aiRate}),latency_ms:z.object({p50:z.number().nullable(),p95:z.number().nullable()}).loose()}).loose()),
+ alerts:z.array(z.object({code:z.string(),severity:z.string(),message:z.string()})),
+}).loose();
+export type AIOperations=z.infer<typeof aiOperationsSchema>;
 export const healthSchema=z.object({status:z.string(),checked_at:z.string(),checks:z.record(z.string(),z.object({status:z.string()}).passthrough())}).passthrough();
 export const canReadAudit=(staff:PlatformStaff)=>['platform_owner','platform_admin','platform_auditor'].includes(staff.role);
 export const canReadHealth=(staff:PlatformStaff)=>['platform_owner','platform_admin','platform_developer'].includes(staff.role);

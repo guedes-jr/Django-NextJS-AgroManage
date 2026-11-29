@@ -1,4 +1,5 @@
 import {clinicMessages} from '../clinic/messages';
+import {InspectionList} from '../qr/InspectionList';
 import {canReadClinic,canWriteClinic} from '../clinic/contracts';
 import {vaccinationMessages} from '../clinic/vaccinationMessages';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
@@ -79,7 +80,7 @@ export function CattleDetailScreen(){
   const {refetch}=query;useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));
   const unavailable=denied(query.error);const item=unavailable?undefined:query.data;
   return <WorkspaceShell active={valid.success?valid.data.production:'beef'} title={t.detail} onBack={back}><ScrollView contentContainerStyle={ms.list} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await refetch();}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>}>
-    {!allowed?<EmptyState title={w.noAccess}/>:query.isPending?<SkeletonList rows={4}/>:<>{query.isError&&<ErrorState message={unavailable?t.unavailable:item?t.cachedError:w.error} language={language} onRetry={unavailable?undefined:()=>void refetch()}/>}{item&&valid.success&&<CattleDetailBody item={item} production={valid.data.production} kind={valid.data.kind} farm={valid.data.farm}/>}</>}
+    {!allowed?<EmptyState title={w.noAccess}/>:query.isPending?<SkeletonList rows={4}/>:<>{query.isError&&<ErrorState message={unavailable?t.unavailable:item?t.cachedError:w.error} language={language} onRetry={unavailable?undefined:()=>void refetch()}/>}{item&&valid.success&&<CattleDetailBody item={item} production={valid.data.production} kind={valid.data.kind} farm={valid.data.farm}/>}{item&&valid.success&&valid.data.kind==='batches'&&<InspectionList kind="batch" objectId={valid.data.id}/>}</>}
   </ScrollView></WorkspaceShell>;
 }
 function CattleDetailBody({item,production,kind,farm}:{item:Record;production:Production;kind:CattleKind;farm?:string}){

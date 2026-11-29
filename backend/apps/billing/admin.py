@@ -58,7 +58,8 @@ class SubscriptionQuoteAdmin(admin.ModelAdmin):
 class PaymentGatewayConfigurationAdmin(admin.ModelAdmin):
     list_display = ("display_name", "provider", "environment", "is_enabled", "is_default", "last_health_status")
     list_filter = ("environment", "is_enabled", "is_default", "last_health_status")
-    readonly_fields = ("encrypted_credentials", "last_health_status", "last_health_message", "last_health_check_at")
+    exclude = ("encrypted_secrets", "purpose", "channel", "organization", "options", "updated_by")
+    readonly_fields = ("last_health_status", "last_health_message", "last_health_check_at")
 
 
 @admin.register(Feature)

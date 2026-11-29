@@ -7,6 +7,8 @@ import { createPlatformEndpoints } from './platformApi';
 import { createAssistantEndpoints } from './assistantApi';
 import { createSupportEndpoints } from './supportApi';
 import { createStructureEndpoints } from './structuresApi';
+import { createQrEndpoints } from './qrApi';
+import { createBackupEndpoints } from './backupApi';
 import { createCropsEndpoints } from './cropsApi';
 import { createFinanceEndpoints } from './financeApi';
 import { semenSaleAmount, semenSaleBook, semenSaleCommand, semenSaleReceipt, type SemenSaleCommand } from '../features/swine/semenSales';
@@ -73,6 +75,10 @@ import { cattleQuerySchema, productionSchema, ensureCattleScope, animalPageSchem
 import { farmsSchema, profileSchema, parseSearch, searchQuerySchema, type SearchQuery } from '../features/workspace/contracts';
 import {organizationContactSchema, type OrganizationContactDraft} from '../features/workspace/contracts';
 import {userContactsSchema, type UserContact} from '../features/auth/contactContracts';
+import { checklistSchema } from '../features/onboarding/gettingStartedContracts';
+import { weeklySummarySchema } from '../features/reports/weeklySummaryContracts';
+import { milkClosingSchema, monthSchema, type MilkClosingAction } from '../features/milk/closingContracts';
+import { pushDeviceSchema, pushDevicesSchema, pushTokenSchema, type PushRegistration } from '../features/notifications/pushContracts';
 import { agendaQuerySchema, agendaPageSchema, taskSchema, taskOptionsSchema, taskInputSchema, type TaskInput, type AgendaQuery } from '../features/agenda/contracts';
 import { create, isAxiosError, type AxiosInstance } from 'axios';
 import { z, ZodError } from 'zod';
@@ -196,6 +202,8 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     ...createFinanceEndpoints(http,options),
     ...createCropsEndpoints(http,options),
     ...createStructureEndpoints(http,options),
+    ...createQrEndpoints(http,options),
+    ...createBackupEndpoints(http,options),
     ...createSupportEndpoints(http,options),
     ...createAssistantEndpoints(http,options),
     ...createTeamEndpoints(http,options),
@@ -205,6 +213,14 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async planInvoices(tokens:Tokens,language:Language,signal?:AbortSignal){return planInvoicesSchema.parse((await http.get('organizations/me/invoices/',{...options(language,tokens.access),signal})).data);},
     async myOrganization(tokens:Tokens,language:Language,signal?:AbortSignal){return orgSettingsSchema.parse((await http.get('organizations/me/',{...options(language,tokens.access),signal})).data);},
     async redeemCoupon(tokens:Tokens,language:Language,code:string){return priceSchema.parse((await http.post('organizations/me/subscription/coupon/',{code:couponSchema.parse(code).toUpperCase()},options(language,tokens.access))).data);},
+    async milkClosing(tokens:Tokens,language:Language,month:string,farm:string,signal?:AbortSignal){return milkClosingSchema.parse((await http.get('livestock/milk-closings/',{...options(language,tokens.access),params:{month:monthSchema.parse(month),farm:z.uuid().parse(farm)},signal})).data);},
+    async openMilkClosing(tokens:Tokens,language:Language,month:string,farm:string){return milkClosingSchema.parse((await http.post('livestock/milk-closings/',{month:monthSchema.parse(month),farm:z.uuid().parse(farm)},options(language,tokens.access))).data);},
+    async milkClosingAction(tokens:Tokens,language:Language,id:string,action:MilkClosingAction,body:Record<string,unknown>){return milkClosingSchema.parse((await http.post(`livestock/milk-closings/${z.uuid().parse(id)}/${action}/`,body,options(language,tokens.access))).data);},
+    async planPurchase(tokens:Tokens,language:Language,item:string,expectedDate:string|null){const path=`inventory/items/${z.uuid().parse(item)}/compra-programada/`;if(expectedDate===null){await http.delete(path,options(language,tokens.access));return;}await http.post(path,{expected_date:z.iso.date().parse(expectedDate)},options(language,tokens.access));},
+    async weeklySummary(tokens:Tokens,language:Language,farm?:string,signal?:AbortSignal){return weeklySummarySchema.parse((await http.get('reports/weekly-summary/',{...options(language,tokens.access),params:farm?{farm:z.uuid().parse(farm)}:{},signal})).data);},
+    async gettingStarted(tokens:Tokens,language:Language,signal?:AbortSignal){return checklistSchema.parse((await http.get('organizations/me/getting-started/',{...options(language,tokens.access),signal})).data);},
+    async updateGettingStarted(tokens:Tokens,language:Language,action:'postpone'|'resume'){return checklistSchema.parse((await http.post('organizations/me/getting-started/',{action:z.enum(['postpone','resume']).parse(action)},options(language,tokens.access))).data);},
+    async finishOrganizationSetup(tokens:Tokens,language:Language,action:'save'|'later'){await http.post('organizations/me/setup/',{action:z.enum(['save','later']).parse(action)},options(language,tokens.access));},
     async updateOrganization(tokens:Tokens,language:Language,input:OrganizationUpdate){return orgSettingsSchema.parse((await http.patch('organizations/me/',organizationUpdateSchema.parse(input),options(language,tokens.access))).data);},
     async lowStockReport(tokens:Tokens,language:Language,signal?:AbortSignal){return lowStockSchema.parse((await http.get('reports/stock/low/',{...options(language,tokens.access),signal})).data);},
     async expiryReport(tokens:Tokens,language:Language,days:number,signal?:AbortSignal){return expirySchema.parse((await http.get('reports/stock/expiry/',{...options(language,tokens.access),params:{days},signal})).data);},
@@ -318,6 +334,18 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
         ? await http.delete(path, config)
         : await http.post(action === 'confirm' ? path + 'confirm/' : path, undefined, config);
       return telegramConnectionSchema.parse(response.data);
+    },
+    async registerPushDevice(tokens:Tokens,language:Language,device:PushRegistration){
+      return pushDeviceSchema.parse((await http.post('notifications/push-devices/',device,options(language,tokens.access))).data);
+    },
+    async pushDevices(tokens:Tokens,language:Language,signal?:AbortSignal){
+      return pushDevicesSchema.parse((await http.get('notifications/push-devices/',{...options(language,tokens.access),signal})).data);
+    },
+    async removePushDeviceById(tokens:Tokens,language:Language,id:string){
+      await http.delete(`notifications/push-devices/${z.uuid().parse(id)}/`,options(language,tokens.access));
+    },
+    async removePushDevice(tokens:Tokens,language:Language,token:string){
+      await http.delete('notifications/push-devices/',{...options(language,tokens.access),data:{token:pushTokenSchema.parse(token)}});
     },
     async notificationPreferences(tokens:Tokens,language:Language,signal?:AbortSignal){return preferencesSchema.parse((await http.get('notifications/preferences/',{...options(language,tokens.access),signal})).data);},
     async saveNotificationPreferences(tokens:Tokens,language:Language,input:PreferenceValues,record:Preferences){
@@ -791,8 +819,8 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
         :await http.post('livestock/cattle/animals/',animalPayload(values,{farm:z.uuid().parse(farm),production}),{...options(language,tokens.access),params});
       return ensureCattleScope(animalSchema.parse(response.data),production,farm);
     },
-    async recordCattleWeight(tokens:Tokens,language:Language,kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput){
-      return z.object({id:z.uuid()}).parse((await http.post(`livestock/cattle/${z.enum(['animals','batches']).parse(kind)}/${z.uuid().parse(id)}/register-weight/`,{weight_kg:values.weight_kg.replace(',','.'),weighing_date:values.weighing_date,notes:values.notes},{...options(language,tokens.access),params:{production:productionSchema.parse(production),farm:z.uuid().parse(farm)}})).data);
+    async recordCattleWeight(tokens:Tokens,language:Language,kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput,requestKey?:string){
+      return z.object({id:z.uuid()}).parse((await http.post(`livestock/cattle/${z.enum(['animals','batches']).parse(kind)}/${z.uuid().parse(id)}/register-weight/`,{weight_kg:values.weight_kg.replace(',','.'),weighing_date:values.weighing_date,notes:values.notes,...(requestKey?{request_key:z.uuid().parse(requestKey)}:{})},{...options(language,tokens.access),params:{production:productionSchema.parse(production),farm:z.uuid().parse(farm)}})).data);
     },
     async cattleList(tokens:Tokens,language:Language,query:CattleQuery,signal?:AbortSignal){
       const value=cattleQuerySchema.parse(query);const {kind,status,...params}=value;

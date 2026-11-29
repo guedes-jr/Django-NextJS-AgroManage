@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {organizationSchema,userSchema,type Session} from '../auth/contracts';
+import {stableStringify} from './farmDownload';
 
 /**
  * Offline consultation policy (P08.01/P08.02), approved on 27/11/2026: without a connection the app may
@@ -19,7 +20,8 @@ export type OfflineSession={session:Session;confirmedAt:number};
 
 /** Stable key per read and arguments (the abort signal is never part of it); null when too long to keep. */
 export function snapshotKey(name:string,args:unknown[]){
- const key=`${name}:${JSON.stringify(args)}`;
+ // Sorted keys: the same query written with fields in another order reuses the same copy.
+ const key=`${name}:${stableStringify(args)}`;
  return key.length>MAX_SNAPSHOT_KEY?null:key;
 }
 
@@ -34,6 +36,8 @@ export interface LocalCache{
  readSnapshot(scope:string,key:string):Promise<{data:unknown;updatedAt:number}|null>;
  saveSnapshot(scope:string,key:string,data:unknown):Promise<void>;
  clearScope(scope:string):Promise<void>;
+ /** Removes the scope's snapshots whose key starts with ``prefix`` (a farm download). */
+ deletePrefix(scope:string,prefix:string):Promise<void>;
 }
 
 /** Process memory: tests and the web preview (nothing is kept on disk there). */
@@ -47,6 +51,7 @@ export function createMemoryLocalCache(namespace:string,now:()=>number=Date.now)
   async readSnapshot(scope,key){const row=rows.get(`${scope}\n${key}`);if(!row||now()-row.updatedAt>SNAPSHOT_MAX_AGE_MS)return null;return {data:JSON.parse(row.data),updatedAt:row.updatedAt};},
   async saveSnapshot(scope,key,data){const text=JSON.stringify(data);if(text.length>MAX_SNAPSHOT_BYTES)return;rows.set(`${scope}\n${key}`,{data:text,updatedAt:now()});},
   async clearScope(scope){for(const key of [...rows.keys()])if(key.startsWith(`${scope}\n`))rows.delete(key);},
+  async deletePrefix(scope,prefix){for(const key of [...rows.keys()])if(key.startsWith(`${scope}\n${prefix}`))rows.delete(key);},
  };
 }
 

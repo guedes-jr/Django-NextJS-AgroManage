@@ -1,4 +1,5 @@
 from django.utils.translation import gettext as translate_message
+import time
 from dataclasses import dataclass, replace
 
 from django.conf import settings
@@ -52,12 +53,12 @@ class AIProviderRouter(AIProvider):
             for model in queryset
         ]
 
-    def _candidates(self):
+    def _ordered(self):
         default = AIProviderConfiguration.objects.filter(is_default=True, is_enabled=True).first()
         catalog = self._catalog_candidates()
         if catalog:
             if default and default.provider == "openrouter":
-                limited = catalog[:default.max_model_attempts]
+                limited = catalog[:self.max_attempts(default)]
                 # An explicitly allowed paid fallback gets the last available
                 # attempt, after free alternatives, within the configured cap.
                 if default.prefer_free_models and default.allow_paid_models and len(limited) > 1 and all(item.is_free for item in limited):
@@ -79,7 +80,24 @@ class AIProviderRouter(AIProvider):
         return [ModelCandidate(provider_id, model_id, endpoint_type, False)]
 
     @staticmethod
-    def _client(candidate):
+    def max_attempts(default=None):
+        """The attempt cap of the default provider applies to every provider (not only OpenRouter)."""
+        default = default or AIProviderConfiguration.objects.filter(is_default=True, is_enabled=True).first()
+        return max(1, default.max_model_attempts if default else settings.AI_MAX_MODEL_ATTEMPTS)
+
+    def _candidates(self):
+        return self._ordered()[:self.max_attempts()]
+
+    def routing_plan(self):
+        """What /platform/ai shows: the models tried now, in order, with the cap and the time budget."""
+        return {
+            "candidates": [{"provider": item.provider_id, "model": item.model_id, "is_free": item.is_free} for item in self._candidates()],
+            "max_attempts": self.max_attempts(), "total_timeout_seconds": settings.AI_TOTAL_TIMEOUT_SECONDS,
+            "min_attempt_seconds": settings.AI_MIN_ATTEMPT_SECONDS,
+        }
+
+    @staticmethod
+    def _client(candidate, timeout=None):
         # Local import avoids a factory/router import cycle.
         from .provider_factory import create_provider_client
 
@@ -87,6 +105,7 @@ class AIProviderRouter(AIProvider):
             candidate.provider_id,
             model=candidate.model_id,
             endpoint_type=candidate.endpoint_type,
+            timeout=timeout,
         )
 
     def moderate(self, text):
@@ -106,36 +125,54 @@ class AIProviderRouter(AIProvider):
         raise AIConfigurationError(translate_message("Nenhum modelo de IA está disponível."))
 
     def generate(self, *, user, conversation, question, history, context=""):
+        from .health import attempt_error, record_attempts
+
         attempts = []
         restricted_attempts = 0
-        for candidate in self._candidates():
-            attempt = {"provider": candidate.provider_id, "model": candidate.model_id}
-            try:
-                client = self._client(candidate)
-                answer = client.generate(
-                    user=user,
-                    conversation=conversation,
-                    question=question,
-                    history=history,
-                    context=context,
+        deadline = time.monotonic() + settings.AI_TOTAL_TIMEOUT_SECONDS
+        try:
+            for candidate in self._candidates():
+                attempt = {"provider": candidate.provider_id, "model": candidate.model_id}
+                remaining = deadline - time.monotonic()
+                if remaining < settings.AI_MIN_ATTEMPT_SECONDS:
+                    attempts.append({**attempt, "status": "skipped", "error": "budget"})
+                    continue
+                started = time.monotonic()
+                try:
+                    client = self._client(candidate, timeout=max(1, int(remaining)))
+                    answer = client.generate(
+                        user=user,
+                        conversation=conversation,
+                        question=question,
+                        history=history,
+                        context=context,
+                    )
+                except AIConfigurationError:
+                    attempts.append({**attempt, "status": "configuration_error"})
+                    continue
+                except AIProviderError as exc:
+                    if isinstance(exc, AIFreeTierRestrictionError):
+                        restricted_attempts += 1
+                    attempts.append({**attempt, "status": "provider_error", "error": attempt_error(exc),
+                                     "latency_ms": int((time.monotonic() - started) * 1000)})
+                    continue
+                attempts.append({**attempt, "status": "completed", "latency_ms": int((time.monotonic() - started) * 1000)})
+                return replace(
+                    answer,
+                    provider=answer.provider or candidate.provider_id,
+                    attempts=tuple(attempts),
                 )
-            except AIConfigurationError:
-                attempts.append({**attempt, "status": "configuration_error"})
-                continue
-            except AIProviderError as exc:
-                if isinstance(exc, AIFreeTierRestrictionError):
-                    restricted_attempts += 1
-                attempts.append({**attempt, "status": "provider_error"})
-                continue
-            attempts.append({**attempt, "status": "completed"})
-            return replace(
-                answer,
-                provider=answer.provider or candidate.provider_id,
-                attempts=tuple(attempts),
-            )
+        finally:
+            record_attempts(attempts)
+            from apps.integrations.contracts.ai import record_attempts as record_operations
+
+            record_operations(attempts, organization_id=getattr(user, "organization_id", None))
+        timed_out = bool(attempts) and all(item.get("error") in {"timeout", "budget"} for item in attempts if item["status"] != "configuration_error")
         raise AIProviderExhaustedError(
             AIFreeTierRestrictionError.message
             if restricted_attempts and restricted_attempts == len(attempts)
+            else translate_message("O assistente demorou demais para responder. Tente novamente em instantes.")
+            if timed_out
             else translate_message("Nenhum modelo de IA disponível conseguiu concluir a resposta."),
             attempts=attempts,
         )

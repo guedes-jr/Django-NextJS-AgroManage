@@ -85,6 +85,23 @@ not move existing files: copy them before switching configuration. Nginx upload
 body limits must permit a 10 MB file plus multipart overhead. Never expose private
 files to solve an upload/download configuration problem.
 
+Wiki images and uploaded videos also use this private root, under `wiki-private/`.
+The application streams an asset publicly only while it belongs to a currently
+published wiki revision; administrators access drafts through an authenticated endpoint.
+Back up and restore this directory together with the database. Wiki uploads are
+limited to 5 MB for images and 40 MB for videos, independently of the support
+attachment limit. The reverse proxy must accept 40 MB plus multipart overhead and
+forward byte-range requests and responses for video playback and seeking.
+
+Public wiki article pages and the sitemap fetch the backend on the Next.js server
+using `NEXT_PUBLIC_BACKEND_URL`, the same base used by the Next.js API rewrite
+(default `http://127.0.0.1:8000`). The backend must be reachable from that server
+at runtime. Article fetches use no-store so unpublished content is not retained by
+the application cache. If the backend is unavailable, article pages show an error
+and the sitemap falls back to static pages. The current sitemap includes at most
+49,900 wiki articles; larger catalogs require a sitemap index. Do not add a CDN
+cache that outlives publication changes without an explicit invalidation strategy.
+
 Apply ai_assistant migration 0009 before serving the new ticket endpoints. Existing
 notification policy/preferences and Celery delivery workers handle support alerts;
 no extra broker or delivery channel is introduced. In-app notification creation is
@@ -126,6 +143,37 @@ limits, expiration and delivery retries. Production PostgreSQL concurrency and
 filesystem throughput should be exercised before rollout; local SQLite tests do
 not validate those deployment properties.
 
+## External organization backups (Google Drive)
+
+App `apps.backups` (plan section 15, phase A). Pipeline per run: the export generator
+(`Capture` + `package_capture`, format `recovery`, `REPEATABLE READ`, no table locks) →
+AES-256-GCM in 4 MiB chunks with a fresh data key → resumable upload to the storage provider →
+size/MD5 check at the destination → local encrypted file removed. Stages `generate`,
+`transfer`, `verify` are independent; a failure requeues the run in 5 min and repeats only that
+stage (3 failures per stage stop the run). One open run per organization (DB constraint).
+
+Configuration:
+- `BACKUP_ENCRYPTION_KEYS="v1:<base64 32 bytes>,v2:..."` and `BACKUP_ACTIVE_KEY_VERSION=v2`
+  (generate with `python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"`).
+  The organization key is HKDF(master of that version, salt = organization id); only the wrapped
+  data key is stored in `BackupRun.wrapped_key`. Keep every version used by valid copies;
+  losing a master key makes its copies unreadable. Never commit or log the keys.
+- `BACKUP_DEFAULT_RETENTION` (30), `BACKUP_QUEUE` (`backups`).
+- Destination: `/platform → Integrações → Armazenamento e backup → Google Drive` with a dedicated
+  service account JSON and a folder id (shared drive recommended, access restricted to the
+  platform team). Organization-level configuration overrides the platform default.
+- Worker: `infra/systemd/agromanage-celery-backups.service` (`-Q backups`, concurrency 1,
+  prefetch 1), so large copies never delay the default queue. Beat `backups-schedule`
+  (every 15 min) queues due organizations and requeues expired leases.
+
+API: `GET/PATCH /organizations/me/backup/` and `POST .../run/` (organization admin only);
+`GET /platform/backups/` (staff) and `PATCH /platform/backups/<org>/ {retention}` (platform admin).
+Errors keep only codes (`key_unavailable`, `destination_not_configured`, `quota_exceeded`,
+`timeout`, `checksum_mismatch`, `http_<status>`).
+
+Disable: turn the policy off per organization, or disable the storage configuration in
+`/platform` (runs then fail with `destination_not_configured`); stop the backups worker unit.
+
 ## Organization recovery operations
 
 Apply `organizations.0006` and `platform_admin.0017` before exposing recovery.
@@ -163,6 +211,15 @@ SQLite tests exercise rollback atomicity, isolation, manifest and relation check
 files, publication failure, authentication, permission revocation, expiry and
 conflicting previews. PostgreSQL lock contention/concurrency and production
 filesystem throughput still require staging validation before production rollout.
+
+## Celery queues
+
+`config/__init__.py` loads the Celery app in every Django process, so the web process dispatches
+with the `CELERY_*` settings (broker, routing, eager mode in tests). Dedicated workers:
+`agromanage-celery-ai.service` (`-Q ai`, concurrency 4) for assistant answers and
+`agromanage-celery-backups.service` (`-Q backups`, concurrency 1). Without the `ai` worker,
+queued questions stay `pending` and the `/platform/ai` alert "presa em processamento" fires after
+5 minutes; set `AI_QUEUE_ENABLED=false` to fall back to synchronous answers.
 
 ## Celery and Redis production defaults
 

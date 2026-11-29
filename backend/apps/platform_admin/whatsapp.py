@@ -79,13 +79,24 @@ PREPARING_STATES = {"INITIALIZING", "STARTING", "CONNECTING", "SYNCING", "qrRead
 SESSION_NAME = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 
 
+def _wpp_config():
+    from apps.integrations.providers.wppconnect import connection_values
+
+    return connection_values()
+
+
+def _configured_session():
+    return _wpp_config()["session"]
+
+
 def session_names():
     from common.wppconnect import wpp_session_names
 
     names, detail = wpp_session_names()
     valid = {name for name in names if isinstance(name, str) and SESSION_NAME.fullmatch(name)}
-    if settings.WPP_CONNECT_SESSION and SESSION_NAME.fullmatch(settings.WPP_CONNECT_SESSION):
-        valid.add(settings.WPP_CONNECT_SESSION)
+    configured = _configured_session()
+    if configured and SESSION_NAME.fullmatch(configured):
+        valid.add(configured)
     # The session inventory is small and requests are bounded independently of input.
     return sorted(valid), detail
 
@@ -117,7 +128,7 @@ def observed_session(name, snapshot=None):
         "name": name, "status": state, "state_since": observation.state_since,
         "observed_at": now, "elapsed_seconds": elapsed,
         "suspected_stuck": suspected, "last_error": observation.last_error,
-        "detail": detail or "", "configured_session": name == settings.WPP_CONNECT_SESSION,
+        "detail": detail or "", "configured_session": name == _configured_session(),
         "can_close": state not in ("CLOSED", "unavailable"),
         "can_reconnect": state not in PREPARING_STATES and state != "QRCODE" and state != "unavailable",
     }
@@ -161,7 +172,7 @@ def recovery_enabled():
     if not settings.WPP_CONNECT_RECOVERY_ENABLED:
         return False
     try:
-        url = urlsplit(settings.WPP_CONNECT_URL)
+        url = urlsplit(_wpp_config()["url"])
         return url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1") and url.port == 21465 and not url.path.strip("/")
     except ValueError:
         return False

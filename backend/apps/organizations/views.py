@@ -497,6 +497,31 @@ def onboarding_complete_view(request):
     return Response({"summary": snapshot, "trial_ends_at": subscription.trial_ends_at, "subscription": OrganizationSerializer(org).data["subscription"]})
 
 
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def getting_started_view(request):
+    """First-operation checklist: GET progress; POST {"action": "postpone" | "resume" | "dismiss"}."""
+    from .getting_started import checklist, update_checklist
+
+    if request.method == "POST":
+        return Response(update_checklist(request.user, request.data.get("action")))
+    return Response(checklist(request.user))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def organization_setup_view(request):
+    """Optional setup step after the first access: ``{"action": "save" | "later"}``."""
+    from apps.billing.models import Subscription
+    from apps.billing.onboarding import finish_setup
+
+    subscription = Subscription.objects.filter(organization_id=request.user.organization_id).first()
+    if subscription is None:
+        return Response({"detail": translate_message("Organização sem assinatura.")}, status=status.HTTP_404_NOT_FOUND)
+    finish_setup(subscription, request.user, request.data.get("action"))
+    return Response({"organization_setup": None, "setup_state": subscription.setup_state})
+
+
 @api_view(["PUT"])
 @permission_classes([IsAuthenticated])
 def subscription_payment_method_view(request):

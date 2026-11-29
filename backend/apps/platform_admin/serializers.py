@@ -51,7 +51,9 @@ class PaymentGatewayConfigurationSerializer(serializers.ModelSerializer):
     def get_credential_configured(self, obj):
         gateway_class = self._gateway_class(obj)
         credentials = obj.get_credentials()
-        return bool(gateway_class and all(credentials.get(key) for key in gateway_class.credential_fields))
+        from apps.integrations.fields import missing
+        # Only the fields required by the enabled methods (e.g. Efí boleto needs no Pix certificate).
+        return bool(gateway_class) and not missing(gateway_class.fields, obj.options or {}, {**(obj.settings or {})}, credentials)
 
     def get_credential_fields(self, obj):
         gateway_class = self._gateway_class(obj)
@@ -72,11 +74,15 @@ class PaymentGatewayConfigurationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("O gateway padrão deve permanecer habilitado.")
         if is_default:
             gateway_class = self._gateway_class(self.instance)
+            from apps.integrations.fields import missing
             credentials = {**self.instance.get_credentials(), **attrs.get("credentials", {})}
-            if not gateway_class or not all(credentials.get(key) for key in gateway_class.credential_fields):
-                raise serializers.ValidationError("Configure todas as credenciais antes de definir o gateway como padrão.")
             settings_values = {**(self.instance.settings or {}), **attrs.get("settings", {})}
-            if not all(str(settings_values.get(key) or "").strip() for key in gateway_class.settings_fields):
+            if not gateway_class:
+                raise serializers.ValidationError("Gateway não registrado.")
+            pending = missing(gateway_class.fields, self.instance.options or {}, settings_values, credentials)
+            if any(key in gateway_class.credential_fields for key in pending):
+                raise serializers.ValidationError("Configure todas as credenciais antes de definir o gateway como padrão.")
+            if pending:
                 raise serializers.ValidationError("Preencha as configurações obrigatórias do gateway antes de defini-lo como padrão.")
         return attrs
 
@@ -86,7 +92,7 @@ class PaymentGatewayConfigurationSerializer(serializers.ModelSerializer):
         instance = super().update(instance, validated_data)
         if credentials is not None or clear_credentials:
             instance.set_credentials({} if clear_credentials else {**instance.get_credentials(), **credentials})
-            instance.save(update_fields=("encrypted_credentials", "updated_at"))
+            instance.save(update_fields=("encrypted_secrets", "updated_at"))
         return instance
 
 
@@ -413,6 +419,7 @@ class PlatformOrganizationListSerializer(serializers.ModelSerializer):
             "is_active",
             "status",
             "status_display",
+            "push_enabled",
             "adoption",
             "quota_snapshot",
             "subscription_plan_code",

@@ -125,15 +125,68 @@ def push_subscriptions_view(request):
         return Response(PushSubscriptionSerializer(PushSubscription.objects.filter(user=request.user, is_active=True), many=True).data)
     if request.method == "DELETE":
         endpoint = request.data.get("endpoint")
-        PushSubscription.objects.filter(user=request.user, endpoint=endpoint).update(is_active=False)
+        PushSubscription.objects.filter(user=request.user, endpoint=endpoint).update(is_active=False, deactivated_reason="removed_by_user")
         return Response(status=status.HTTP_204_NO_CONTENT)
     serializer = PushSubscriptionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     subscription, _ = PushSubscription.objects.update_or_create(
         endpoint=serializer.validated_data["endpoint"],
-        defaults={"user": request.user, "p256dh": serializer.validated_data["p256dh"], "auth": serializer.validated_data["auth"], "user_agent": request.headers.get("User-Agent", "")[:500], "is_active": True},
+        defaults={"user": request.user, "p256dh": serializer.validated_data["p256dh"], "auth": serializer.validated_data["auth"], "user_agent": request.headers.get("User-Agent", "")[:500], "is_active": True,
+                  "organization_id": request.user.organization_id, "deactivated_reason": ""},
     )
     return Response(PushSubscriptionSerializer(subscription).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET", "POST", "DELETE"])
+@permission_classes([IsAuthenticated])
+def push_devices_view(request):
+    """Mobile push devices of the session user (Expo tokens)."""
+    from apps.integrations.providers.expo_push import valid_token
+
+    from .models import PushDevice
+    from .push import register_device, remove_device
+
+    def describe(device):
+        return {"id": str(device.pk), "platform": device.platform, "app_version": device.app_version, "permission": device.permission,
+                "is_active": device.is_active, "last_seen_at": device.last_seen_at, "last_push_at": device.last_push_at}
+
+    if not request.user.organization_id:
+        return Response({"detail": "Usuário sem organização."}, status=status.HTTP_400_BAD_REQUEST)
+    token = str(request.data.get("token") or "")
+    if request.method == "GET":
+        from .models import PushSubscription
+
+        devices = PushDevice.objects.filter(user=request.user, organization_id=request.user.organization_id, is_active=True).order_by("-last_seen_at")
+        browsers = PushSubscription.objects.filter(user=request.user, is_active=True).order_by("-updated_at")
+        return Response({
+            "devices": [describe(device) for device in devices],
+            "browsers": [{"id": str(item.pk), "user_agent": item.user_agent[:120], "last_seen_at": item.updated_at} for item in browsers],
+        })
+    if not valid_token(token):
+        return Response({"token": "Token de push inválido."}, status=status.HTTP_400_BAD_REQUEST)
+    if request.method == "DELETE":
+        remove_device(request.user, token)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    platform = request.data.get("platform")
+    permission = request.data.get("permission") or "granted"
+    if platform not in ("android", "ios") or permission not in PushDevice.Permission.values:
+        return Response({"detail": "Plataforma ou permissão inválida."}, status=status.HTTP_400_BAD_REQUEST)
+    device = register_device(request.user, token=token, platform=platform, app_version=str(request.data.get("app_version") or ""),
+                             language=str(request.data.get("language") or ""), permission=permission)
+    return Response(describe(device), status=status.HTTP_201_CREATED)
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def push_device_detail_view(request, device_id):
+    """Remove one of the user's own push devices (app) or browsers (Web Push) by id."""
+    from django.utils import timezone
+
+    from .models import PushDevice, PushSubscription
+
+    removed = PushDevice.objects.filter(pk=device_id, user=request.user, is_active=True).update(is_active=False, deactivated_reason="removed_by_user", updated_at=timezone.now())
+    removed += PushSubscription.objects.filter(pk=device_id, user=request.user, is_active=True).update(is_active=False, deactivated_reason="removed_by_user", updated_at=timezone.now())
+    return Response(status=status.HTTP_204_NO_CONTENT if removed else status.HTTP_404_NOT_FOUND)
 
 
 @api_view(["GET"])

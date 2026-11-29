@@ -10,7 +10,7 @@ from .base import AIConfigurationError, AIFreeTierRestrictionError, AIProvider, 
 class OpenCodeZenProvider(AIProvider):
     provider_id = "opencode_zen"
 
-    def __init__(self, client=None, moderation_provider=None, model=None, endpoint_type=None, api_key=None):
+    def __init__(self, client=None, moderation_provider=None, model=None, endpoint_type=None, api_key=None, timeout=None):
         configured_key = api_key or settings.OPENCODE_ZEN_API_KEY
         if client is None and not configured_key:
             raise AIConfigurationError(
@@ -19,8 +19,8 @@ class OpenCodeZenProvider(AIProvider):
         self.client = client or OpenAI(
             api_key=configured_key,
             base_url=settings.OPENCODE_ZEN_BASE_URL,
-            timeout=settings.OPENCODE_ZEN_TIMEOUT_SECONDS,
-            max_retries=2,
+            timeout=timeout or settings.OPENCODE_ZEN_TIMEOUT_SECONDS,
+            max_retries=0,  # the router falls back to the next model inside the time budget
         )
         self.moderation_provider = moderation_provider
         self.model = model or settings.OPENCODE_ZEN_MODEL

@@ -1,14 +1,11 @@
 from common.models import BaseModel
-from decimal import Decimal
+from common.quotas import QuotaManager
+from apps.integrations.models import Environment as IntegrationEnvironment, IntegrationConfiguration
 import uuid
 
 from django.db import models
 from django.utils import timezone
 from django.conf import settings
-from cryptography.fernet import Fernet, InvalidToken
-import base64
-import hashlib
-import json
 
 
 class Plan(BaseModel):
@@ -154,52 +151,39 @@ class SubscriptionItem(BaseModel):
         ]
 
 
-class PaymentGatewayConfiguration(BaseModel):
-    class Environment(models.TextChoices):
-        SANDBOX = "sandbox", "Homologação"
-        PRODUCTION = "production", "Produção"
+class PaymentGatewayManager(QuotaManager):
+    def get_queryset(self):
+        return super().get_queryset().filter(purpose="payments", organization__isnull=True)
 
-    class HealthStatus(models.TextChoices):
-        UNKNOWN = "unknown", "Não verificado"
-        HEALTHY = "healthy", "Disponível"
-        ERROR = "error", "Com erro"
 
-    provider = models.SlugField(max_length=50, unique=True)
-    display_name = models.CharField(max_length=100)
-    environment = models.CharField(max_length=20, choices=Environment.choices, default=Environment.SANDBOX)
-    is_enabled = models.BooleanField(default=False)
-    is_default = models.BooleanField(default=False)
-    encrypted_credentials = models.TextField(blank=True, editable=False)
-    settings = models.JSONField(default=dict, blank=True)
-    last_health_status = models.CharField(max_length=20, choices=HealthStatus.choices, default=HealthStatus.UNKNOWN)
-    last_health_message = models.CharField(max_length=500, blank=True)
-    last_health_check_at = models.DateTimeField(null=True, blank=True)
+class PaymentGatewayConfiguration(IntegrationConfiguration):
+    """Platform payment gateways, stored in the shared integration table (purpose ``payments``)."""
 
-    class Meta(BaseModel.Meta):
+    Environment = IntegrationEnvironment
+    HealthStatus = IntegrationConfiguration.Health
+
+    objects = PaymentGatewayManager()
+
+    class Meta:
+        proxy = True
         ordering = ("display_name",)
-        constraints = [
-            models.UniqueConstraint(fields=("is_default",), condition=models.Q(is_default=True), name="unique_default_payment_gateway"),
-        ]
+        verbose_name = "Gateway de pagamento"
+        verbose_name_plural = "Gateways de pagamento"
 
-    @staticmethod
-    def _credential_cipher():
-        digest = hashlib.sha256(settings.SECRET_KEY.encode("utf-8")).digest()
-        return Fernet(base64.urlsafe_b64encode(digest))
+    def save(self, *args, **kwargs):
+        self.purpose = "payments"
+        self.channel = self.channel or "payments"
+        return super().save(*args, **kwargs)
 
     def set_credentials(self, credentials):
-        clean = {str(key): str(value).strip() for key, value in (credentials or {}).items() if str(value).strip()}
-        self.encrypted_credentials = self._credential_cipher().encrypt(json.dumps(clean).encode()).decode("ascii") if clean else ""
+        self.set_secrets(credentials, keep_existing=False)
 
     def get_credentials(self):
-        if not self.encrypted_credentials:
-            return {}
-        try:
-            return json.loads(self._credential_cipher().decrypt(self.encrypted_credentials.encode("ascii")).decode())
-        except (InvalidToken, ValueError, json.JSONDecodeError):
-            return {}
+        return self.get_secrets()
 
-    def __str__(self):
-        return self.display_name
+    @property
+    def encrypted_credentials(self):
+        return self.encrypted_secrets
 
 
 class Feature(BaseModel):
@@ -272,6 +256,21 @@ class Subscription(BaseModel):
     onboarding_completed_at = models.DateTimeField(null=True, blank=True)
     # Method chosen by the customer for the plan invoices (each invoice can still be paid another way).
     preferred_payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, blank=True)
+    # Gateway of this organization's next charges; empty uses the platform default (Asaas).
+    payment_gateway = models.ForeignKey(
+        "integrations.IntegrationConfiguration", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="subscriptions", limit_choices_to={"purpose": "payments"},
+    )
+    # E-mail reminder before the due date; configured only by the platform team.
+    payment_reminder_enabled = models.BooleanField(default=True)
+    payment_reminder_days = models.PositiveSmallIntegerField(default=5)
+    # Optional "configure organization" step after the first access, shown only to its founder.
+    setup_owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    setup_state = models.CharField(max_length=10, blank=True, choices=[("pending", "Pendente"), ("done", "Concluída"), ("later", "Adiada")])
+    # First-operation checklist after the first access (organization-wide progress).
+    checklist_state = models.CharField(max_length=10, blank=True, choices=[("postponed", "Adiado"), ("dismissed", "Dispensado")])
+    checklist_completed_at = models.DateTimeField(null=True, blank=True)
+    first_operation_at = models.DateTimeField(null=True, blank=True, help_text="Primeira produção de leite registrada (métrica de ativação).")
 
     class Meta(BaseModel.Meta):
         ordering = ("-created_at",)

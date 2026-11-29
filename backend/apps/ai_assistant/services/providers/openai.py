@@ -11,13 +11,15 @@ from .base import AIConfigurationError, AIProvider, AIProviderError, GeneratedAn
 class OpenAIProvider(AIProvider):
     provider_id = "openai"
 
-    def __init__(self, client=None, model=None):
-        if client is None and not settings.OPENAI_API_KEY:
+    def __init__(self, client=None, model=None, api_key=None, timeout=None):
+        key = api_key or settings.OPENAI_API_KEY
+        if client is None and not key:
             raise AIConfigurationError("A chave da OpenAI ainda não foi configurada no servidor.")
+        # No SDK retries: the router already falls back to the next model inside the time budget.
         self.client = client or OpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            timeout=settings.OPENAI_AI_TIMEOUT_SECONDS,
-            max_retries=2,
+            api_key=key,
+            timeout=timeout or settings.OPENAI_AI_TIMEOUT_SECONDS,
+            max_retries=0,
         )
         self.model = model or settings.OPENAI_AI_MODEL
 

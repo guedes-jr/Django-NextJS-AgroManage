@@ -1,11 +1,11 @@
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 
 from apps.ai_assistant.services.provider_factory import get_ai_provider
 from apps.ai_assistant.services.provider_router import AIProviderRouter
 from apps.ai_assistant.services.providers import AIConfigurationError, AIProvider, OpenAIProvider
 
 
-class AIProviderFactoryTests(SimpleTestCase):
+class AIProviderFactoryTests(TestCase):
     @override_settings(AI_DEFAULT_PROVIDER="unknown")
     def test_unknown_provider_has_clear_configuration_error(self):
         with self.assertRaisesMessage(AIConfigurationError, "não está disponível"):
@@ -20,7 +20,7 @@ class AIProviderFactoryTests(SimpleTestCase):
         self.assertIsInstance(concrete, OpenAIProvider)
 
 
-class AIPromptLanguageTests(SimpleTestCase):
+class AIPromptLanguageTests(TestCase):
     def test_domain_and_support_prompts_use_the_organization_language(self):
         from apps.ai_assistant.services.prompt import build_system_prompt
 

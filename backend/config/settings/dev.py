@@ -21,7 +21,9 @@ CSRF_TRUSTED_ORIGINS = [
 CORS_ALLOW_ALL_ORIGINS = True
 
 # E-mail output to console
-EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+# A saved SMTP integration (/platform) takes over; otherwise this backend is used.
+INTEGRATIONS_FALLBACK_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+EMAIL_BACKEND = "apps.integrations.mail_backend.IntegrationEmailBackend"
 
 # Disable caching in dev
 CACHES = {

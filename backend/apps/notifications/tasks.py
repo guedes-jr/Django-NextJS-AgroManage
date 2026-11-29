@@ -2,7 +2,6 @@
 Tarefas Celery para notificações.
 """
 import base64
-import json
 import logging
 import re
 import uuid
@@ -27,6 +26,54 @@ def _whatsapp_phone(phone):
     return digits if len(digits) in (12, 13) and digits.startswith("55") else ""
 
 
+def _record_whatsapp_part(notification, delivery, index, endpoint, payload):
+    """Send one WhatsApp part and record it in the integration history. Returns the error detail."""
+    from apps.integrations import operations
+    from apps.integrations.providers.wppconnect import provider
+    from apps.integrations.results import OperationResult, Status, UncertainOutcome
+
+    def call():
+        _, detail = wpp_request(endpoint, method="POST", payload=payload)
+        if detail:
+            raise UncertainOutcome(detail)
+        return OperationResult(Status.SENT)
+
+    attempt = delivery.attempts if delivery else 0
+    key = f"notifications.delivery:{delivery.pk}:{attempt}:part:{index}" if delivery else f"whatsapp.adhoc:{uuid.uuid4()}"
+    result = operations.run(
+        idempotency_key=key, provider=provider(), operation="send", call=call,
+        organization=notification.user.organization if getattr(notification.user, "organization_id", None) else None,
+        source=("notifications.notificationdelivery", delivery.pk) if delivery else ("notifications.notification", getattr(notification, "pk", "") or ""),
+    )
+    return "" if result.ok else (result.detail or "O WhatsApp Web não confirmou o envio.")
+
+
+def _send_meta_whatsapp(notification, delivery, whatsapp, phone, message):
+    """One approved-template message per notification through the Meta Cloud API."""
+    from apps.integrations import operations
+    from apps.integrations.contracts.messaging import Message
+    from apps.integrations.results import Status
+
+    organization = notification.user.organization if getattr(notification.user, "organization_id", None) else None
+    language = getattr(organization, "language", "") or "pt-BR"
+    template = whatsapp.template_for(notification.category, language)
+    if not template:
+        return False, "Integração WhatsApp: nenhum modelo aprovado configurado para esta categoria."
+    outgoing = Message(destination=phone, template=template, language=language, variables=(notification.title[:200], message[:900]))
+    attempt = delivery.attempts if delivery else 0
+    result = operations.run(
+        idempotency_key=f"notifications.delivery:{delivery.pk}:{attempt}:part:0" if delivery else f"whatsapp.adhoc:{uuid.uuid4()}",
+        provider=whatsapp, operation="send_template", call=lambda: whatsapp.send(outgoing), organization=organization,
+        source=("notifications.notificationdelivery", delivery.pk) if delivery else ("notifications.notification", getattr(notification, "pk", "") or ""),
+    )
+    if result.ok:
+        return True, ""
+    if result.status == Status.FAILED:
+        # Definitive refusal (template, token, window): not retried, reason kept in the history.
+        return False, f"Integração WhatsApp: {result.detail or 'a Meta recusou a mensagem.'}"
+    return False, result.detail or "A Meta não confirmou o envio."
+
+
 def _send_whatsapp_web(notification, delivery=None):
     from .marketing import plain_message
     from .models import NotificationDelivery, NotificationPreference
@@ -47,9 +94,15 @@ def _send_whatsapp_web(notification, delivery=None):
         if _whatsapp_phone(notification.user.notification_contact("whatsapp")) != recipient.whatsapp_phone or notification.campaign.status == 'cancelled' or not recipient.whatsapp or not recipient.organization or not recipient.organization.is_active or notification.user.organization_id != recipient.organization_id or notification.user.role not in notification.campaign.audience_filters.get('roles', []):
             return False, "Integração WhatsApp: destinatário ou campanha não elegível."
     phone = _whatsapp_phone(notification.user.notification_contact("whatsapp"))
-    if not is_configured() or not phone:
+    from apps.integrations.providers.whatsapp import active as active_whatsapp
+
+    whatsapp = active_whatsapp()
+    meta = whatsapp.code == "meta_cloud"
+    if (not meta and not is_configured()) or not phone:
         return False, "Integração WhatsApp não configurada ou usuário sem telefone brasileiro válido."
     message = plain_message(notification.campaign) if marketing else notification_text(notification)
+    if meta:
+        return _send_meta_whatsapp(notification, delivery, whatsapp, phone, message)
     from .whatsapp_queue import queue_notification
     queued = queue_notification(delivery) if delivery else None
     if queued and queued.phone != phone:
@@ -64,7 +117,7 @@ def _send_whatsapp_web(notification, delivery=None):
     for index, (endpoint, payload) in enumerate(parts):
         if delivery and index < delivery.parts_sent:
             continue
-        _, detail = wpp_request(endpoint, method="POST", payload={'phone': phone, 'isGroup': False, **payload})
+        detail = _record_whatsapp_part(notification, delivery, index, endpoint, {'phone': phone, 'isGroup': False, **payload})
         if detail:
             return False, detail
         if delivery:
@@ -76,12 +129,12 @@ def _send_whatsapp_web(notification, delivery=None):
 @shared_task(bind=True)
 def dispatch_notification(self, notification_id, channels=None):
     """Entrega uma notificação pendente nos canais externos configurados."""
-    from django.conf import settings
 
     from .operator_scope import event_allowed
     from .categories import channel_allowed
     from .emails import EmailNotificationService
-    from .models import Notification, NotificationDelivery, PushSubscription
+    from .models import Notification, NotificationDelivery
+    from .policy import ROLE_NOT_ALLOWED_MESSAGE, external_role_allowed
     from .services import NotificationService
 
     notification = Notification.objects.select_related("user", "campaign", "marketing_recipient__organization").get(pk=notification_id)
@@ -110,6 +163,15 @@ def dispatch_notification(self, notification_id, channels=None):
             WhatsAppQueueMessage.objects.filter(pk=queued.pk).update(processing_until=delivery.processing_until)
         delivery.last_error = ""
         try:
+            if not external_role_allowed(notification.user):
+                delivery.status = NotificationDelivery.Status.SKIPPED
+                delivery.last_error = ROLE_NOT_ALLOWED_MESSAGE
+                delivery.processing_until = None
+                delivery.save(update_fields=("attempts", "status", "last_error", "processing_until", "updated_at"))
+                if delivery.channel == NotificationDelivery.Channel.WHATSAPP_WEB:
+                    from .whatsapp_queue import sync_delivery
+                    sync_delivery(delivery)
+                continue
             if not event_allowed(notification.user, notification.category, notification.event_key) or not notification.user.is_active or not NotificationService.should_notify(notification.user, notification.type, notification.category) or not channel_allowed(notification, delivery.channel):
                 delivery.status = NotificationDelivery.Status.SKIPPED
                 delivery.last_error = "Entrega suspensa pelas preferências do usuário ou pela configuração da categoria."
@@ -126,32 +188,17 @@ def dispatch_notification(self, notification_id, channels=None):
                     delivery.status = NotificationDelivery.Status.SENT
                     delivery.delivered_at = timezone.now()
             elif delivery.channel == NotificationDelivery.Channel.WEB_PUSH:
-                private_key = getattr(settings, "WEB_PUSH_VAPID_PRIVATE_KEY", "")
-                subject = getattr(settings, "WEB_PUSH_VAPID_SUBJECT", "mailto:contato@agromanage.com")
-                subscriptions = PushSubscription.objects.filter(user=notification.user, is_active=True)
-                if not private_key or not subscriptions.exists():
-                    delivery.status = NotificationDelivery.Status.SKIPPED
-                else:
-                    from pywebpush import WebPushException, webpush
-                    sent_any = False
-                    payload = json.dumps({"title": notification.title, "body": notification.message, "link": notification.link or "/home/notifications"})
-                    for subscription in subscriptions:
-                        try:
-                            webpush(
-                                subscription_info={"endpoint": subscription.endpoint, "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth}},
-                                data=payload,
-                                vapid_private_key=private_key,
-                                vapid_claims={"sub": subject},
-                            )
-                            sent_any = True
-                        except WebPushException as exc:
-                            if getattr(exc.response, "status_code", None) in (404, 410):
-                                subscription.is_active = False
-                                subscription.save(update_fields=("is_active", "updated_at"))
-                            else:
-                                raise
-                    delivery.status = NotificationDelivery.Status.SENT if sent_any else NotificationDelivery.Status.SKIPPED
-                    delivery.delivered_at = timezone.now() if sent_any else None
+                from .push import send_web_push
+                sent_any, detail = send_web_push(notification, delivery)
+                delivery.status = NotificationDelivery.Status.SENT if sent_any else NotificationDelivery.Status.SKIPPED
+                delivery.delivered_at = timezone.now() if sent_any else None
+                delivery.last_error = detail
+            elif delivery.channel == NotificationDelivery.Channel.MOBILE_PUSH:
+                from .push import send_mobile_push
+                sent_any, detail = send_mobile_push(notification, delivery)
+                delivery.status = NotificationDelivery.Status.SENT if sent_any else NotificationDelivery.Status.SKIPPED
+                delivery.delivered_at = timezone.now() if sent_any else None
+                delivery.last_error = detail
             elif delivery.channel == NotificationDelivery.Channel.WHATSAPP_WEB:
                 from .whatsapp_queue import operational_message_active
                 if not operational_message_active(queued):
@@ -198,8 +245,11 @@ def send_daily_notifications_digest():
 
     from .emails import EmailNotificationService
 
+    from .policy import EXTERNAL_CHANNEL_ROLES
+
     users = User.objects.filter(
         receive_system_alerts=True,
+        role__in=EXTERNAL_CHANNEL_ROLES,
         notification_preference__frequency="daily",
         notification_preference__email_notifications=True
     )
@@ -219,8 +269,11 @@ def send_weekly_notifications_digest():
 
     from .emails import EmailNotificationService
 
+    from .policy import EXTERNAL_CHANNEL_ROLES
+
     users = User.objects.filter(
         receive_system_alerts=True,
+        role__in=EXTERNAL_CHANNEL_ROLES,
         notification_preference__frequency="weekly",
         notification_preference__email_notifications=True
     )
@@ -428,3 +481,19 @@ def process_telegram_outbox():
     ).order_by("telegram_send_after").values_list("pk", flat=True)[:50]
     for delivery_id in ids:
         send_telegram_delivery.delay(str(delivery_id))
+
+
+@shared_task
+def collect_push_receipts():
+    """Confirm Expo push tickets (FCM/APNs acceptance) within the 24-hour window."""
+    from .push import collect_receipts
+
+    return collect_receipts()
+
+
+@shared_task
+def cleanup_push_devices():
+    from .push import cleanup_devices
+
+    return cleanup_devices()
+

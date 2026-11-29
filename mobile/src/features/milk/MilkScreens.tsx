@@ -1,3 +1,4 @@
+import {closingMessages} from './closingMessages';
 import {tankMessages} from './tankMessages';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
 import { useCallback, useState } from 'react';
@@ -53,7 +54,7 @@ function MilkContents({today,readOnly}:{today:string;readOnly:boolean}){
    {details&&<MetricGrid columns={2} items={[{label:t.expected,value:number(total.expected_cows)},{label:t.milked,value:number(total.milked_cows)},{label:t.pending,value:number(total.pending_cows),tone:total.pending_cows?'warning':undefined},{label:unitless(t.average),value:number(total.average_per_milked_cow),unit:'L'}]}/>}
    {total.aggregate_mode&&<Notice text={t.aggregate}/>}
   </>}
-  <View style={ms.wrap}><Shortcut label={tankMessages[language].open} icon={<HomeIcon name="box" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/tanks')}/></View>
+  <View style={ms.wrap}><Shortcut label={tankMessages[language].open} icon={<HomeIcon name="box" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/tanks')}/>{editable&&<Shortcut label={closingMessages[language].open} icon={<HomeIcon name="chart" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/closing')}/>}</View>
   <Segmented value={kind} onChange={value=>{setKind(value);setSearch('');}} options={milkKinds.map(value=>({value,label:t[value]}))}/>
   {kind!=='totals'?<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>:writable&&<Notice text={farm?t.modeHint:t.selectFarm}/>}
   {writable&&kind==='totals'&&!farm&&<Shortcut label={w.farms} onPress={()=>router.push('/farms')}/>}

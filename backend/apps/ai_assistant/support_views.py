@@ -14,6 +14,7 @@ from common.permissions import IsOrganizationMember, IsPlatformAdmin
 from .models import AIConversation, AIMessage, SupportArticle
 from .serializers import AIMessageSerializer, AIQuestionSerializer
 from .services.consumption import generation_metadata, record_generation_usage
+from .services.health import failure_code
 from .services.provider_factory import get_ai_provider
 from .services.providers import AIConfigurationError, AIProviderError
 from .services.support import (
@@ -237,8 +238,15 @@ class SupportConversationViewSet(
                 )
                 record_generation_usage(request.user, answer)
             return Response({"message": AIMessageSerializer(response).data}, status=201)
-        except (AIConfigurationError, AIProviderError):
-            error_code = "provider_unavailable"
+        except AIConfigurationError:
+            error_code = "not_configured"
+        except AIProviderError as exc:
+            # Same reasons as the rural assistant, so /platform/ai groups both flows alike.
+            attempts = list(getattr(exc, "attempts", ()))
+            error_code = failure_code(attempts)
+            message.provider_attempts = attempts
+            message.fallback_count = max(len(attempts) - 1, 0)
+            message.save(update_fields=("provider_attempts", "fallback_count", "updated_at"))
         except Exception:
             logger.exception("Falha no atendimento de suporte por IA")
             error_code = "internal_error"

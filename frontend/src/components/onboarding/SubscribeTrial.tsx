@@ -12,7 +12,7 @@ import apiClient from "@/services/api";
 import { ACCESS_CHANGED_EVENT } from "@/services/organizationAccess";
 import { apiMessage, savePaymentMethod, subscribe, type PaymentMethod, type PriceBreakdown } from "@/services/onboarding";
 
-type Subscription = { billing_cycle: string; trial_ends_at: string | null; preferred_payment_method: PaymentMethod | ""; price: PriceBreakdown; billing_total: string };
+type Subscription = { billing_cycle: string; trial_ends_at: string | null; preferred_payment_method: PaymentMethod | ""; payment_methods?: PaymentMethod[]; price: PriceBreakdown; billing_total: string };
 
 /** End of the free trial (blocking) or, during the trial, the payment method and an early subscription. */
 export function SubscribeTrial() {
@@ -39,11 +39,13 @@ export function SubscribeTrial() {
   }, [isAdmin, attempt]);
 
   const money = (value: string) => Number(value).toLocaleString(language, { style: "currency", currency: "BRL" });
-  const methods: { code: PaymentMethod; label: string; Icon: typeof Barcode }[] = [
+  const allMethods: { code: PaymentMethod; label: string; Icon: typeof Barcode }[] = [
     { code: "pix", label: t("payment.pix"), Icon: QrCode },
     { code: "boleto", label: t("payment.boleto"), Icon: Barcode },
     { code: "credit_card", label: t("payment.card"), Icon: CreditCard },
   ];
+  // Only the methods enabled in the organization's gateway are offered.
+  const methods = allMethods.filter(item => !subscription?.payment_methods || subscription.payment_methods.includes(item.code));
 
   const save = async () => {
     if (!method) { setMessage({ tone: "error", text: t("subscribe.chooseMethod") }); return; }

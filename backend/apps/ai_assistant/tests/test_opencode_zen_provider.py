@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from django.test import SimpleTestCase, override_settings
+from django.test import TestCase, override_settings
 
 from apps.ai_assistant.services.provider_factory import get_ai_provider
 from apps.ai_assistant.services.providers import (
@@ -12,7 +12,7 @@ from apps.ai_assistant.services.providers import (
 )
 
 
-class OpenCodeZenProviderTests(SimpleTestCase):
+class OpenCodeZenProviderTests(TestCase):
     def make_client(self):
         client = Mock()
         client.chat.completions.create.return_value = SimpleNamespace(

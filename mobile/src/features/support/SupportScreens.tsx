@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {FlatList,KeyboardAvoidingView,Platform,RefreshControl,ScrollView,Text,TextInput,View} from 'react-native';
+import {FlatList,KeyboardAvoidingView,Linking,Platform,RefreshControl,ScrollView,Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {randomUUID} from 'expo-crypto';
@@ -20,6 +20,7 @@ import {useLocalDraft} from '../drafts/useLocalDraft';
 import {DraftNotice} from '../drafts/DraftScreens';
 import {textDraft} from '../drafts/contracts';
 import type {PickedFile} from './attachments';
+import {parseApiUrl} from '../../config/environment';
 
 const ticketDraftSchema=textDraft({subject:z.string().max(200),body:z.string().max(10000),category:z.enum(ticketCategories),priority:z.enum(ticketPriorities),creation_key:z.uuid()});
 const statusTone=(s:TicketStatus):StatusTone=>s==='waiting_customer'?'warning':s==='resolved'?'success':s==='closed'?'neutral':s==='in_progress'?'info':'warning';
@@ -30,10 +31,12 @@ export function SupportScreen(){
  const {state,controller,language}=useAuth();const router=useRouter();const t=supportMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canUseSupport(state.session.user);
  const [status,setStatus]=useState<''|TicketStatus>('');const [search,setSearch]=useState('');
+ const [wikiError,setWikiError]=useState(false);
  const list=useInfinitePages<SupportTicket>({queryKey:['support-tickets','infinite',status,search],enabled:allowed,fetchPage:(page,signal)=>controller.supportTickets({status,search,page},signal)});
  const {refetch}=list;useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));
  const header=<View style={ms.header}>
   <ScreenIntro title={t.title} subtitle={t.subtitle} action={<HeaderAction label={t.newTicket} onPress={()=>router.push('/support/new')}/>}/>
+  <AgendaButton label={t.helpWiki} onPress={()=>{const site=parseApiUrl(process.env.EXPO_PUBLIC_SITE_URL??'https://fazendamais.com',__DEV__);if(!site){setWikiError(true);return;}setWikiError(false);void Linking.openURL(new URL('/ajuda',site).href).catch(()=>setWikiError(true));}}/>{wikiError&&<Notice tone="danger" text={t.helpWikiError}/>}
   <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>
   <FilterChips value={status} onChange={setStatus} options={[{value:'' as const,label:t.all},...ticketStatuses.map(value=>({value,label:t.statuses[value]??value}))]}/>
  </View>;

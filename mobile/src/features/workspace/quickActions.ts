@@ -11,13 +11,15 @@ import { canOpenModule, type ModuleKey } from '../home/contracts';
 import type { HomeIconName } from '../home/HomeIcon';
 import { nativeDestination } from './navigation';
 
-export type QuickActionId = 'milk' | 'feeding' | 'clinic' | 'task' | 'dairyAnimal' | 'beefAnimal' | 'stock' | 'swine' | 'crops' | 'finance' | 'structure';
+export type QuickActionId = 'milk' | 'feeding' | 'clinic' | 'task' | 'dairyAnimal' | 'beefAnimal' | 'stock' | 'swine' | 'crops' | 'finance' | 'structure' | 'scan';
 export type QuickDestination = { pathname: string; params?: Record<string, string> };
 // `destination: null` means the routine is not native yet and opens the web alternative panel.
 export type QuickAction = { id: QuickActionId; module: ModuleKey; icon: HomeIconName; destination: QuickDestination | null };
 
 // Ordered by how often the routine is recorded in the field. Every gate mirrors the destination screen's own check;
 // hiding an action is a convenience, the server remains the authority.
+const canManageQr = (user: User) => user.access.role === 'admin' || user.access.role === 'manager';
+
 export function quickActions(user: User): QuickAction[] {
   const { access } = user;
   if (access.read_only) return [];
@@ -35,6 +37,8 @@ export function quickActions(user: User): QuickAction[] {
     can('crops') && canWriteCrops(user) && { id: 'crops', module: 'crops', icon: 'leaf', destination: native('crops') },
     can('finance') && canWriteFinance(user) && { id: 'finance', module: 'finance', icon: 'wallet', destination: native('finance') },
     can('structure') && { id: 'structure', module: 'structure', icon: 'home', destination: null },
+    // QR labels (plan section 13): tank, equipment and batch; the server checks the item and the access on reading.
+    (can('dairy') || can('beef') || can('swine') || canManageQr(user)) && { id: 'scan', module: can('dairy') ? 'dairy' : can('beef') ? 'beef' : can('swine') ? 'swine' : 'structure', icon: 'search', destination: { pathname: '/scan' } },
   ];
   return actions.filter((action): action is QuickAction => !!action);
 }
@@ -54,6 +58,7 @@ const pt: Copy = {
     crops: { label: 'Registrar operação na lavoura', description: 'Plantio, adubação, defensivos, irrigação e colheita' },
     finance: { label: 'Lançamento financeiro', description: 'Receitas e despesas' },
     structure: { label: 'Estrutura da fazenda', description: 'Pastos, instalações e áreas' },
+    scan: { label: 'Ler QR Code', description: 'Etiqueta de tanque, equipamento ou lote' },
   },
 };
 const en: Copy = {
@@ -70,6 +75,7 @@ const en: Copy = {
     crops: { label: 'Record field operation', description: 'Planting, fertilization, crop protection, irrigation and harvest' },
     finance: { label: 'Financial entry', description: 'Revenue and expenses' },
     structure: { label: 'Farm structure', description: 'Pastures, facilities and areas' },
+    scan: { label: 'Scan QR code', description: 'Tank, equipment or batch label' },
   },
 };
 const es: Copy = {
@@ -86,6 +92,7 @@ const es: Copy = {
     crops: { label: 'Registrar operación de cultivo', description: 'Siembra, fertilización, fitosanitarios, riego y cosecha' },
     finance: { label: 'Registro financiero', description: 'Ingresos y gastos' },
     structure: { label: 'Estructura de la finca', description: 'Potreros, instalaciones y áreas' },
+    scan: { label: 'Leer código QR', description: 'Etiqueta de tanque, equipo o lote' },
   },
 };
 const ptPT: Copy = {
@@ -98,6 +105,7 @@ const ptPT: Copy = {
     beefAnimal: { label: 'Novo animal de carne', description: 'Registo no gado de carne' },
     stock: { label: 'Movimentar existências', description: 'Entrada ou saída de produtos' },
     structure: { label: 'Estrutura da exploração', description: 'Pastagens, instalações e áreas' },
+    scan: { label: 'Ler código QR', description: 'Etiqueta de tanque, equipamento ou lote' },
   },
 };
 export const quickActionMessages: Record<Language, Copy> = { 'pt-BR': pt, 'pt-PT': ptPT, en, es };

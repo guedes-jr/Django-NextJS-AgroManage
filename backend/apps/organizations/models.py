@@ -37,6 +37,8 @@ class Organization(BaseModel):
     language = models.CharField(max_length=5, choices=Language.choices, default=Language.PORTUGUESE_BRAZIL)
     is_active = models.BooleanField(default=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE, db_index=True)
+    # Platform switch (individual or batch in /platform): off skips app and browser push for the organization.
+    push_enabled = models.BooleanField(default=True)
     status_reason = models.CharField(max_length=1000, blank=True)
     status_changed_at = models.DateTimeField(default=timezone.now)
     recovery_isolated = models.BooleanField(default=False, db_default=False, editable=False, db_index=True)

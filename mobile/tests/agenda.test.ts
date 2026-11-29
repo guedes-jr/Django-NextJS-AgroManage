@@ -188,3 +188,16 @@ test('a changed farm in a correction receipt remains an uncertain result after m
  const f=writingFixture(user,taskRecord,undefined,{farm:id});await f.controller.signIn('test@example.com','password');
  await assert.rejects(f.controller.saveAgendaTask(taskInput,id),error=>!(error instanceof AuthFailure));assert.equal(f.writes.length,1);
 });
+
+test('agenda reminders convert organization local time and accept only known channels',async()=>{
+  const {zonedIso,zonedLocal,taskInputSchema,taskOptionsSchema}=await import('../src/features/agenda/contracts');
+  assert.equal(zonedIso('2026-12-01 09:30','America/Sao_Paulo'),'2026-12-01T12:30:00.000Z');
+  assert.equal(zonedLocal('2026-12-01T12:30:00.000Z','America/Sao_Paulo'),'2026-12-01 09:30');
+  assert.equal(zonedIso('2026-13-01 09:30','America/Sao_Paulo'),null);
+  assert.equal(zonedIso('amanhã','America/Sao_Paulo'),null);
+  const base={title:'Vacinar',description:'',due_date:'2026-12-02',event_kind:'task',start_time:null,end_time:null,location:'',priority:'medium',status:'open'};
+  assert.equal(taskInputSchema.safeParse({...base,remind_at:'2026-12-01T12:30:00.000Z',reminder_channels:['telegram']}).success,true);
+  assert.equal(taskInputSchema.safeParse({...base,reminder_channels:['sms']}).success,false);
+  const options=taskOptionsSchema.parse({user_id:'00000000-0000-4000-8000-000000000001',role:'operator',read_only:false,timezone:'America/Sao_Paulo',external_channels:{allowed:false,reason:'role_not_allowed',roles:[]},reminder_channels:{in_app:true,whatsapp:false,telegram:false}});
+  assert.equal(options.external_channels?.allowed,false);
+});

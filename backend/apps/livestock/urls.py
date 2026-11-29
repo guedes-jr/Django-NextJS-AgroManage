@@ -1,3 +1,4 @@
+from . import milk_closing_views
 from .semen_collection_api import ReprodutoresView, SemenCollectionViewSet
 from .cattle_improvement_api import CattleOperationsView, CattleOperationMobileDetailView, CattleOccurrenceMobileResolutionView
 from django.urls import path, include, re_path
@@ -54,6 +55,8 @@ router.register(r'cattle/feed-plans', CattleFeedPlanViewSet, basename='cattle-fe
 router.register(r'cattle/managements', CattleManagementViewSet, basename='cattle-management')
 
 urlpatterns = [
+    path("milk-closings/", milk_closing_views.milk_closings, name="milk-closings"),
+    path("milk-closings/<uuid:closing_id>/<slug:action>/", milk_closing_views.milk_closing_action, name="milk-closing-action"),
     path('cattle/dairy-feeding/', DairyFeedingView.as_view(), name='dairy-feeding'),
     path('cattle/dairy-feeding/cancel/', DairyFeedingCancellationView.as_view(), name='dairy-feeding-cancel'),
     path('cattle/dairy-worksheet/', DairyWorksheetView.as_view(), name='dairy-worksheet'),

@@ -1,3 +1,4 @@
+import {downloadMessages} from '../offline/downloadMessages';
 import {OrganizationContacts, PersonalContacts} from './ProfileContacts';
 import { WorkspaceShell } from './WorkspaceShell';
 import { useCallback, useState } from 'react';
@@ -50,7 +51,7 @@ export function ProfileScreen(){
     {linkFailed&&<ErrorState message={t.failedLink} language={language}/>}
     <SectionLabel title={securityMessages[language].security}/>
     <BiometricSetting language={language}/>
-    <ActionGroup><ActionRow label={draftCount?`${draftMessages[language].open} (${draftCount})`:draftMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/drafts')}/></ActionGroup>
+    <ActionGroup><ActionRow label={draftCount?`${draftMessages[language].open} (${draftCount})`:draftMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/drafts')}/><ActionRow label={downloadMessages[language].open} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/offline')}/></ActionGroup>
     <ActionGroup><ActionRow label={securityMessages[language].about} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/about')}/></ActionGroup>
     <Notice tone="neutral" text={t.profileHint}/>
     <ActionGroup><ActionRow tone="danger" label={t.logout} icon={<HomeIcon name="back" size={20} color={colors.error}/>} onPress={signOut}/></ActionGroup>

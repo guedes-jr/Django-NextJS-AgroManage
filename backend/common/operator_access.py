@@ -121,6 +121,8 @@ def effective_access(user):
         "access_stage": access_stage(user),
         "trial_ends_at": _trial_ends_at(user),
         "welcome_tour_pending": bool(getattr(user, "welcome_tour_pending", False)),
+        # "pending" only for the founder after the first access: optional organization setup step.
+        "organization_setup": organization_setup(user),
     }
 
 
@@ -244,6 +246,9 @@ def request_allowed(user, request):
         return True
     if path.startswith("crops/") or path.startswith("livestock/"):
         return _segment_path_allowed(granted, path) and (not path.startswith("livestock/") or _production_allowed(granted, request))
+    if path.startswith("farms/qr/") or path == "farms/inspections":
+        # QR reads and field inspections: the service checks the item and the segment (plan section 13).
+        return True
     if path.startswith("farms/") or path in ("farms", "organizations/me"):
         restricted = (
             "farms/assets",
@@ -305,7 +310,7 @@ def _subscription_row(user, request=None):
 
     organization_id = getattr(user, "organization_id", None)
     row = Subscription.objects.filter(organization_id=organization_id).values(
-        "status", "onboarding_required", "onboarding_completed_at", "trial_ends_at",
+        "status", "onboarding_required", "onboarding_completed_at", "trial_ends_at", "setup_state", "setup_owner_id",
     ).first() if organization_id else None
     if request is not None:
         try:
@@ -319,6 +324,13 @@ def subscription_status(user, request=None):
     """Status of the user's organization subscription (cached on the request)."""
     row = _subscription_row(user, request)
     return row["status"] if row else None
+
+
+def organization_setup(user, request=None):
+    row = _subscription_row(user, request)
+    if not row or row.get("setup_state") != "pending" or row.get("setup_owner_id") != getattr(user, "pk", None):
+        return None
+    return "pending"
 
 
 def access_stage(user, request=None):

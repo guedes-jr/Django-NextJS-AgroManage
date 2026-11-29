@@ -10,7 +10,8 @@ from .organization_batches import prepare_batch, confirm_batch, retry_batch, bat
 
 
 class BatchSelection(serializers.Serializer):
-    action = serializers.ChoiceField(choices=("export", "suspend", "activate", "resend_invitation"))
+    action = serializers.ChoiceField(choices=("export", "suspend", "activate", "resend_invitation", "change_gateway"))
+    payload = serializers.DictField(required=False, default=dict)
     reason = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
     filters = serializers.DictField(required=False, default=dict)
     ids = serializers.ListField(child=serializers.UUIDField(), max_length=10000, required=False, allow_empty=False)
@@ -33,7 +34,7 @@ class BatchSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrganizationBatch
-        fields = ("id", "action", "reason", "filters", "status", "total", "succeeded", "failed", "skipped", "expires_at", "confirmed_at", "completed_at", "created_at", "parent")
+        fields = ("id", "action", "reason", "filters", "payload", "status", "total", "succeeded", "failed", "skipped", "expires_at", "confirmed_at", "completed_at", "created_at", "parent")
         read_only_fields = fields
 
 

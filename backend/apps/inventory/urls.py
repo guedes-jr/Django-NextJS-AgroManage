@@ -15,5 +15,6 @@ router.register(r"consumos", views.ConsumoRacaoViewSet, basename="inventory-cons
 
 
 urlpatterns = [
+    path("items/<uuid:item_id>/compra-programada/", views.planned_purchase, name="inventory-planned-purchase"),
     path("", include(router.urls)),
 ]

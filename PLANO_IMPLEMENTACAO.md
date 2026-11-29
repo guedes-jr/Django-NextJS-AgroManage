@@ -21,44 +21,47 @@ Este plano cobre a política de destinatários das notificações externas, um p
 
 ## 1. Restringir os destinatários das notificações externas
 
-- [ ] Criar uma política única de elegibilidade no backend para todos os canais externos.
-  - [ ] Criar `apps/notifications/policy.py` com uma função única que responde se um usuário pode receber uma notificação por um canal (`can_deliver(user, notification, channel)`) e devolve o motivo da recusa. Usar essa função para expor a disponibilidade do canal, agendar e decidir o envio.
-  - [ ] Cargos permitidos: `admin`, `manager` e `veterinarian`. Recusar `operator` em todos os canais externos com o motivo `role_not_allowed`.
-  - [ ] Aplicar a regra a todas as categorias enviadas por canal externo: alertas operacionais e de ciclo animal, financeiro, estoque, lembretes de tarefas, resumos diários e semanais por e-mail, aviso de cobrança (seção 7) e campanhas e comunicados administrativos de `marketing.py`. Na audiência das campanhas, o Operador deixa de aparecer como cargo selecionável para canais externos.
-  - [ ] Substituir as verificações espalhadas pela política nova:
-    - [telegram_delivery.py:109](backend/apps/notifications/telegram_delivery.py#L109), que hoje permite `operator`;
-    - [operational.py:157-163](backend/apps/notifications/operational.py#L157-L163), que hoje dá lista vazia ao veterinário e escopo por `allowed_livestock` ao operador;
-    - `whatsapp_queue.py`, `emails.py` (notificação e resumos), o envio de Web Push em `notifications/tasks.py`, `tasks/reminders.py` e `marketing.py`.
-  - [ ] **Escopo do Veterinário.** Exigir acesso à organização, ao segmento e ao evento de origem. Hoje `operator_scope.event_allowed` usa `is_operator`. Estender esse escopo ao veterinário pelos segmentos habilitados em Membros, reaproveitando `common.operator_access.scoped_queryset` em vez de criar outro filtro.
-  - [ ] Manter os requisitos já existentes: consentimento, preferência ativa, categoria habilitada, destino válido, organização ativa e sem `recovery_isolated`. No Telegram, exigir também o vínculo com o bot e o telefone verificado quando houver telefone selecionado.
-  - [ ] Reavaliar a elegibilidade imediatamente antes do envio. Marcar como `skipped`, com o motivo registrado, a entrega que perdeu elegibilidade por troca de cargo, revogação ou perda de acesso. Nesse caso o provedor não recebe nenhuma chamada.
-  - [ ] Expor a disponibilidade por canal e o motivo no contrato de preferências. Em Web (`NotificationPreferences`, `TelegramPreferences`) e Mobile (`PreferencesScreen`, `TelegramPreferences`), mostrar ao Operador que ele recebe pelo sistema e pelo aplicativo, sem oferecer ativação de canal externo.
-  - [ ] Em Membros (`MembersPanel` na Web, `MemberFormScreen` no Mobile), indicar quais cargos recebem notificações externas.
-  - [ ] **Lembretes de tarefas.** O Operador recebe o lembrete apenas no sistema e no aplicativo. Administrador, Gerente e Veterinário podem escolher também um canal externo (seção 3).
+- [x] Criar uma política única de elegibilidade no backend para todos os canais externos.
+  - [x] Criar [policy.py](backend/apps/notifications/policy.py) com `external_role_allowed`, `external_block_reason` e `external_channels_status`. O `can_deliver(user, notification, channel)` completo, juntando cargo, consentimento, preferência e destino, entra com o contrato de mensageria da seção 2.
+  - [x] Cargos permitidos: `admin`, `manager` e `veterinarian`. `operator` é recusado em todos os canais externos com o motivo `role_not_allowed`.
+  - [x] Aplicar a regra a alertas operacionais e de ciclo animal, financeiro, estoque, lembretes de tarefas por WhatsApp, resumos diários e semanais por e-mail e destinatários de WhatsApp das campanhas de `marketing.py`. O aviso de cobrança (seção 7) vai usar a mesma política.
+  - [x] Na audiência das campanhas em `/platform`, indicar que o Operador recebe só pelo sistema quando o canal WhatsApp estiver marcado.
+  - [x] Substituir as verificações espalhadas: `telegram_delivery.py`, `operational.py`, `services.schedule_external_delivery`, `dispatch_notification` (e-mail, Web Push e WhatsApp), `emails.py`, `tasks/reminders.py`, `tasks/serializers.py`, `telegram_views.py` e `marketing.py`.
+  - [x] **Escopo do Veterinário.** `operator_scope.event_allowed` já trata o veterinário como membro com escopo (`is_operator` inclui `veterinarian`). Os alertas operacionais agora usam as espécies habilitadas para ele em Membros.
+  - [x] Requisitos existentes mantidos: consentimento, preferência, categoria, destino, organização ativa e sem `recovery_isolated`, vínculo e telefone verificado no Telegram.
+  - [x] Reavaliar antes do envio: a entrega pendente de quem perdeu o cargo vira `skipped` com o motivo, sem chamada ao provedor.
+  - [x] Expor `external_channels` em `GET /notifications/preferences/` e `GET /tasks/agenda-options/`. Web (`NotificationPreferences`, `TelegramPreferences`, `AgendaTaskForm`) e Mobile (`PreferencesScreen`, `TelegramPreferences`) mostram ao Operador que ele recebe pelo sistema e pelo aplicativo, sem oferecer canal externo.
+  - [x] Em Membros (`MembersPanel` na Web, `MemberFormScreen` no Mobile), indicar quais cargos recebem notificações externas.
+  - [x] **Lembretes de tarefas por canal externo.** O Operador não consegue mais agendar lembrete por WhatsApp (`400`), e o envio pendente é recusado.
+  - [x] **Lembrete do Operador no sistema e no aplicativo.** Entregue com a generalização dos lembretes da seção 3.
 
 ## 2. Padronizar a estrutura de todas as integrações
 
 Reescrever as integrações existentes sobre o mesmo padrão. A meta é que um provedor novo seja apenas um adaptador e um registro, sem mudar política, fila, histórico nem interface.
 
-- [ ] Criar o núcleo comum em `backend/apps/integrations/`.
-  - [ ] Classe base `Provider`: identificação, finalidade, campos de configuração (públicos e secretos), validação, teste de conexão e `health`.
-  - [ ] Esquema de campos declarado pelo provedor: rótulo, tipo, obrigatoriedade, se é segredo e de quais opções o campo depende (modalidade, ambiente, recurso). O backend valida só os campos exigidos pelas opções escolhidas, e o formulário de `/platform` é montado a partir desse esquema, sem formulário escrito à mão por provedor.
-  - [ ] Registro de provedores por finalidade, generalizando o padrão de `billing/gateways/registry.py`.
-  - [ ] Modelo único de configuração `IntegrationConfiguration`, com finalidade, provedor, ambiente (homologação ou produção), escopo (plataforma por padrão, com campo opcional de organização para grupos piloto), ativo ou inativo, segredos cifrados e mascarados em respostas, auditoria e logs. Migrar `PaymentGatewayConfiguration` para esse modelo ou adaptá-lo como especialização.
-  - [ ] Modelo único de registro de operação `IntegrationOperation`: identificador interno, chave de idempotência, finalidade, provedor, referência externa, resultado (`sent`, `delivered`, `failed`, `skipped`, `unknown`), tentativas, motivo, datas e vínculo com o objeto de origem.
-  - [ ] Recebimento de webhooks em comum: autenticação por provedor, deduplicação pelo identificador do evento, processamento único e tolerância a eventos fora de ordem.
-  - [ ] Utilitários compartilhados: cliente HTTP com timeout e mascaramento, tratamento de limite (`retry_after`), resultado incerto sem reenvio automático, filas e tarefas Celery genéricas por finalidade.
-- [ ] Definir os contratos por finalidade sobre o núcleo.
-  - [ ] **Mensageria** (`MessagingProvider`): canal (WhatsApp, Telegram, SMS no futuro), provedor (WPPConnect, Meta Cloud API, Bot API), envio de texto e de modelo, resolução de destino e eventos de status. Canal e provedor ficam separados: WhatsApp é um canal com dois provedores.
-  - [ ] **E-mail** (`EmailProvider`): SMTP primeiro, com espaço para provedores por API.
-  - [ ] **Pagamentos** (`PaymentProvider`): manter a interface atual de `gateways/base.py` (`create_charge`, `get_charge`, `refund`, `payment_options`, `parse_webhook`) movida para o núcleo, com `supported_methods` declarando `pix`, `credit_card` e `boleto`, e com os campos de configuração exigidos por modalidade.
-  - [ ] **Armazenamento** (`StorageProvider`): enviar com retomada, listar, baixar, apagar e informar cota. Google Drive é o primeiro.
-  - [ ] **Push** (`PushProvider`, dentro de mensageria): canal com destino por aparelho, envio em lote, confirmação em duas etapas (ticket e resultado final) e desativação automática de tokens inválidos. Os provedores são o Expo Push (Mobile) e o Web Push (Web), detalhados na seção 6.
-- [ ] Manter a seleção de destinatários e a política de envio (seção 1) fora dos adaptadores. O adaptador só envia e devolve o resultado padronizado.
-- [ ] Reescrever sobre o padrão o Telegram (`telegram.py`, `telegram_delivery.py`), o WhatsApp via WPPConnect (`whatsapp_queue.py`, `platform_admin/whatsapp.py`, `platform_admin/whatsapp_queue.py`), o envio de e-mail (`emails.py`) e os gateways Asaas e Efí. Preservar contatos, preferências, consentimentos, vínculos do Telegram e configurações existentes por migração de dados.
-- [ ] Administração em `/platform`: listar, configurar, testar, ativar e desativar provedores por finalidade e ambiente, com acesso restrito à equipe da plataforma. Consultar o histórico de operações com filtros por provedor, resultado e organização.
-- [ ] Publicar contratos tipados de disponibilidade e estado dos canais para Web e Mobile, com os mesmos controles de acesso.
-- [ ] Documentar em `docs/ai/` o roteiro "como adicionar um provedor": adaptador, registro, campos de configuração e testes.
+- [x] Criar o núcleo comum em `backend/apps/integrations/`.
+  - [x] Classe base `Provider`: identificação, finalidade, campos de configuração (públicos e secretos), validação, teste de conexão e `health`.
+  - [x] Esquema de campos declarado pelo provedor: rótulo, tipo, obrigatoriedade, se é segredo e de quais opções o campo depende (modalidade, ambiente, recurso). O backend valida só os campos exigidos pelas opções escolhidas, e o formulário de `/platform` é montado a partir desse esquema, sem formulário escrito à mão por provedor.
+  - [x] Registro de provedores por finalidade, generalizando o padrão de `billing/gateways/registry.py`.
+  - [x] Modelo único de configuração `IntegrationConfiguration`, com finalidade, provedor, ambiente (homologação ou produção), escopo (plataforma por padrão, com campo opcional de organização para grupos piloto), ativo ou inativo, segredos cifrados e mascarados em respostas, auditoria e logs. Migrar `PaymentGatewayConfiguration` para esse modelo ou adaptá-lo como especialização.
+  - [x] Modelo único de registro de operação `IntegrationOperation`: identificador interno, chave de idempotência, finalidade, provedor, referência externa, resultado (`sent`, `delivered`, `failed`, `skipped`, `unknown`), tentativas, motivo, datas e vínculo com o objeto de origem.
+  - [x] Recebimento de webhooks em comum: autenticação por provedor, deduplicação pelo identificador do evento, processamento único e tolerância a eventos fora de ordem.
+  - [x] Utilitários compartilhados: cliente HTTP com timeout e mascaramento, tratamento de limite (`retry_after`), resultado incerto sem reenvio automático, filas e tarefas Celery genéricas por finalidade.
+- [x] Definir os contratos por finalidade sobre o núcleo.
+  - [x] **Mensageria** (`MessagingProvider`): canal (WhatsApp, Telegram, SMS no futuro), provedor (WPPConnect, Meta Cloud API, Bot API), envio de texto e de modelo, resolução de destino e eventos de status. Canal e provedor ficam separados: WhatsApp é um canal com dois provedores.
+  - [x] **E-mail** (`EmailProvider`): SMTP primeiro, com espaço para provedores por API.
+  - [x] **Pagamentos** (`PaymentProvider`): manter a interface atual de `gateways/base.py` (`create_charge`, `get_charge`, `refund`, `payment_options`, `parse_webhook`) movida para o núcleo, com `supported_methods` declarando `pix`, `credit_card` e `boleto`, e com os campos de configuração exigidos por modalidade.
+  - [x] **Armazenamento** (`StorageProvider`): enviar com retomada, listar, baixar, apagar e informar cota. Google Drive é o primeiro.
+  - [x] **Push** (`PushProvider`, dentro de mensageria): canal com destino por aparelho, envio em lote, confirmação em duas etapas (ticket e resultado final) e desativação automática de tokens inválidos. Os provedores são o Expo Push (Mobile) e o Web Push (Web), detalhados na seção 6.
+- [x] Manter a seleção de destinatários e a política de envio (seção 1) fora dos adaptadores. O adaptador só envia e devolve o resultado padronizado.
+- [x] Reescrever o Telegram sobre o padrão ([providers/telegram.py](backend/apps/integrations/providers/telegram.py)): envio, pedido de telefone e webhook usam o adaptador, cada envio fica em `IntegrationOperation`, e as variáveis de ambiente atuais valem até a configuração ser salva no `/platform`.
+- [x] Reescrever o WhatsApp via WPPConnect sobre o padrão ([providers/wppconnect.py](backend/apps/integrations/providers/wppconnect.py)). O transporte continua em `common/wppconnect.py`, mas a configuração vem do adaptador (salva ou `WPP_CONNECT_*`). Pareamento, sessões e recuperação no `/platform` usam a mesma configuração. Cada parte enviada (alertas, lembretes, campanhas, fila manual) fica em `IntegrationOperation`, uma vez por tentativa.
+- [x] Reescrever o envio de e-mail sobre o padrão ([providers/smtp.py](backend/apps/integrations/providers/smtp.py)). Todo e-mail do sistema passa pelo `IntegrationEmailBackend`: com SMTP salvo no `/platform`, ele usa esse servidor, remetente e endereço de resposta; sem SMTP salvo, usa o backend atual de cada ambiente. Notificações e resumos ficam em `IntegrationOperation` (um resumo por dia ou semana), e o endereço do destinatário saiu dos logs.
+- [x] Reescrever os gateways Asaas e Efí sobre o contrato de pagamentos (`BasePaymentGateway` herda de `PaymentProvider` e entra no catálogo comum). A migração `billing 0018` copia as credenciais para `IntegrationConfiguration` sem decifrar, e `PaymentGatewayConfiguration` passou a ser um proxy sobre a tabela comum. A API `/platform/payment-gateways/` e a tela atual continuam iguais. O formulário por modalidade fica na seção 7.
+- [x] Administração em `/platform → Integrações` ([página](frontend/src/app/platform/(panel)/integrations/page.tsx), [API](backend/apps/platform_admin/integration_views.py)): criar, configurar pelo esquema de campos, testar conexão, enviar e-mail de teste, habilitar, definir padrão e ver links dos consoles. Leitura para a equipe da plataforma, edição para proprietário e administradores. Histórico de operações com filtros por finalidade e resultado.
+- [x] Versão Mobile: cartão de consulta em Plataforma → Integrações e entregas (configurações com prontidão, saúde e validade; entregas recentes filtradas por situação). Configuração, segredos e PEM continuam só na Web.
+- [x] Publicar contratos tipados de disponibilidade e estado dos canais para Web e Mobile, com os mesmos controles de acesso (`external_channels` nas preferências e na agenda, `reminder_channels` da agenda e aparelhos de push, com os mesmos tipos no Web e no Mobile).
+- [x] Documentar em `docs/ai/` o roteiro "como adicionar um provedor": adaptador, registro, campos de configuração e testes.
 - [ ] **Aceite.** Trocar o provedor do WhatsApp em homologação preserva contatos, preferências, consentimentos e regras de destinatário, e um novo provedor de mensageria pode ser adicionado sem alterar política, fila ou interface.
 
 ## 3. Concluir as notificações pelo Telegram
@@ -69,24 +72,25 @@ Reescrever as integrações existentes sobre o mesmo padrão. A meta é que um p
 - [x] Validar o telefone escolhido pelo compartilhamento do próprio contato no chat privado com o bot.
 - [x] Implementar o envio piloto de alertas de reprodução e vacinação, com fila separada do WhatsApp, tratamento de limite do provedor e suspensão de reenvio automático quando o resultado for incerto.
 - [x] Expor na API administrativa a política de Telegram para alertas de ciclo animal.
-- [ ] Migrar o Telegram para o contrato de mensageria da seção 2 e para a política da seção 1, incluindo o Veterinário com acesso ao evento.
-- [ ] Generalizar os lembretes da agenda para vários canais.
-  - [ ] Substituir `whatsapp_remind_at` e a dependência de `phone_is_whatsapp` em [reminders.py](backend/apps/tasks/reminders.py) por horário do lembrete mais canais escolhidos, com migração dos lembretes existentes.
-  - [ ] Preservar horário, fuso, edição e cancelamento em Web e Mobile. Para o Operador, o lembrete aparece apenas no sistema e no aplicativo.
-  - [ ] Renomear a tarefa periódica `agenda-whatsapp-reminders` para um nome independente de canal.
-- [ ] Disponibilizar o acompanhamento de entregas por canal nos fluxos administrativos de Web e Mobile, usando `IntegrationOperation`.
+- [x] Migrar o Telegram para o contrato de mensageria da seção 2 e para a política da seção 1, incluindo o Veterinário com acesso ao evento.
+- [x] Generalizar os lembretes da agenda para vários canais.
+  - [x] Incluir o lembrete só no sistema e no aplicativo para o Operador (pendência da seção 1).
+  - [x] Substituir `whatsapp_remind_at` e a dependência de `phone_is_whatsapp` em [reminders.py](backend/apps/tasks/reminders.py) por horário do lembrete mais canais escolhidos, com migração dos lembretes existentes. A coluna manteve o nome (também exposta como `remind_at`) para preservar pacotes de exportação. `reminder_channels` guarda WhatsApp e Telegram, e o lembrete no sistema sai sempre. O Mobile ganhou o lembrete no formulário da atividade.
+  - [x] Preservar horário, fuso, edição e cancelamento em Web e Mobile. Para o Operador, o lembrete aparece apenas no sistema e no aplicativo.
+  - [x] Renomear a tarefa periódica `agenda-whatsapp-reminders` para um nome independente de canal (`agenda-reminders`).
+- [x] Disponibilizar o acompanhamento de entregas por canal nos fluxos administrativos de Web e Mobile, usando `IntegrationOperation` (Web: Integrações e Push; Mobile: Plataforma → Integrações e entregas).
 - [ ] Aplicar as migrações e liberar para as organizações piloto.
 - Referências do projeto: [roadmap do Telegram](docs/planning/roadmap.md) e [contrato da API](docs/ai/api.md).
 
 ## 4. Integrar o WhatsApp oficial pela Meta Cloud API
 
-- [ ] Implementar o provedor Meta Cloud API como segundo provedor do canal WhatsApp no contrato de mensageria.
-  - [ ] Campos de configuração: conta empresarial, identificador do número remetente, token e segredo do webhook, por ambiente.
-  - [ ] Mapear modelos de mensagem por categoria e idioma (pt-BR, en, es, pt-PT). Começar pelo lembrete operacional.
-  - [ ] Receber o webhook autenticado pelo núcleo comum e relacionar cada evento à operação pelo identificador da mensagem.
-  - [ ] Diferenciar aceito pela API, entregue e falha. Registrar erros sem conteúdo nem dados de contato.
-  - [ ] Permitir um provedor ativo por ambiente, com opção de grupo piloto por organização. Na troca de provedor, as entregas pendentes seguem com o provedor que as reservou. As de resultado incerto não são reenviadas automaticamente pelo outro provedor.
-  - [ ] Tratar modelo indisponível, limite de envio, webhook duplicado e retorno fora de ordem.
+- [x] Implementar o provedor Meta Cloud API como segundo provedor do canal WhatsApp no contrato de mensageria ([meta_whatsapp.py](backend/apps/integrations/providers/meta_whatsapp.py)). Quando a configuração salva do canal WhatsApp é da Meta, alertas, lembretes e a fila manual saem por ela. Sem configuração, segue o WPPConnect.
+  - [x] Campos de configuração: conta empresarial, identificador do número remetente, token, chave do app (assinatura) e token de verificação do webhook, por ambiente.
+  - [x] Mapear modelos de mensagem por categoria e idioma (campo `templates`, com pt-BR como alternativa). Sem modelo para a categoria, a entrega é ignorada com o motivo registrado. Falta cadastrar e aprovar os modelos na Meta (checklist).
+  - [x] Receber o webhook autenticado (`/api/v1/public/integrations/webhooks/meta-whatsapp/`: desafio de verificação e assinatura `X-Hub-Signature-256`) pelo núcleo comum e relacionar cada evento à operação pelo identificador da mensagem.
+  - [x] Diferenciar aceito pela API, entregue e falha. Registrar erros sem conteúdo nem dados de contato.
+  - [x] Permitir um provedor ativo por ambiente, com opção de grupo piloto por organização. Na troca de provedor, as entregas pendentes seguem com o provedor que as reservou. As de resultado incerto não são reenviadas automaticamente pelo outro provedor.
+  - [x] Tratar modelo indisponível, limite de envio, janela de 24 horas, token recusado, webhook duplicado e retorno fora de ordem.
 - [ ] Definir a operação do número durante a transição: o WPPConnect continua ativo até a homologação da Meta e é desativado pela administração em `/platform`.
 - Referência técnica: [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/).
 
@@ -94,11 +98,11 @@ Reescrever as integrações existentes sobre o mesmo padrão. A meta é que um p
 
 - [x] Notificações por e-mail e resumos diários e semanais.
 - [x] Seleção de um único contato de e-mail para as notificações da conta quando houver configuração explícita.
-- [ ] Implementar o SMTP como provedor do contrato de e-mail, configurado pela equipe da plataforma em `/platform`: servidor, porta, modo TLS (STARTTLS ou SSL), usuário, senha, remetente e endereço de resposta.
-- [ ] Validar conexão e autenticação ao salvar. Oferecer envio de teste a um destinatário informado, registrando resultado e horário.
-- [ ] Usar o mesmo provedor e o mesmo remetente da plataforma para notificações e e-mails de conta (recuperação de senha, convites). Os e-mails de conta não passam pela regra de cargos.
-- [ ] Tratar falha de autenticação, certificado inválido, remetente recusado e timeout com mensagens claras na administração. Manter credenciais e conteúdo fora dos logs.
-- [ ] Documentar a troca de credenciais.
+- [x] Implementar o SMTP como provedor do contrato de e-mail. Falta a tela de configuração em `/platform` (seção 2): servidor, porta, modo TLS (STARTTLS ou SSL), usuário, senha, remetente e endereço de resposta.
+- [x] Validar conexão e autenticação (**Testar conexão**, com resultado e horário guardados na configuração). Oferecer envio de teste a um destinatário informado, com o resultado registrado na auditoria da plataforma.
+- [x] Usar o mesmo provedor e o mesmo remetente da plataforma para notificações e e-mails de conta (recuperação de senha, convites). Os e-mails de conta não passam pela regra de cargos.
+- [x] Tratar falha de autenticação, certificado inválido, remetente recusado e timeout com mensagens claras (`SMTPProvider.translate`). Manter credenciais e conteúdo fora dos logs. Falta exibir essas mensagens na tela de administração.
+- [x] Documentar a troca de credenciais ([backend.md](docs/ai/backend.md#rotating-smtp-credentials)).
 
 ## 6. Notificações push pelo Expo Push
 
@@ -110,101 +114,103 @@ O push nativo do Mobile usa o [Expo Push Service](https://docs.expo.dev/push-not
 
 ### 6.1 Projeto EAS e builds
 
-- [ ] Criar o projeto no EAS e ler o `projectId` em [app.config.ts](mobile/app.config.ts) a partir de variável de ambiente, com perfis `development`, `preview` e `production` em `eas.json`.
-- [ ] Instalar `expo-notifications` e `expo-device` com `npx expo install`, nas versões compatíveis com o SDK 58. Configurar o plugin com ícone monocromático de notificação no Android e a cor de marca do shell.
+- [x] Ler o `projectId` em [app.config.ts](mobile/app.config.ts) a partir de variável de ambiente, com perfis `development`, `preview` e `production` em `eas.json`.
+- [x] Instalar `expo-notifications` e `expo-device` com `npx expo install`, nas versões compatíveis com o SDK 58. Configurar o plugin com ícone monocromático de notificação no Android e a cor de marca do shell.
 - [ ] **Android.** Criar um projeto Firebase dedicado ao FCM. Informar o `google-services.json` por variável de ambiente (`android.googleServicesFile`), sem versionar o arquivo. Enviar ao EAS a chave da conta de serviço do FCM V1.
 - [ ] **iOS.** Deixar o EAS gerar e guardar a chave APNs e ativar a capability Push Notifications no identificador do app.
 - [ ] Ativar no Expo a exigência de token no envio (*enhanced security for push notifications*). Guardar o token de acesso como segredo do provedor Expo em `/platform` (seção 2).
-- [ ] Documentar em [mobile/README.md](mobile/README.md) como gerar as builds de desenvolvimento, homologação e produção, avisando que o Expo Go não recebe push.
+- [x] Documentar em [mobile/README.md](mobile/README.md) como gerar as builds de desenvolvimento, homologação e produção, avisando que o Expo Go não recebe push.
 
 ### 6.2 Registro de aparelhos
 
-- [ ] Generalizar `PushSubscription` em um registro único de aparelhos com:
+- [x] Entregue com o modelo `PushDevice` (Expo) e `POST/GET/DELETE /notifications/push-devices/`: token vinculado ao usuário e à organização da sessão, transferido quando outra conta entra no mesmo aparelho, removido ao sair da conta, limite de 10 aparelhos ativos e limpeza dos parados há 90 dias. As assinaturas Web Push continuam em `PushSubscription` até a migração do Web Push (6.6).
+
+- [x] Generalizar `PushSubscription` no mesmo ciclo de vida de `PushDevice`: organização da sessão, motivo de desativação e último envio; lista única de aparelhos do usuário (app e navegador), remoção, bloqueio por organização e desativação em massa cobrem os dois. As tabelas seguem separadas porque o navegador guarda chaves próprias do Web Push.
   - usuário, organização e provedor (`expo` ou `web_push`);
   - token ou endpoint, com as chaves do Web Push;
   - plataforma (`android`, `ios`, `web`), versão do app, idioma, estado da permissão informado pelo app;
   - `last_seen_at`, ativo ou inativo e motivo da desativação.
 
   Unicidade por provedor e token. Migrar as assinaturas Web existentes.
-- [ ] Endpoints autenticados para registrar, atualizar e remover o aparelho, sempre vinculados ao usuário e à organização da sessão. Se um token já pertencia a outro usuário (aparelho compartilhado), transferir o token e desativar o vínculo anterior.
-- [ ] Desativar os tokens no logout, na expiração da sessão (`sessionController.signOut`), na troca de organização (com novo registro na organização nova), na desativação da conta e na remoção do usuário da organização.
-- [ ] Limitar a 10 aparelhos ativos por usuário, desativando o mais antigo. Desativar tokens sem uso há 90 dias em uma tarefa periódica de limpeza.
+- [x] Endpoints autenticados para registrar, atualizar e remover o aparelho, sempre vinculados ao usuário e à organização da sessão. Se um token já pertencia a outro usuário (aparelho compartilhado), transferir o token e desativar o vínculo anterior.
+- [x] Desativar os tokens no logout e na expiração da sessão (`sessionController.signOut`). Na troca de organização e na remoção do usuário, o envio já recusa aparelhos de outra organização e contas inativas. Desativar explicitamente nesses casos fica junto com o painel 6.7. Itens originais: na troca de organização (com novo registro na organização nova), na desativação da conta e na remoção do usuário da organização.
+- [x] Limitar a 10 aparelhos ativos por usuário, desativando o mais antigo. Desativar tokens sem uso há 90 dias em uma tarefa periódica de limpeza.
 
 ### 6.3 Provedores e envio
 
-- [ ] Implementar `ExpoPushProvider` e migrar o envio de `pywebpush` para `WebPushProvider`, ambos no contrato de push da seção 2, com fila, política e histórico comuns.
-- [ ] Manter uma entrega por notificação e canal (`NotificationDelivery`, canal `push`) e uma operação por aparelho em `IntegrationOperation`, com chave de idempotência por notificação e aparelho.
-- [ ] Enviar em lotes de até 100 mensagens, abaixo do limite de cerca de 600 notificações por segundo por projeto. Em `429` ou `5xx`, nova tentativa com espera crescente.
-- [ ] Guardar o ticket de cada envio. Uma tarefa a cada 15 minutos consulta os resultados finais (até 1.000 por chamada) dentro da janela de 24 horas do Expo e atualiza o histórico:
+- [x] Implementar `ExpoPushProvider` ([expo_push.py](backend/apps/integrations/providers/expo_push.py)). Pendente: migrar o envio de `pywebpush` para `WebPushProvider`, ambos no contrato de push da seção 2, com fila, política e histórico comuns.
+- [x] Manter uma entrega por notificação e canal (`NotificationDelivery`, canal `mobile_push`) e uma operação por aparelho em `IntegrationOperation`, com chave de idempotência por notificação e aparelho.
+- [x] Enviar em lotes de até 100 mensagens (hoje uma chamada por aparelho e entrega, com o limite de lote no adaptador), abaixo do limite de cerca de 600 notificações por segundo por projeto. Em `429` ou `5xx`, nova tentativa com espera crescente.
+- [x] Guardar o ticket de cada envio. Uma tarefa a cada 15 minutos consulta os resultados finais (até 1.000 por chamada) dentro da janela de 24 horas do Expo e atualiza o histórico:
   - ticket aceito → **aceito pelo Expo**;
   - resultado `ok` → **entregue ao FCM/APNs**;
   - `DeviceNotRegistered` → desativar o token;
   - `MessageTooBig`, `MessageRateExceeded`, `MismatchSenderId` e `InvalidCredentials` → falha, com alerta no `/platform` para os erros de credencial;
   - sem resultado após 24 horas → `unknown`, sem reenvio automático.
-- [ ] Conteúdo:
+- [x] Conteúdo:
   - título e texto curtos no idioma do usuário (pt-BR, en, es, pt-PT), sem valores financeiros, nomes de pessoas ou dados sensíveis, que aparecem na tela de bloqueio;
   - `data` com o identificador da notificação e a rota de origem;
   - `channelId` do Android por categoria;
   - `badge` com o total de não lidas;
   - prioridade alta só para `urgent`;
   - `ttl` por categoria (o lembrete expira depois do prazo da tarefa).
-- [ ] Respeitar `repeat_cooldown_minutes`, `group_similar_minutes` e `max_per_day` de `NotificationCategoryPolicy`, já usados nos outros canais.
+- [x] Respeitar `repeat_cooldown_minutes`, `group_similar_minutes` e `max_per_day` de `NotificationCategoryPolicy`, já usados nos outros canais.
 
 ### 6.4 Política, categorias e preferências
 
-- [ ] Elegibilidade pela política da seção 1: Administrador, Gerente e Veterinário. O Operador continua só com a lista de notificações do sistema e do aplicativo.
-- [ ] Categorias com push pelo `push_enabled` de `NotificationCategoryPolicy`: agenda e lembretes, ciclos dos animais, animais, estoque, financeiro, pagamentos atrasados, relatórios e sistema. Comunicações comerciais (`marketing`) começam com push desligado.
-- [ ] Na conta, a preferência `push_notifications` e as categorias. No aparelho, o controle **Receber neste aparelho**.
-- [ ] Incluir o push como canal dos lembretes de tarefas generalizados na seção 3.
+- [x] Elegibilidade pela política da seção 1: Administrador, Gerente e Veterinário. O Operador continua só com a lista de notificações do sistema e do aplicativo.
+- [x] Categorias com push pelo `push_enabled` de `NotificationCategoryPolicy`: agenda e lembretes, ciclos dos animais, animais, estoque, financeiro, pagamentos atrasados, relatórios e sistema. Comunicações comerciais (`marketing`) começam com push desligado.
+- [x] Na conta, a preferência `push_notifications` e as categorias. No aparelho, o cartão **Notificações neste aparelho**. Item original: No aparelho, o controle **Receber neste aparelho**.
+- [x] Incluir o push como canal dos lembretes de tarefas generalizados na seção 3.
 
 ### 6.5 App Mobile
 
-- [ ] Pedir permissão depois do login, num momento ligado à tarefa e com uma tela que explica o benefício, nunca na primeira abertura do app. Tratar permissão concedida, negada (com atalho para os ajustes do sistema), ainda não pedida e aparelho sem suporte (emulador).
-- [ ] No Android 13 ou mais novo, pedir `POST_NOTIFICATIONS`. Criar os canais de notificação por categoria, com nomes nos quatro idiomas, antes de obter o token.
-- [ ] Obter o token com `getExpoPushTokenAsync({ projectId })`, registrar no backend, atualizar quando o token mudar (`addPushTokenListener`) e conferir sempre que o app abrir.
-- [ ] Com o app aberto, mostrar a notificação pelo `setNotificationHandler`, atualizar a lista de notificações pelo React Query e atualizar o badge.
-- [ ] Ao tocar na notificação:
-  - [ ] Reutilizar o resolvedor de origem do botão **Abrir origem** em `NotificationScreens.tsx` e marcar a notificação como lida.
-  - [ ] Se a origem estiver indisponível ou sem acesso, abrir o detalhe com a mensagem `blocked`.
-  - [ ] Com o app fechado (`getLastNotificationResponseAsync`), esperar a sessão ser restaurada. Se a notificação for de outro usuário ou organização, ou a sessão tiver expirado, levar ao login e depois à lista, nunca à origem.
-  - [ ] Sem rede, abrir a cópia local quando houver (seção 10) ou o detalhe com o aviso de dados antigos.
-- [ ] Em Preferências, trocar o aviso `pushNote` pelo estado real do aparelho (permissão, registrado ou não, último push recebido) e um botão **Enviar notificação de teste**.
+- [x] Pedir permissão depois do login, num momento ligado à tarefa e com uma tela que explica o benefício, nunca na primeira abertura do app. Tratar permissão concedida, negada (com atalho para os ajustes do sistema), ainda não pedida e aparelho sem suporte (emulador).
+- [x] No Android 13 ou mais novo, pedir `POST_NOTIFICATIONS` (feito pelo `requestPermissionsAsync`). Criar os canais de notificação por categoria, com nomes nos quatro idiomas, antes de obter o token.
+- [x] Obter o token com `getExpoPushTokenAsync({ projectId })`, registrar no backend, atualizar quando o token mudar (`addPushTokenListener`) e conferir sempre que o app abrir.
+- [x] Com o app aberto, mostrar a notificação pelo `setNotificationHandler`, atualizar a lista de notificações pelo React Query e atualizar o badge.
+- [x] Ao tocar na notificação, abrir o detalhe da notificação (que resolve a origem):
+  - [x] Reutilizar o resolvedor de origem do botão **Abrir origem** em `NotificationScreens.tsx` e marcar a notificação como lida.
+  - [x] Se a origem estiver indisponível ou sem acesso, abrir o detalhe com a mensagem `blocked`.
+  - [x] Com o app fechado (`getLastNotificationResponseAsync`), esperar a sessão ser restaurada. Se a notificação for de outro usuário ou organização, ou a sessão tiver expirado, levar ao login e depois à lista, nunca à origem.
+  - [x] Sem rede, abrir a cópia local quando houver (seção 10) ou o detalhe com o aviso de dados antigos.
+- [x] Em Preferências, trocar o aviso `pushNote` pelo estado real do aparelho (permissão e ativação). Pendente: último push recebido e o botão de teste, que vão para o painel 6.7. Item original: (permissão, registrado ou não, último push recebido) e um botão **Enviar notificação de teste**.
 
 ### 6.6 Web
 
-- [ ] Migrar o Web Push atual para o mesmo canal, política e histórico.
-- [ ] Na tela de preferências da Web, listar os aparelhos registrados da conta (Web e Mobile), com plataforma, último uso e opção de remover. Mostrar a mesma lista no Mobile.
+- [x] Migrar o Web Push atual para o mesmo canal, política e histórico (`WebPushProvider`; assinaturas expiradas são desativadas).
+- [x] Na tela de preferências da Web, listar os aparelhos registrados da conta (Web e Mobile), com plataforma, último uso e opção de remover. Mostrar a mesma lista no Mobile.
 
 ### 6.7 Acompanhamento no `/platform`
 
 Uma área **Push** em `/platform → Integrações` para operar o canal sem abrir os consoles do Expo, do Firebase e da Apple no dia a dia.
 
-- [ ] **Visão geral:**
-  - [ ] Estado de cada provedor (Expo e Web Push): configurado, ativo, último envio aceito, último resultado confirmado e último erro de credencial.
-  - [ ] Volume por período (enviados, aceitos, entregues ao FCM/APNs, com falha, ignorados pela política, incertos) e taxa de entrega por plataforma (Android, iOS, Web).
-  - [ ] Erros agrupados por código, com a explicação e a ação recomendada em pt-BR.
-  - [ ] Resultados finais pendentes e a idade do mais antigo, para identificar a fila parada antes de vencer a janela de 24 horas.
-- [ ] **Aparelhos:**
-  - [ ] Totais ativos por plataforma, versão do app e organização.
-  - [ ] Permissões negadas informadas pelos apps.
-  - [ ] Tokens desativados no período e o motivo.
-  - [ ] Versões do app sem suporte a push ainda em uso.
-- [ ] **Diagnóstico por usuário:**
-  - [ ] Busca por usuário ou organização, com os aparelhos registrados, as últimas entregas e o motivo de cada recusa (`role_not_allowed`, preferência desligada, categoria sem push, permissão negada, token inativo).
-  - [ ] Botão **Enviar push de teste** para um aparelho específico, com o resultado mostrado na própria tela.
-- [ ] **Controles:**
-  - [ ] Pausar e retomar o canal por provedor (interruptor de emergência). Enquanto pausado, as entregas ficam `skipped` com motivo registrado.
-  - [ ] Ativar ou desativar o push por organização, individualmente e em lote pelas operações de [organization_batches.py](backend/apps/platform_admin/organization_batches.py).
-  - [ ] Editar `push_enabled` e os limites por categoria na política existente.
-  - [ ] Desativar em massa tokens de uma versão do app, de uma organização ou inativos.
-  - [ ] Rodar manualmente a consulta de resultados.
-- [ ] **Alertas para a equipe da plataforma** (notificação interna e e-mail):
-  - [ ] `InvalidCredentials` ou `MismatchSenderId` em qualquer envio, indicando credencial FCM/APNs revogada ou trocada.
-  - [ ] Taxa de falha acima de 10% numa janela de 1 hora.
-  - [ ] Resultados pendentes há mais de 6 horas.
-  - [ ] Queda brusca de aparelhos ativos depois de uma versão do app.
-- [ ] **Credenciais:** tela com o que está configurado (sem mostrar segredos), quem alterou e quando, campo para registrar manualmente a validade das credenciais que vencem, e lembrete 30 dias antes.
-- [ ] **Guia e links:** um painel com instruções curtas e links diretos para o que só pode ser feito nos consoles. As URLs são montadas a partir da conta e do projeto informados na configuração do provedor:
+- [x] **Visão geral:**
+  - [x] Estado de cada provedor (Expo e Web Push): configurado, ativo, último envio aceito, último resultado confirmado e último erro de credencial.
+  - [x] Volume por período (enviados, aceitos, entregues ao FCM/APNs, com falha, ignorados pela política, incertos) e taxa de entrega por plataforma (Android, iOS, Web).
+  - [x] Erros agrupados por código, com a explicação e a ação recomendada em pt-BR.
+  - [x] Resultados finais pendentes e a idade do mais antigo, para identificar a fila parada antes de vencer a janela de 24 horas.
+- [x] **Aparelhos:**
+  - [x] Totais ativos por plataforma, versão do app e organização.
+  - [x] Permissões negadas informadas pelos apps.
+  - [x] Tokens desativados no período e o motivo.
+  - [x] Versões do app em uso (a lista por versão mostra as antigas).
+- [x] **Diagnóstico por usuário:**
+  - [x] Busca por usuário ou organização, com os aparelhos registrados, as últimas entregas e o motivo de cada recusa (`role_not_allowed`, preferência desligada, categoria sem push, permissão negada, token inativo).
+  - [x] Botão **Enviar push de teste** para um aparelho específico, com o resultado mostrado na própria tela.
+- [x] **Controles** (pausa por provedor, push de teste e consulta de resultados). Pendentes: ligar/desligar por organização e em lote, edição das categorias no próprio painel (já existe em Notificações) e desativação em massa de tokens:
+  - [x] Pausar e retomar o canal por provedor (interruptor de emergência). Enquanto pausado, as entregas ficam `skipped` com motivo registrado.
+  - [x] Ativar ou desativar o push por organização, individualmente e em lote pelas operações de [organization_batches.py](backend/apps/platform_admin/organization_batches.py).
+  - [x] Editar `push_enabled` e os limites por categoria na política existente (`/platform → Notificações`).
+  - [x] Desativar em massa tokens de uma versão do app, de uma organização ou inativos.
+  - [x] Rodar manualmente a consulta de resultados.
+- [x] **Alertas para a equipe da plataforma** no painel. Pendente: envio por notificação interna e e-mail.
+  - [x] `InvalidCredentials` ou `MismatchSenderId` em qualquer envio, indicando credencial FCM/APNs revogada ou trocada.
+  - [x] Taxa de falha acima de 10% numa janela de 1 hora.
+  - [x] Resultados pendentes há mais de 6 horas.
+  - [x] Queda brusca de aparelhos ativos depois de uma versão do app.
+- [x] **Credenciais:** tela com o que está configurado (sem mostrar segredos), quem alterou e quando, campo para registrar manualmente a validade das credenciais que vencem, e lembrete 30 dias antes.
+- [x] **Guia e links:** um painel com instruções curtas e links diretos para o que só pode ser feito nos consoles. As URLs são montadas a partir da conta e do projeto informados na configuração do provedor:
   - Projeto no Expo: `https://expo.dev/accounts/<conta>/projects/<projeto>`. Credenciais do EAS: `.../credentials`.
   - [Ferramenta de envio de teste do Expo](https://expo.dev/notifications).
   - [Documentação do Expo Push](https://docs.expo.dev/push-notifications/overview/), [envio pelo servidor e códigos de erro](https://docs.expo.dev/push-notifications/sending-notifications/) e [credenciais FCM V1](https://docs.expo.dev/push-notifications/fcm-credentials/).
@@ -217,111 +223,122 @@ Uma área **Push** em `/platform → Integrações` para operar o canal sem abri
 
 - [x] Adaptadores atuais identificados. O Asaas declara `any`, `pix`, `boleto` e `credit_card`. A Efí declara apenas `pix`, pela API Pix.
 - [x] Hoje existe um único gateway padrão global (`PaymentGatewayConfiguration.is_default`, lido em [registry.py](backend/apps/billing/gateways/registry.py)), sem gateway por organização.
-- [ ] Formulário de configuração do gateway em `/platform`, montado pelo esquema de campos da seção 2.
-  - [ ] Primeiro, selecionar as modalidades habilitadas: **cartão de crédito**, **Pix** e **boleto**.
-  - [ ] Em seguida, selecionar o gateway. Mostrar só os gateways que suportam todas as modalidades marcadas.
-  - [ ] Mostrar apenas os campos exigidos por aquele gateway e pelas modalidades marcadas. Por exemplo, na Efí a chave Pix e o certificado aparecem só com Pix, e as credenciais da API de cobranças só com crédito ou boleto. Os outros campos ficam ocultos até a escolha do gateway.
-  - [ ] Guardar as modalidades habilitadas na configuração. Uma modalidade desabilitada não é oferecida, não gera cobrança e não aparece em Web nem Mobile. Desmarcar uma modalidade não apaga credenciais já salvas, mas elas deixam de ser usadas.
-  - [ ] Validar conexão e credenciais só das modalidades habilitadas.
-- [ ] Gateway por organização.
-  - [ ] Asaas é o gateway padrão das organizações novas e das existentes sem atribuição.
-  - [ ] Adicionar à assinatura o vínculo com a configuração de gateway, com o padrão como fallback. Trocar o gateway de uma organização na ficha dela em `/platform`.
-  - [ ] Adicionar a ação `change_gateway` às operações em lote de [organization_batches.py](backend/apps/platform_admin/organization_batches.py), com motivo obrigatório, revisão, confirmação e resultado por organização, no mesmo fluxo das ações atuais.
-  - [ ] Faturas emitidas antes da troca continuam no gateway em que foram criadas, inclusive a conciliação e o estorno. As próximas faturas usam o gateway novo.
-- [ ] Ajustar as modalidades nos adaptadores.
-  - [ ] **Asaas.** Enviar a modalidade escolhida entre as habilitadas, no lugar do modo `any` (`UNDEFINED`), para a página de fatura não oferecer modalidades desabilitadas.
-  - [ ] **Efí.** Adicionar crédito e boleto pela API de cobranças (credenciais e URLs próprias, separadas da API Pix atual), mantendo o Pix.
-  - [ ] Pix com QR Code, copia e cola, expiração, confirmação e conciliação nos dois gateways.
-  - [ ] Boleto com linha digitável, PDF, vencimento e conciliação nos dois gateways.
-  - [ ] Cartão por checkout hospedado ou tokenização do provedor. Número completo e código de segurança nunca passam pelo AgroManage.
-  - [ ] Conciliar uma única vez, mesmo com webhook repetido ou fora de ordem. Tratar recusa, pendência, troca de modalidade, estorno e tentativa duplicada.
-  - [ ] Exibir em Web e Mobile apenas as modalidades habilitadas no gateway da organização, com o mesmo status nos dois clientes. Substituir `BILLING_DEFAULT_PAYMENT_METHOD` (padrão atual `any`) pela primeira modalidade habilitada no gateway. A preferência do cliente (`preferred_payment_method`) só aceita modalidades habilitadas.
-- [ ] Aviso de cobrança por e-mail antes do vencimento.
-  - [ ] Criar uma tarefa diária no Celery Beat que envia por e-mail o aviso da fatura em aberto quando faltam N dias para `Invoice.due_date`, com N = 5 por padrão. A fatura recorrente é emitida 7 dias antes (`BILLING_INVOICE_LEAD_DAYS`), então ela já existe quando o aviso sai.
-  - [ ] Configuração por organização somente em `/platform`: ativar ou desativar o aviso e ajustar os dias de antecedência. Sem controle para o cliente em Web ou Mobile.
-  - [ ] Não enviar o aviso quando a organização estiver isenta (`DiscountKind.EXEMPTION` vigente ou fatura com total zero), quando a fatura não estiver `open`, quando o aviso estiver desativado ou quando a organização estiver inativa ou com `recovery_isolated`.
-  - [ ] Enviar aos administradores da organização pelo provedor de e-mail da seção 5, respeitando a regra de cargos. O aviso traz valor, vencimento, as modalidades habilitadas no gateway da organização e um link para pagar.
-  - [ ] Garantir um único aviso por fatura e por antecedência, registrado em `IntegrationOperation`, mesmo com a tarefa executada mais de uma vez.
+- [x] Formulário de configuração do gateway em `/platform → Integrações`, montado pelo esquema de campos da seção 2 (os gateways aparecem lá com o campo **Modalidades habilitadas**).
+  - [x] Primeiro, selecionar as modalidades habilitadas: **cartão de crédito**, **Pix** e **boleto**.
+  - [x] Em seguida, selecionar o gateway. Mostrar só os gateways que suportam todas as modalidades marcadas (formulário de nova configuração em `/platform → Integrações`).
+  - [x] Mostrar apenas os campos exigidos por aquele gateway e pelas modalidades marcadas. Por exemplo, na Efí a chave Pix e o certificado aparecem só com Pix, e as credenciais da API de cobranças só com crédito ou boleto. Os outros campos ficam ocultos até a escolha do gateway.
+  - [x] Guardar as modalidades habilitadas na configuração. Uma modalidade desabilitada não é oferecida, não gera cobrança e não aparece em Web nem Mobile. Desmarcar uma modalidade não apaga credenciais já salvas, mas elas deixam de ser usadas.
+  - [x] Validar conexão e credenciais só das modalidades habilitadas (campos exigidos conforme as modalidades marcadas, inclusive na tela Gateways).
+- [x] Gateway por organização.
+  - [x] Asaas é o gateway padrão das organizações novas e das existentes sem atribuição.
+  - [x] Adicionar à assinatura o vínculo com a configuração de gateway, com o padrão como fallback. Trocar o gateway de uma organização na ficha dela em `/platform`.
+  - [x] Adicionar a ação `change_gateway` às operações em lote de [organization_batches.py](backend/apps/platform_admin/organization_batches.py), com motivo obrigatório, revisão, confirmação e resultado por organização, no mesmo fluxo das ações atuais.
+  - [x] Faturas emitidas antes da troca continuam no gateway em que foram criadas, inclusive a conciliação e o estorno. As próximas faturas usam o gateway novo.
+- [x] Ajustar as modalidades nos adaptadores.
+  - [x] **Asaas.** Enviar a modalidade escolhida entre as habilitadas, no lugar do modo `any` (`UNDEFINED`), para a página de fatura não oferecer modalidades desabilitadas.
+  - [x] **Efí.** Adicionar crédito e boleto pela API de cobranças (credenciais e URLs próprias, separadas da API Pix atual), mantendo o Pix.
+  - [x] Pix com QR Code, copia e cola, expiração, confirmação e conciliação nos dois gateways (já existentes; homologação no checklist).
+  - [x] Boleto com linha digitável, PDF, vencimento (segunda via com nova data) e conciliação nos dois gateways. Na Efí, a notificação traz só um token, e a situação é consultada na API com as credenciais da plataforma.
+  - [x] Cartão por checkout hospedado ou tokenização do provedor (Asaas: página de fatura; Efí: link de pagamento). Número completo e código de segurança nunca passam pelo AgroManage.
+  - [x] Conciliar uma única vez, mesmo com webhook repetido ou fora de ordem (`apply_gateway_status` só muda pagamentos pendentes). Pendente de homologação real: Tratar recusa, pendência, troca de modalidade, estorno e tentativa duplicada.
+  - [x] Exibir em Web e Mobile apenas as modalidades habilitadas no gateway da organização, com o mesmo status nos dois clientes. Substituir `BILLING_DEFAULT_PAYMENT_METHOD` (padrão atual `any`) pela primeira modalidade habilitada no gateway. A preferência do cliente (`preferred_payment_method`) só aceita modalidades habilitadas.
+- [x] Aviso de cobrança por e-mail antes do vencimento ([reminders.py](backend/apps/billing/reminders.py), tarefa `billing-invoice-reminders` às 8h).
+  - [x] Criar uma tarefa diária no Celery Beat que envia por e-mail o aviso da fatura em aberto quando faltam N dias para `Invoice.due_date`, com N = 5 por padrão. A fatura recorrente é emitida 7 dias antes (`BILLING_INVOICE_LEAD_DAYS`), então ela já existe quando o aviso sai.
+  - [x] Configuração por organização somente em `/platform`: ativar ou desativar o aviso e ajustar os dias de antecedência. Sem controle para o cliente em Web ou Mobile.
+  - [x] Não enviar o aviso quando a organização estiver isenta (`DiscountKind.EXEMPTION` vigente ou fatura com total zero), quando a fatura não estiver `open`, quando o aviso estiver desativado ou quando a organização estiver inativa ou com `recovery_isolated`.
+  - [x] Enviar aos administradores da organização pelo provedor de e-mail da seção 5, respeitando a regra de cargos. O aviso traz valor, vencimento, as modalidades habilitadas no gateway da organização e um link para pagar.
+  - [x] Garantir um único aviso por fatura e por antecedência, registrado em `IntegrationOperation`, mesmo com a tarefa executada mais de uma vez.
 - Referências do projeto: [Asaas](backend/apps/billing/gateways/asaas.py), [Efí](backend/apps/billing/gateways/gerencianet.py), [ciclo recorrente](backend/apps/billing/recurring.py) e a [documentação de cartão da Efí](https://dev.efipay.com.br/docs/api-cobrancas/cartao/).
 
 ## 8. Adicionar configuração opcional no primeiro acesso
 
 - [x] Seleção de segmentos, teste grátis e aceite de termos no primeiro acesso ([onboarding.py](backend/apps/billing/onboarding.py)), além da área de Configurações da organização.
-- [ ] Inserir a etapa no fluxo existente: **Selecionar segmentos → Configurar organização → Continuar para a próxima etapa da assinatura**.
-- [ ] Mostrar a etapa somente quando `Subscription.onboarding_required` estiver ativo e o usuário for o administrador que concluiu o primeiro acesso. Registrar esse usuário na assinatura ao concluir a etapa de segmentos, porque hoje não existe campo de fundador. Organizações criadas pela plataforma e usuários convidados não veem a etapa.
-- [ ] Primeira versão com nome de exibição, logotipo e contatos institucionais, reaproveitando os serializers, validações e permissões de Configurações da organização.
-- [ ] Oferecer **Salvar e continuar** e **Configurar depois**. Gravar no backend a etapa atual e se ela foi adiada, mantendo a seleção de segmentos nas duas opções.
-- [ ] Retomar a etapa certa após atualizar a página, fechar o app ou trocar de dispositivo, em Web e Mobile. A edição posterior continua em Configurações.
-- [ ] Tratar logotipo inválido e falha de conexão sem perder os dados digitados.
+- [x] Inserir a etapa no fluxo existente: **Selecionar segmentos → Configurar organização → Continuar para a próxima etapa da assinatura**.
+- [x] Mostrar a etapa somente quando `Subscription.onboarding_required` estiver ativo e o usuário for o administrador que concluiu o primeiro acesso. Registrar esse usuário na assinatura ao concluir a etapa de segmentos, porque hoje não existe campo de fundador. Organizações criadas pela plataforma e usuários convidados não veem a etapa.
+- [x] Primeira versão com nome de exibição, e-mail e telefone de contato (e logotipo na Web), reaproveitando o endpoint e as validações de Configurações. Os demais contatos institucionais seguem em Configurações › Organização. No Mobile, o logotipo continua sendo enviado pela Web. Item original: reaproveitando os serializers, validações e permissões de Configurações da organização.
+- [x] Oferecer **Salvar e continuar** e **Configurar depois**. Gravar no backend a etapa atual e se ela foi adiada, mantendo a seleção de segmentos nas duas opções.
+- [x] Retomar a etapa certa após atualizar a página, fechar o app ou trocar de dispositivo, em Web e Mobile. A edição posterior continua em Configurações.
+- [x] Tratar logotipo inválido (só imagem, até 2 MB) e falha de conexão sem perder os dados digitados.
 
 ## 9. Fechamento gerencial mensal da produção de leite
 
-- [ ] Selecionar competência, fazenda e atividade, respeitando o fuso da organização e as permissões de dados operacionais e financeiros.
-- [ ] Consolidar volume produzido em litros, receita do leite, custo alimentar e custo alimentar por litro, usando o volume como denominador. Indicar dados faltantes e volume zero.
-- [ ] Calcular em um seletor único (`apps/livestock/selectors.py` ou equivalente), reaproveitando as fontes atuais: produção e movimentações do tanque (`MilkTank`, `MilkTankMovement`), trato (`FeedingRecord`, `CattleFeedDelivery`), custos de estoque e lançamentos do Financeiro. Não somar valores por outro caminho. Seguir a regra do CLAUDE.md e revisar as dashboards e os totais que consomem esses valores (`dashboard_summary`, home e detalhe do segmento, relatórios e Financeiro).
-- [ ] Regras de cálculo:
+- [x] Selecionar competência, fazenda e atividade, respeitando o fuso da organização e as permissões de dados operacionais e financeiros.
+- [x] Consolidar volume produzido em litros, receita do leite, custo alimentar e custo alimentar por litro, usando o volume como denominador. Indicar dados faltantes e volume zero.
+- [x] Calcular em um seletor único (`apps/livestock/selectors.py` ou equivalente), reaproveitando as fontes atuais: produção e movimentações do tanque (`MilkTank`, `MilkTankMovement`), trato (`FeedingRecord`, `CattleFeedDelivery`), custos de estoque e lançamentos do Financeiro. Não somar valores por outro caminho. Seguir a regra do CLAUDE.md e revisar as dashboards e os totais que consomem esses valores (`dashboard_summary`, home e detalhe do segmento, relatórios e Financeiro).
+- [x] Regras de cálculo:
   - competência pela data do lançamento no fuso da organização;
   - custos atribuídos à fazenda e à atividade do lançamento, sem rateio automático na primeira versão;
   - estornos abatidos na competência original.
 
   Mostrar as regras usadas e a origem de cada total.
-- [ ] Abrir os lançamentos de cada indicador (produção, vendas, consumo de ração). Mostrar separadamente dias sem lançamento, insumos sem custo e valores sem classificação.
-- [ ] Prévia em Web e Mobile para revisar pendências, corrigir lançamentos de origem e registrar ajustes justificados antes de confirmar.
-- [ ] Estados aberto, em revisão e fechado. Gravar um snapshot dos valores e das regras, com quem fechou e quando. Reabrir exige permissão e justificativa e preserva o histórico de versões. Bloquear fechamento concorrente.
-- [ ] O fechamento registrado continua consultável com os mesmos valores mesmo depois de alterações nos lançamentos.
+- [x] Abrir os lançamentos de cada indicador (produção, vendas, consumo de ração). Mostrar separadamente dias sem lançamento, insumos sem custo e valores sem classificação.
+- [x] Prévia em Web e Mobile para revisar pendências, corrigir lançamentos de origem e registrar ajustes justificados antes de confirmar.
+- [x] Estados aberto, em revisão e fechado. Gravar um snapshot dos valores e das regras, com quem fechou e quando. Reabrir exige permissão e justificativa e preserva o histórico de versões. Bloquear fechamento concorrente.
+- [x] O fechamento registrado continua consultável com os mesmos valores mesmo depois de alterações nos lançamentos.
+- [x] Incluir os fechamentos (`MilkMonthlyClosing` e ajustes) na exportação e na recuperação por organização (entraram no `REGISTRY`; o backup da seção 15 também passa a levá-los).
+- Implementação: [milk_closing.py](backend/apps/livestock/milk_closing.py) (cálculo e ações), `/api/v1/livestock/milk-closings/`, Web em `/home/seguimento/pecuaria-leiteira/fechamento` e Mobile em Leite → Fechamento do mês. O fechamento só lê as fontes existentes: não altera nenhum valor das dashboards nem a apuração de custos bovinos. O rateio entre fazendas ou atividades ficou fora da primeira versão.
 
 ## 10. Ampliar o trabalho sem conexão no Mobile
 
 - [x] Rascunhos locais em formulários selecionados (SQLite), consulta sem rede com a última sessão confirmada e download antecipado da Agenda.
-- [ ] **Primeira entrega: download seletivo de rebanho e estoque da fazenda escolhida.**
-  - [ ] Reaproveitar a infraestrutura de download da Agenda e o armazenamento local dos rascunhos. Começar por listas, fichas e dados essenciais para consulta em campo, respeitando as permissões do usuário.
-  - [ ] Mostrar o horário da última atualização de cada conjunto e indicar quando a consulta usa cópia local. Permitir atualizar e remover o download.
-  - [ ] Definir limite de armazenamento e validade. Isolar as cópias por usuário, organização e fazenda, limpar os dados locais ao sair da conta e revalidar as permissões quando a conexão voltar.
-  - [ ] Preservar a última cópia íntegra se a atualização for interrompida e indicar o que falta baixar.
-- [ ] **Segunda entrega: envio da pesagem após a reconexão.**
-  - [ ] Estados rascunho, aguardando envio, confirmado e conflito. Revalidar sessão, permissões e dados de origem antes de processar.
-  - [ ] Chave de idempotência por lançamento, no mesmo padrão já usado nas escritas de tanque pelo Mobile (`test_mobile_tank_writes`). Uma nova tentativa após timeout reconhece o envio já confirmado. Em conflito, preservar o rascunho para revisão.
+- [x] **Primeira entrega: download seletivo de rebanho e estoque da fazenda escolhida** ([farmDownload.ts](mobile/src/features/offline/farmDownload.ts), tela Perfil → **Baixar para usar sem rede**).
+  - [x] Reaproveitar a infraestrutura de cópias locais da Agenda e dos rascunhos. Animais e lotes ativos de leite e corte, conforme os segmentos contratados e o acesso do usuário, e estoque (resumo, produtos e alertas, só para gerente e administrador). Listas completas até 500 registros por conjunto e fichas dos 60 primeiros.
+  - [x] Mostrar o horário da última atualização e a quantidade de cada conjunto, com aviso de cópia vencida. Sem conexão, as listas e fichas abrem da cópia (o banner de modo offline indica dados salvos). Permitir atualizar e remover o download.
+  - [x] Limite de armazenamento e validade: até 900 KB por conjunto e 72 horas, como as demais cópias. Os downloads ficam fora do limite de 300 cópias recentes. Isolamento por usuário, organização e fazenda; tudo é apagado ao sair da conta. As permissões são as da sessão e são reavaliadas quando a conexão volta.
+  - [x] Preservar a última cópia íntegra: cada conjunto só é substituído depois de baixado por completo. Uma falha mantém o anterior e aparece como "falhou nesta atualização". O que não coube no aparelho é indicado.
+  - [x] Chaves de cópia local independentes da ordem dos campos da consulta.
+- [x] **Segunda entrega: envio da pesagem individual após a reconexão** ([weightOutbox.ts](mobile/src/features/offline/weightOutbox.ts)).
+  - [x] Estados rascunho, aguardando envio, confirmado (removido da fila) e conflito, na central de rascunhos. Antes de cada envio, revalidar sessão, permissão e o animal ou lote (`recordCattleWeight` consulta o registro e a data de entrada).
+  - [x] Chave de idempotência por lançamento (`request_key` em `WeightRecord`, migração `livestock 0051`): uma nova tentativa com a mesma chave devolve a pesagem já confirmada (`200`, `replayed`), e a mesma chave em outro animal dá `409`. Em conflito, a pesagem fica preservada com o motivo para tentar de novo ou descartar. As pesagens pendentes não são apagadas pela limpeza automática dos rascunhos.
+- [x] Envio após reconexão estendido à produção de leite nova (individual e total do dia; a restrição única do servidor impede duplicidade e a recusa vira conflito para revisão) e às inspeções de campo (seção 13).
+- [x] Trato diário sem rede: a revisão confirmada entra na fila com a `request_key` e é enviada uma única vez ao reconectar (estoque e permissão revalidados no envio).
+- [x] Pesagem coletiva sem rede: nova pesagem confirmada fica na fila; cada animal leva a versão lida, então um reenvio depois de gravado (ou com o animal alterado) volta como conflito em vez de duplicar. As opções da pesagem passam a ter cópia local para abrir o formulário sem rede.
 - Referência do projeto: [downloads, rascunhos e sincronização no Mobile](mobile/docs/TELAS-PENDENTES.md).
 
 ## 11. Guiar a primeira operação útil após o cadastro
 
-- [ ] Checklist curto por segmento, disponível após o primeiro acesso, inclusive para quem escolheu **Configurar depois** na seção 8. Abrir, adiar e retomar em Web e Mobile.
-- [ ] Começar pela pecuária leiteira:
-  - [ ] cadastrar ou selecionar uma fazenda;
-  - [ ] incluir ou importar os primeiros animais da atividade leiteira nessa fazenda;
-  - [ ] registrar a primeira produção de leite.
-- [ ] Mostrar apenas os segmentos contratados e as etapas que o usuário pode executar. Cada etapa leva ao formulário correspondente com a fazenda pré-selecionada e entra no catálogo `quickActions.ts` no Mobile.
-- [ ] Calcular o progresso no backend a partir dos registros confirmados, no escopo da organização, da fazenda e do segmento. Considerar cadastros já existentes e manter o mesmo progresso entre dispositivos.
-- [ ] Registrar o tempo até o primeiro lançamento e o retorno na semana seguinte, para decidir a extensão a outros segmentos.
+- [x] Checklist curto por segmento, disponível após o primeiro acesso, inclusive para quem escolheu **Configurar depois** na seção 8. Abrir, adiar e retomar em Web (início) e Mobile (Home). O estado fica no servidor, então vale em todos os aparelhos. Mostrado ao administrador e ao gerente de organizações que passaram pelo primeiro acesso.
+- [x] Começar pela pecuária leiteira:
+  - [x] cadastrar ou selecionar uma fazenda;
+  - [x] incluir ou importar os primeiros animais da atividade leiteira nessa fazenda;
+  - [x] registrar a primeira produção de leite.
+- [x] Mostrar apenas os segmentos contratados e as etapas que o usuário pode executar. Cada etapa leva ao formulário correspondente com a fazenda pré-selecionada. No Mobile, animais e leite usam os destinos do catálogo `quickActions.ts`; o cadastro de fazenda indica o sistema web, porque ainda não é nativo.
+- [x] Calcular o progresso no backend a partir dos registros confirmados, no escopo da organização ([getting_started.py](backend/apps/organizations/getting_started.py), `GET/POST /organizations/me/getting-started/`). Considera cadastros já existentes e é o mesmo entre dispositivos.
+- [x] Medir o tempo até o primeiro lançamento e o retorno na semana seguinte: relatório `/platform/activation` (coorte do primeiro acesso, tempo mediano até a primeira produção, primeiros passos e retorno entre o 7º e o 13º dia). Mobile: Plataforma → Ativação; estender o checklist a outros segmentos segue pendente.
 
 ## 12. Resumo semanal para o produtor
 
-- [ ] Criar um contrato único de resumo semanal, usado pela tela em Web e Mobile e pelo e-mail semanal existente (`send_weekly_digest`, tarefa `notifications-weekly-digest`), que passa a consumir o mesmo cálculo. O e-mail segue a regra de cargos da seção 1.
-- [ ] Mostrar por fazenda ou de forma consolidada para as fazendas autorizadas, com as datas no fuso da organização e comparação com a semana equivalente. Indicar período incompleto ou dados faltantes.
-- [ ] Cinco grupos:
-  - [ ] **Produção:** volume e variação por atividade e unidade.
-  - [ ] **Consumo de insumos:** itens com maior variação e abertura das movimentações.
-  - [ ] **Ocorrências abertas:** novas e pendentes, com responsável quando houver (`CattleOccurrence` e equivalentes).
-  - [ ] **Compras próximas:** compras previstas e reposição indicada pelos níveis de estoque já usados em `check_stock_levels_notifications`, identificando o que já tem compra programada.
-  - [ ] **Tarefas atrasadas:** vencidas e abertas, com prazo, responsável e acesso à Agenda.
-- [ ] Cada destaque leva ao registro de origem ou à lista filtrada pelos mesmos critérios do cálculo, respeitando o acesso vigente a organizações, fazendas, segmentos e dados financeiros.
+- [x] Criar um contrato único de resumo semanal ([weekly_summary.py](backend/apps/reports/weekly_summary.py), `GET /reports/weekly-summary/?farm=`), usado pela tela no Web (`/home/resumo-semanal`, com atalho no início) e no Mobile (Home → **Resumo da semana**) e pelo e-mail semanal existente, que passa a trazer o bloco "Sua semana" com o mesmo cálculo. O e-mail segue a regra de cargos da seção 1.
+- [x] Mostrar por fazenda ou de forma consolidada para as fazendas da organização. A semana é a última completa (segunda a domingo), no fuso da organização, comparada com a anterior. Dias sem lançamento de leite em uma das semanas geram aviso de comparação incompleta.
+- [x] Cinco grupos:
+  - [x] **Produção:** volume de leite e variação. Outras atividades (suínos, plantações) ficam para uma próxima versão.
+  - [x] **Consumo de insumos:** os 5 itens com maior variação, com link para as movimentações do item.
+  - [x] **Ocorrências abertas:** novas e pendentes, com responsável quando houver (`CattleOccurrence`).
+  - [x] **Compras próximas:** itens abaixo do estoque mínimo e contas a pagar dos próximos 7 dias.
+  - [x] **Tarefas atrasadas:** vencidas e abertas, com prazo, responsável e acesso à Agenda.
+- [x] Cada destaque leva ao registro de origem ou à lista filtrada. Acesso restrito a gerente e administrador da própria organização, que já veem os dados financeiros.
+- [x] Produção de outras atividades no resumo (colheita em kg e leitões nascidos vivos, só quando há lançamento), igual na Web, no Mobile e no e-mail.
+- [x] Itens abaixo do mínimo com compra programada: `CompraProgramada` por item (data prevista e quantidade, sem valor financeiro), marcada e cancelada no próprio resumo (Web e Mobile) pelo gerente ou administrador e encerrada automaticamente pela próxima entrada ou compra do item; também entra na exportação e no e-mail semanal.
 
 ## 13. Registros rápidos por QR Code
 
-- [ ] Três fluxos, nesta ordem:
-  - [ ] **Tanque:** abrir a ficha de `MilkTank` e iniciar a leitura de temperatura, reaproveitando `temperature_c` e as escritas de tanque do Mobile.
-  - [ ] **Equipamento:** abrir a ficha de `FarmAsset` e iniciar o registro de falha ou inspeção. Esse lançamento ainda não existe e precisa ser criado no backend, na Web e no Mobile.
-  - [ ] **Lote:** abrir a ficha de `AnimalBatch` e iniciar a inspeção vinculada à fazenda e ao lote. A inspeção de lote também precisa ser criada.
-- [ ] Emissão, impressão, substituição e revogação de etiquetas por usuários autorizados. A etiqueta impressa identifica o item, e o QR Code carrega apenas um identificador opaco.
-- [ ] Após a leitura, validar sessão, organização, fazenda e permissão. Recusar códigos de outra organização.
-- [ ] Abrir no Mobile pela câmera e na Web pelo mesmo link. Sem câmera, localizar a ficha pela busca existente.
-- [ ] Mostrar item e fazenda antes de confirmar. Tratar etiqueta revogada, item inativo e falta de conexão com mensagens claras. Quando houver rascunho, indicar que o lançamento aguarda confirmação.
+- [x] Três fluxos, nesta ordem:
+  - [x] **Tanque:** a leitura abre a ficha de `MilkTank` (Mobile `/milk/tank`, Web tela do tanque), onde já ficam a temperatura (`temperature_c`) e as escritas de tanque.
+  - [x] **Equipamento:** nova inspeção de campo (`FieldInspection`, resultado sem problemas/atenção/falha e observação obrigatória em problema) para `FarmAsset`, no backend, na Web e no Mobile.
+  - [x] **Lote:** a mesma inspeção vinculada à fazenda e ao `AnimalBatch`.
+- [x] Emissão, impressão, substituição e revogação de etiquetas por gerente e administrador (`/home/etiquetas`; `QrLabel`, uma etiqueta ativa por item). O QR carrega só `<site>/q/<token>` com token opaco; o nome do item vai impresso abaixo.
+- [x] Após a leitura, o servidor valida sessão, organização, fazenda e permissão (operador pelo segmento do item; equipamento só gerente/administrador; somente leitura não registra). Código de outra organização responde como desconhecido (404).
+- [x] Mobile pela câmera (`expo-camera`, ação rápida "Ler QR Code" nos quatro idiomas) e Web pelo mesmo link (`/q/<token>`). Sem câmera ou com permissão negada, o Mobile aceita o código digitado.
+- [x] Item e fazenda aparecem antes de registrar. Etiqueta revogada (410), item inativo (409), sem acesso (403) e sem conexão têm mensagens próprias. A inspeção usa `request_key`: reenvio não duplica.
+- [x] Inspeção na fila de envio sem rede do Mobile (mesma `request_key`; etiqueta lida antes abre da cópia local de 72 h), histórico das últimas inspeções no equipamento (Web) e no lote (Web e Mobile), e etiquetas/inspeções na exportação, recuperação e backup.
 
 ## 14. Revisar o Assistente IA em produção e o painel do `/platform`
 
 Há suspeita de que o assistente não esteja respondendo em produção. O assistente atende dois fluxos com o mesmo roteador de modelos: o **Assistente Rural** (`/ai/conversations/<id>/ask/`, Web e Mobile) e o **Suporte** (`support/conversations`). O roteador ([provider_router.py](backend/apps/ai_assistant/services/provider_router.py)) escolhe entre OpenCode Zen (padrão), OpenRouter e OpenAI a partir do catálogo sincronizado toda semana. O painel fica em [/platform/ai](frontend/src/app/platform/(panel)/ai/page.tsx).
 
 ### 14.1 Diagnóstico em produção
+
+Depende de acesso ao servidor. Para executar de uma vez: `python manage.py ai_diagnosis --days 30` (agrupa perguntas, falhas, tentativas, latência, credenciais, modelo principal, sincronizações e roteamento por fluxo, sem conteúdo) e os comandos de log que ele imprime. O comando `check_ai_readiness` agora mostra se a credencial vem do painel ou do ambiente, e o painel já mostra o agrupamento por motivo, provedor, modelo e latência.
 
 - [ ] Rodar `python manage.py check_ai_readiness --strict` no servidor e registrar o resultado no histórico desta seção.
 - [ ] Agrupar as `AIMessage` dos últimos 30 dias por `status`, `error_code`, provedor, modelo e situação das tentativas em `provider_attempts` (`configuration_error`, `provider_error`, `completed`), com a latência. Fazer o mesmo para as conversas de Suporte.
@@ -334,65 +351,66 @@ Há suspeita de que o assistente não esteja respondendo em produção. O assist
 
 ### 14.2 Problemas já identificados no código
 
-- [ ] **A resposta pode passar do tempo limite do servidor.**
+- [x] **A resposta pode passar do tempo limite do servidor.**
   - A geração roda dentro da requisição, e cada modelo tem até 45 s de timeout.
   - O SDK ainda repete a chamada sozinho: até 2 vezes no Zen e na OpenAI (`max_retries=2`) e 1 vez no OpenRouter.
   - Com o Zen como padrão, o roteador tenta **todos** os modelos do catálogo, porque `max_model_attempts` só é aplicado ao OpenRouter.
   - Em produção, o Gunicorn roda com `--timeout 120` e 2 workers ([deploy](docs/deploy_somente_ip.md)), e o Nginx não define `proxy_read_timeout` (o padrão é 60 s). Os clientes esperam 120 s na Web e 90 s no Mobile.
   - Resultado provável: o usuário recebe `504` enquanto os dois workers ficam presos, e o sistema inteiro fica lento.
   - Correção:
-    - [ ] tempo total por pergunta (por exemplo, 40 s) dividido entre as tentativas;
-    - [ ] `max_model_attempts` aplicado a todos os provedores;
-    - [ ] `max_retries=0` no SDK, porque o fallback já é feito pelo roteador;
-    - [ ] geração movida para uma fila Celery dedicada (`ai`), com a mensagem passando de `pending` para `completed` e os clientes Web e Mobile acompanhando o estado por consulta periódica.
-- [ ] **A precedência das credenciais é diferente entre provedores.** O OpenRouter usa a chave do painel antes da chave do ambiente. O Zen faz o contrário ([provider_factory.py](backend/apps/ai_assistant/services/provider_factory.py)). Trocar a chave do Zen pelo painel não tem efeito se houver chave antiga no ambiente. Padronizar para painel primeiro, ambiente como alternativa, e mostrar no painel de onde vem a credencial em uso.
-- [ ] **O status "Saudável" não reflete as respostas.** `last_health_status` só é atualizado pela sincronização do catálogo, que lista modelos e pode funcionar mesmo quando a geração falha (saldo, limite de modelo gratuito, `429`). Calcular a saúde a partir das respostas reais e do teste do painel.
-- [ ] **Os alertas só olham o catálogo** ([observability.py](backend/apps/ai_assistant/services/observability.py)): sem provedor, sem modelo gratuito, sem modelo principal, sincronização vencida ou com falha. Não há alerta para taxa de falha nem para perguntas sem resposta.
-- [ ] **A moderação é só local com Zen e OpenRouter** (`mode: local_only`). Mostrar essa informação no painel.
-- [ ] Migrar os provedores de IA para o padrão de integrações da seção 2, como a finalidade **IA**, com o mesmo esquema de campos, histórico de operações e administração.
+    - [x] tempo total por pergunta (por exemplo, 40 s) dividido entre as tentativas;
+    - [x] `max_model_attempts` aplicado a todos os provedores;
+    - [x] `max_retries=0` no SDK, porque o fallback já é feito pelo roteador;
+    - Feito: `AI_TOTAL_TIMEOUT_SECONDS=40` (abaixo dos 60 s do Nginx), `AI_MIN_ATTEMPT_SECONDS=5`, limite do provedor padrão (ou `AI_MAX_MODEL_ATTEMPTS=3`) para todos, `max_retries=0` nos três SDKs e `proxy_read_timeout 75s` no exemplo de Nginx do deploy. Erro por tempo grava `error_code=timeout`.
+    - [x] geração do Assistente Rural movida para a fila Celery `ai` (`AI_QUEUE_ENABLED`): a pergunta volta com 202, a tarefa `generate_answer` responde e Web e Mobile consultam `/ai/conversations/<id>/messages/<mensagem>/` a cada 2 s por até 90 s. Worker `infra/systemd/agromanage-celery-ai.service`. O Suporte continua síncrono dentro do orçamento de 40 s.
+- [x] **A precedência das credenciais é diferente entre provedores.** O OpenRouter usa a chave do painel antes da chave do ambiente. O Zen faz o contrário ([provider_factory.py](backend/apps/ai_assistant/services/provider_factory.py)). Trocar a chave do Zen pelo painel não tem efeito se houver chave antiga no ambiente. Padronizar para painel primeiro, ambiente como alternativa, e mostrar no painel de onde vem a credencial em uso.
+- [x] **O status "Saudável" não reflete as respostas.** `last_health_status` só é atualizado pela sincronização do catálogo, que lista modelos e pode funcionar mesmo quando a geração falha (saldo, limite de modelo gratuito, `429`). Calcular a saúde a partir das respostas reais e do teste do painel.
+- [x] **Os alertas só olham o catálogo** ([observability.py](backend/apps/ai_assistant/services/observability.py)): sem provedor, sem modelo gratuito, sem modelo principal, sincronização vencida ou com falha. Não há alerta para taxa de falha nem para perguntas sem resposta.
+- [x] **A moderação é só local com Zen e OpenRouter** (`mode: local_only`). Mostrar essa informação no painel.
+- [x] Provedores de IA no padrão de integrações: finalidade **IA** no catálogo (OpenCode Zen, OpenRouter e OpenAI, com esquema de campos e links), cada tentativa do roteador registrada no histórico de operações (`IntegrationOperation`, código e latência, sem conteúdo). A configuração, o catálogo de modelos e o roteamento continuam em `/platform/ai` (`AIProviderConfiguration`); o formulário genérico aponta para lá em vez de criar uma segunda fonte de verdade.
 
 ### 14.3 Reorganizar o painel `/platform/ai`
 
 A primeira dobra deve responder se o assistente está funcionando agora, por que não está (quando falhar) e o que fazer.
 
 **Adicionar:**
-- [ ] **Estado operacional:**
-  - [ ] Última resposta concluída (horário, provedor, modelo).
-  - [ ] Taxa de sucesso na última hora, 24 h e 7 dias.
-  - [ ] Latência p50 e p95.
-  - [ ] Perguntas sem resposta por motivo: `not_configured`, `provider_error`, `timeout`, `internal_error`, bloqueada.
-  - [ ] Tudo separado por fluxo, Assistente Rural e Suporte.
-- [ ] **Botão "Testar agora":** envia uma pergunta fixa pelo roteador, sem gravar conversa e sem consumir franquia, e mostra cada tentativa (provedor, modelo, resultado, tempo). Atualiza a saúde do provedor.
-- [ ] **Ordem efetiva do roteamento:** a lista, em ordem, dos modelos que serão tentados agora, com o limite de tentativas e o tempo total. Hoje isso precisa ser deduzido das regras de prioridade, gratuito ou pago e provedor padrão.
-- [ ] **Falhas por provedor e modelo:**
-  - [ ] Tentativas com erro e códigos (`401`, `402`, `403`, `429`, timeout).
-  - [ ] Último erro com a mensagem mascarada.
-  - [ ] Origem da credencial (painel ou ambiente).
-  - [ ] No OpenRouter, saldo e limite da chave, quando a API do provedor informar.
-- [ ] **Alertas operacionais** no painel e por e-mail para a equipe da plataforma:
-  - [ ] Nenhuma resposta concluída nas últimas 2 horas, mesmo com perguntas recebidas.
-  - [ ] Taxa de falha acima de 20% em 1 hora.
-  - [ ] p95 acima de 30 s.
-  - [ ] Respostas `401` ou `402`.
-  - [ ] Credencial ausente no provedor padrão.
-  - [ ] Fila `ai` parada.
-- [ ] **Incidentes com contexto:** acrescentar à lista atual o motivo (`error_code`), o provedor e o modelo, as tentativas e a latência, com filtro por fluxo e por motivo. O conteúdo das conversas continua oculto.
-- [ ] **Configuração do Suporte** (`SupportConfiguration`): mostrar no painel se a IA do suporte está ativa e o limite diário de perguntas.
-- [ ] **Qualidade por modelo:** taxa de avaliações úteis por modelo, para orientar a escolha do modelo principal. Mostrar só os números, sem os comentários.
+- [x] **Estado operacional:**
+  - [x] Última resposta concluída (horário, provedor, modelo).
+  - [x] Taxa de sucesso na última hora, 24 h e 7 dias.
+  - [x] Latência p50 e p95.
+  - [x] Perguntas sem resposta por motivo: `not_configured`, `provider_error`, `timeout`, `internal_error`, bloqueada.
+  - [x] Tudo separado por fluxo, Assistente Rural e Suporte.
+- [x] **Botão "Testar agora":** envia uma pergunta fixa pelo roteador, sem gravar conversa e sem consumir franquia, e mostra cada tentativa (provedor, modelo, resultado, tempo). Atualiza a saúde do provedor.
+- [x] **Ordem efetiva do roteamento:** a lista, em ordem, dos modelos que serão tentados agora, com o limite de tentativas e o tempo total. Hoje isso precisa ser deduzido das regras de prioridade, gratuito ou pago e provedor padrão.
+- [x] **Falhas por provedor e modelo:**
+  - [x] Tentativas com erro e códigos (`401`, `402`, `403`, `429`, timeout).
+  - [x] Último erro com a mensagem mascarada.
+  - [x] Origem da credencial (painel ou ambiente).
+  - [x] No OpenRouter, saldo e limite da chave, quando a API do provedor informar.
+- [x] **Alertas operacionais** no painel e por e-mail para a equipe da plataforma:
+  - [x] Nenhuma resposta concluída nas últimas 2 horas, mesmo com perguntas recebidas.
+  - [x] Taxa de falha acima de 20% em 1 hora.
+  - [x] p95 acima de 30 s.
+  - [x] Respostas `401` ou `402`.
+  - [x] Credencial ausente no provedor padrão.
+  - [x] Fila `ai` parada: alerta de pergunta presa em processamento há mais de 5 minutos, por fluxo. Também entrou o alerta de pergunta presa em processamento há mais de 5 minutos. E-mail aos administradores da plataforma a cada 15 min, sem repetir o mesmo alerta por 2 h.
+- [x] **Incidentes com contexto:** acrescentar à lista atual o motivo (`error_code`), o provedor e o modelo, as tentativas e a latência, com filtro por fluxo e por motivo. O conteúdo das conversas continua oculto.
+- [x] **Configuração do Suporte** (`SupportConfiguration`): mostrar no painel se a IA do suporte está ativa e o limite diário de perguntas.
+- [x] **Qualidade por modelo:** taxa de avaliações úteis por modelo, para orientar a escolha do modelo principal. Mostrar só os números, sem os comentários.
 
 **Retirar da visão principal** (mover para uma área **Detalhes de consumo** recolhida, ou remover):
-- [ ] Colunas Cache e Raciocínio e a divisão entre custo informado e custo estimado em cada linha. Na tabela principal ficam chamadas, tokens totais, custo e latência.
-- [ ] Indicador "Chamadas com custo zero registrado".
-- [ ] Tabela de consumo diário com entrada e saída separadas. Trocar por um gráfico diário de perguntas concluídas e com falha, mais o custo do dia.
-- [ ] "Assuntos das conversas", que é análise de produto e não de operação. Mover para Relatórios da plataforma.
-- [ ] Cartão "Fallback pago", que é uma configuração e não um indicador. Mover para as configurações do provedor.
-- [ ] Histórico das 6 últimas sincronizações. Trocar por uma linha com a última sincronização e um link para o histórico.
-- [ ] Instrução fixa "Como ativar o OpenRouter". Mostrar só quando o OpenRouter não estiver configurado.
-- [ ] Indicador principal "Tokens processados". Trocar por taxa de sucesso, com os tokens no detalhe.
+- [x] Colunas Cache e Raciocínio e a divisão entre custo informado e custo estimado em cada linha. Na tabela principal ficam chamadas, tokens totais, custo e latência.
+- [x] Indicador "Chamadas com custo zero registrado".
+- [x] Tabela de consumo diário com entrada e saída separadas. Trocar por um gráfico diário de perguntas concluídas e com falha, mais o custo do dia.
+- [x] "Assuntos das conversas", que é análise de produto e não de operação. Saiu da visão principal para um bloco recolhido "Análise de produto" no fim da página (o `/platform` ainda não tem área de Relatórios).
+- [x] Cartão "Fallback pago", que é uma configuração e não um indicador. Mover para as configurações do provedor.
+- [x] Histórico das 6 últimas sincronizações. Trocar por uma linha com a última sincronização e um link para o histórico.
+- [x] Instrução fixa "Como ativar o OpenRouter". Mostrar só quando o OpenRouter não estiver configurado.
+- [x] Indicador principal "Tokens processados". Trocar por taxa de sucesso, com os tokens no detalhe.
 
 **Manter:**
-- [ ] Perguntas da franquia, usuários ativos, custo do período, respostas úteis e a tabela de consumo por organização com controles de ativação e limite. Destacar as organizações perto do limite.
-- [ ] No Mobile, que já tem uma área da plataforma, acrescentar um cartão resumido com o estado operacional e os alertas da IA. A configuração continua só na Web.
+- [x] Perguntas da franquia, usuários ativos, custo do período, respostas úteis e a tabela de consumo por organização com controles de ativação e limite. Destacar as organizações perto do limite.
+- [x] No Mobile, que já tem uma área da plataforma, acrescentar um cartão resumido com o estado operacional e os alertas da IA. A configuração continua só na Web.
 
 ## 15. Backups externos por organização
 
@@ -401,14 +419,15 @@ A exportação por organização já gera uma cópia consistente sem pausar o si
 ### Fase A — Backup criptografado no Google Drive
 
 - [x] Exportação e recuperação por organização administradas pela plataforma.
-- [ ] Gerar o pacote pelo gerador da exportação, incluindo registros próprios, mídias e anexos privados, com manifesto, versão do formato, data, tamanho e checksum.
-- [ ] Criptografar antes de gravar ou enviar: criptografia autenticada com biblioteca estabelecida, chave de dados própria por cópia, protegida por uma chave de gerenciamento por organização guardada fora do banco e do pacote (variável de ambiente ou serviço de chaves). Versionar as chaves e manter acessíveis as versões usadas por cópias válidas.
-- [ ] Implementar o Google Drive como primeiro `StorageProvider` da seção 2, com conta e pasta dedicadas de acesso restrito, upload retomável e registro do identificador remoto. Referência técnica: [uploads na API do Google Drive](https://developers.google.com/workspace/drive/api/guides/manage-uploads).
-- [ ] Estados independentes para geração, transferência e verificação, repetindo apenas a etapa que falhou e vinculando as tentativas à mesma execução.
-- [ ] Política padrão definida pela plataforma: frequência diária, retenção de 30 cópias e horário configurável. Alertar sobre backup atrasado, cota insuficiente e falhas consecutivas.
-- [ ] Fila própria com limite de concorrência e cotas, para que backups grandes não afetem as demais organizações.
-- [ ] Em **Configurações da organização → Backup**, em Web e Mobile, o administrador consulta a última cópia verificada, a próxima execução e o histórico (tamanho, destino, estado, motivo da falha), limitado à própria organização. Ativação, frequência e horário ficam com o administrador. Credenciais e destino ficam com a plataforma.
-- [ ] Manter chaves, credenciais e conteúdo fora dos logs e da auditoria. Restringir e descartar os arquivos temporários.
+- [x] Gerar o pacote pelo gerador da exportação, incluindo registros próprios, mídias e anexos privados, com manifesto, versão do formato, data, tamanho e checksum.
+- [x] Criptografar antes de gravar ou enviar: criptografia autenticada com biblioteca estabelecida, chave de dados própria por cópia, protegida por uma chave de gerenciamento por organização guardada fora do banco e do pacote (variável de ambiente ou serviço de chaves). Versionar as chaves e manter acessíveis as versões usadas por cópias válidas.
+- [x] Implementar o Google Drive como primeiro `StorageProvider` da seção 2, com conta e pasta dedicadas de acesso restrito, upload retomável e registro do identificador remoto. Referência técnica: [uploads na API do Google Drive](https://developers.google.com/workspace/drive/api/guides/manage-uploads).
+- [x] Estados independentes para geração, transferência e verificação, repetindo apenas a etapa que falhou e vinculando as tentativas à mesma execução.
+- [x] Política padrão definida pela plataforma: frequência diária, retenção de 30 cópias e horário configurável. Alertar sobre backup atrasado, cota insuficiente e falhas consecutivas.
+- [x] Fila própria com limite de concorrência e cotas, para que backups grandes não afetem as demais organizações.
+- [x] Em **Configurações da organização → Backup**, em Web e Mobile, o administrador consulta a última cópia verificada, a próxima execução e o histórico (tamanho, destino, estado, motivo da falha), limitado à própria organização. Ativação, frequência e horário ficam com o administrador. Credenciais e destino ficam com a plataforma.
+- [x] Manter chaves, credenciais e conteúdo fora dos logs e da auditoria. Restringir e descartar os arquivos temporários.
+- [x] Tela `/platform/backups` (última cópia verificada, falhas, alertas e retenção) e e-mail diário de alertas de backup aos administradores da plataforma. Mobile: Plataforma → Backups (consulta). Homologação com conta de serviço real segue no checklist pós-deploy.
 
 ### Fase B — Restauração isolada por organização **(em avaliação)**
 

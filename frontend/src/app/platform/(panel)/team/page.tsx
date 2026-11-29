@@ -57,9 +57,9 @@ export default function PlatformTeamPage() {
   };
 
   return <>
-    <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
-      <div><div className="platform-label mb-2">Segurança interna</div><h1 className="h2 fw-bold mb-1">Equipe da plataforma</h1><p className="text-muted mb-0">Gerencie funções, acesso, sessões e exigência de MFA.</p></div>
-      <button className="btn btn-dark d-flex align-items-center gap-2" onClick={() => setEditing(null)}><Plus size={17} />Novo membro</button>
+    <div className="platform-page-header">
+      <div><div className="platform-label">Segurança interna</div><h1>Equipe da plataforma</h1><p>Gerencie funções, acesso, sessões e exigência de MFA.</p></div>
+      <div className="platform-actions"><button className="btn btn-dark" onClick={() => setEditing(null)}><Plus size={17} />Novo membro</button></div>
     </div>
     <div className="row g-3 mb-4">
       <div className="col-sm-4"><Metric label="Membros" value={data?.count || 0} icon={UserCog} /></div>

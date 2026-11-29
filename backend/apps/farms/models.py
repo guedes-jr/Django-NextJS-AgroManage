@@ -187,3 +187,58 @@ class FarmAssetImplement(BaseModel):
     @property
     def owner_id(self):
         return self.asset.created_by_id
+
+
+class QrLabel(BaseModel):
+    """Printed label for a tank, equipment or batch. The QR only carries an opaque token: the item
+    is resolved on the server, after the session, organization and permission checks."""
+
+    class Kind(models.TextChoices):
+        TANK = "tank", "Tanque"
+        ASSET = "asset", "Equipamento"
+        BATCH = "batch", "Lote"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Ativa"
+        REVOKED = "revoked", "Revogada"
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="qr_labels")
+    farm = models.ForeignKey(Farm, on_delete=models.CASCADE, related_name="qr_labels")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    object_id = models.UUIDField(db_index=True)
+    label = models.CharField(max_length=200, help_text="Identificação impressa na etiqueta.")
+    token = models.CharField(max_length=40, unique=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    replaced_by = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    revoke_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [models.UniqueConstraint(fields=["kind", "object_id"], condition=models.Q(status="active"), name="unique_active_qr_label")]
+
+
+class FieldInspection(BaseModel):
+    """Inspection or failure report for equipment or a batch, usually opened from a QR label."""
+
+    class Result(models.TextChoices):
+        OK = "ok", "Sem problemas"
+        ATTENTION = "attention", "Requer atenção"
+        FAILURE = "failure", "Falha"
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="field_inspections")
+    farm = models.ForeignKey(Farm, on_delete=models.PROTECT, related_name="field_inspections")
+    kind = models.CharField(max_length=10, choices=[("asset", "Equipamento"), ("batch", "Lote")])
+    asset = models.ForeignKey("farms.FarmAsset", null=True, blank=True, on_delete=models.PROTECT, related_name="inspections")
+    batch = models.ForeignKey("livestock.AnimalBatch", null=True, blank=True, on_delete=models.PROTECT, related_name="field_inspections")
+    date = models.DateField()
+    result = models.CharField(max_length=10, choices=Result.choices)
+    notes = models.TextField(blank=True)
+    qr_label = models.ForeignKey(QrLabel, null=True, blank=True, on_delete=models.SET_NULL, related_name="inspections")
+    request_key = models.UUIDField(null=True, blank=True, unique=True)
+    created_by = models.ForeignKey("accounts.User", on_delete=models.PROTECT, related_name="+")
+
+    class Meta(BaseModel.Meta):
+        ordering = ["-date", "-created_at"]
+        constraints = [models.CheckConstraint(condition=(models.Q(kind="asset", asset__isnull=False, batch__isnull=True) | models.Q(kind="batch", batch__isnull=False, asset__isnull=True)), name="field_inspection_single_target")]

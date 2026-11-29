@@ -8,9 +8,10 @@ import type { z } from 'zod';
 import type { MessageKey } from '../../i18n/messages';
 import { authError, type AuthFailure } from '../../services/authApi';
 import { AppLoading } from '../../components/AppLoading';
-import { isOnboarding, isSuspended, isTrialExpired, newPasswordSchema } from './contracts';
+import { isOnboarding, isOrganizationSetupPending, isSuspended, isTrialExpired, newPasswordSchema } from './contracts';
 import { FirstAccessScreen } from '../onboarding/FirstAccessScreen';
 import { SubscribeScreen } from '../onboarding/SubscribeScreen';
+import { OrganizationSetupScreen } from '../onboarding/OrganizationSetupScreen';
 import { useAuth } from './AuthProvider';
 import { LoginScreen } from './LoginScreen';
 import { SuspendedPaymentScreen } from '../billing/SuspendedPaymentScreen';
@@ -49,6 +50,8 @@ export function SessionScreen() {
   // First access pending (segments, price, terms) or free trial over: that screen replaces the whole app.
   if (state.status === 'signedIn' && !state.session.user.force_password_change && isOnboarding(state.session.user)) return <FirstAccessScreen />;
   if (state.status === 'signedIn' && !state.session.user.force_password_change && isTrialExpired(state.session.user)) return <SubscribeScreen />;
+  // Optional setup step for the founder after the first access (save or postpone).
+  if (state.status === 'signedIn' && !state.session.user.force_password_change && isOrganizationSetupPending(state.session.user)) return <OrganizationSetupScreen />;
   // Platform team: the backoffice routes (no organization).
   if (state.status === 'platform' && !state.session.user.force_password_change) return <Redirect href="/platform" />;
   if (state.status === 'signedIn' && !state.session.user.force_password_change) return <HomeScreen key={state.session.user.id + state.session.organization.id} session={state.session} />;

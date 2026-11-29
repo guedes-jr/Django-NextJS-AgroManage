@@ -186,17 +186,23 @@ def _customer(organization):
 
 
 def _payment_method(gateway, chosen=""):
-    """The customer's preferred method when the gateway supports it, else the configured default."""
-    for preferred in (chosen, getattr(settings, "BILLING_DEFAULT_PAYMENT_METHOD", "any")):
-        if preferred and preferred in gateway.supported_methods:
+    """The customer's preferred method when enabled in the gateway, else the first enabled one."""
+    from .gateways.base import PaymentGatewayError
+    from .gateways.registry import enabled_methods
+
+    enabled = enabled_methods(gateway)
+    if not enabled:
+        raise PaymentGatewayError("Nenhuma forma de pagamento habilitada no gateway.")
+    for preferred in (chosen, getattr(settings, "BILLING_DEFAULT_PAYMENT_METHOD", "")):
+        if preferred and preferred in enabled:
             return preferred
-    return gateway.supported_methods[0]
+    return enabled[0]
 
 
 def charge_invoice(invoice):
     """Create the gateway charge of an open invoice once. Returns the pending Payment or None."""
     from .gateways.base import PaymentGatewayError
-    from .gateways.registry import get_default_gateway
+    from .gateways.registry import gateway_for
     from .gateways.base import GatewayChargeRequest
 
     if invoice.status not in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} or invoice.total <= invoice.amount_paid:
@@ -205,10 +211,10 @@ def charge_invoice(invoice):
     if existing:
         return existing
     try:
-        gateway = get_default_gateway()
+        gateway = gateway_for(invoice.organization)
+        method = _payment_method(gateway, getattr(invoice.subscription, "preferred_payment_method", "") if invoice.subscription_id else "")
     except PaymentGatewayError:
         return None
-    method = _payment_method(gateway, getattr(invoice.subscription, "preferred_payment_method", "") if invoice.subscription_id else "")
     amount = invoice.total - invoice.amount_paid
     payment = Payment.objects.create(invoice=invoice, organization_id=invoice.organization_id, amount=amount, currency=invoice.currency,
                                      status=Payment.Status.PENDING, payment_method=method, provider=gateway.provider_code)
@@ -216,7 +222,8 @@ def charge_invoice(invoice):
         result = gateway.create_charge(GatewayChargeRequest(
             reference=invoice.number, idempotency_key=invoice.number, amount=amount, currency=invoice.currency,
             customer=_customer(invoice.organization), payment_method=method,
-            metadata={"description": f"Fazenda+ — fatura {invoice.number}", "due_date": str(max(invoice.due_date, timezone.localdate()))},
+            metadata={"description": f"Fazenda+ — fatura {invoice.number}", "due_date": str(max(invoice.due_date, timezone.localdate())),
+                      "notification_url": f"{(settings.BILLING_WEBHOOK_BASE_URL or settings.FRONTEND_URL).rstrip('/')}/api/v1/public/billing/webhooks/{gateway.provider_code}/"},
         ))
     except PaymentGatewayError as exc:
         PaymentAttempt.objects.create(payment=payment, succeeded=False, error_message=str(exc)[:2000])
@@ -330,6 +337,10 @@ def payment_options(invoice, method):
     configuration = PaymentGatewayConfiguration.objects.filter(provider=payment.provider, is_enabled=True).first()
     if configuration is None:
         raise PaymentGatewayError("Pagamento online indisponível no momento. Fale com o suporte.")
+    gateway = gateway_registry.create(configuration)
+    from .gateways.registry import enabled_methods
+    if method not in enabled_methods(gateway):
+        raise PaymentGatewayError("Esta forma de pagamento não está disponível.")
     tomorrow = timezone.localdate() + timedelta(days=1)
-    options = gateway_registry.create(configuration).payment_options(payment.external_id, method, due_date=tomorrow)
+    options = gateway.payment_options(payment.external_id, method, due_date=tomorrow)
     return {**options, "invoice_id": str(invoice.pk), "number": invoice.number, "amount": str(invoice.total - invoice.amount_paid)}

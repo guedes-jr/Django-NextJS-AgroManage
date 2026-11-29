@@ -507,6 +507,9 @@ Worker Celery e agendador Celery Beat:
 ```bash
 sudo cp /var/www/agromanage/infra/systemd/agromanage-celery.service /etc/systemd/system/
 sudo cp /var/www/agromanage/infra/systemd/agromanage-celery-beat.service /etc/systemd/system/
+# Filas dedicadas: respostas do Assistente IA e backups externos
+sudo cp /var/www/agromanage/infra/systemd/agromanage-celery-ai.service /etc/systemd/system/
+sudo cp /var/www/agromanage/infra/systemd/agromanage-celery-backups.service /etc/systemd/system/
 ```
 
 O worker executa as tarefas assíncronas. O Beat deve possuir apenas uma instância ativa e
@@ -520,10 +523,12 @@ sudo systemctl enable agromanage-backend
 sudo systemctl enable agromanage-frontend
 sudo systemctl enable agromanage-celery
 sudo systemctl enable agromanage-celery-beat
+sudo systemctl enable agromanage-celery-ai agromanage-celery-backups
 sudo systemctl start agromanage-backend
 sudo systemctl start agromanage-frontend
 sudo systemctl start agromanage-celery
 sudo systemctl start agromanage-celery-beat
+sudo systemctl start agromanage-celery-ai agromanage-celery-backups
 ```
 
 ---
@@ -561,6 +566,8 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # The AI assistant answers within AI_TOTAL_TIMEOUT_SECONDS (40 s); keep a margin above it.
+        proxy_read_timeout 75s;
     }
 
     location /admin/ {

@@ -1,7 +1,10 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
+
+from apps.integrations.contracts.payments import METHODS, PaymentProvider
+from apps.integrations.fields import Field
 
 
 @dataclass(frozen=True)
@@ -26,17 +29,39 @@ class PaymentGatewayError(Exception):
     pass
 
 
-class BasePaymentGateway(ABC):
+FIELD_LABELS = {
+    "api_key": "Chave de API", "webhook_token": "Token do webhook", "client_id": "Client ID",
+    "client_secret": "Client Secret", "certificate_pem": "Certificado (PEM)", "private_key_pem": "Chave privada (PEM)",
+    "webhook_secret": "Segredo do webhook", "pix_key": "Chave Pix recebedora",
+}
+METHOD_LABELS = dict(METHODS)
+
+
+class BasePaymentGateway(PaymentProvider):
+    """Payment gateway on the shared payments contract (``apps.integrations``)."""
+
     provider_code = "base"
     display_name = "Gateway base"
     credential_fields: tuple[str, ...] = ()
     supported_methods: tuple[str, ...] = ()
     # Non-secret settings required before the gateway can become the default (e.g. receiver PIX key).
     settings_fields: tuple[str, ...] = ()
+    # Fields used only by some methods: {"pix_key": ("pix",)}.
+    field_methods: dict[str, tuple[str, ...]] = {}
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.code = cls.provider_code
+        methods = tuple((method, METHOD_LABELS[method]) for method in cls.supported_methods if method in METHOD_LABELS)
+        cls.fields = (
+            Field("methods", "Modalidades habilitadas", kind="multiselect", is_option=True, choices=methods),
+            *(Field(key, FIELD_LABELS.get(key, key), kind="secret", depends_on={"methods": cls.field_methods[key]} if key in cls.field_methods else {}) for key in cls.credential_fields),
+            *(Field(key, FIELD_LABELS.get(key, key), depends_on={"methods": cls.field_methods[key]} if key in cls.field_methods else {}) for key in cls.settings_fields),
+        )
 
     def __init__(self, configuration):
-        self.configuration = configuration
-        self.credentials = configuration.get_credentials()
+        super().__init__(configuration)
+        self.credentials = self.secrets
 
     def validate_configuration(self):
         missing = [field for field in self.credential_fields if not self.credentials.get(field)]

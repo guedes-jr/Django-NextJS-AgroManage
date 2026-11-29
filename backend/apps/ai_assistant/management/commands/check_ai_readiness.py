@@ -34,14 +34,11 @@ class Command(BaseCommand):
             default_provider in PROVIDER_FACTORIES,
             default_provider,
         )
-        credential_ok = bool(provider and provider.get_api_key()) or (
-            bool(settings.OPENCODE_ZEN_API_KEY)
-            if default_provider == "opencode_zen"
-            else bool(settings.OPENROUTER_API_KEY)
-            if default_provider == "openrouter"
-            else bool(settings.OPENAI_API_KEY)
-        )
-        check("Credencial", credential_ok, "configurada" if credential_ok else "ausente")
+        from apps.ai_assistant.services.provider_factory import resolve_credential
+
+        credential, source = resolve_credential(default_provider)
+        credential_ok = bool(credential)
+        check("Credencial", credential_ok, f"configurada ({'painel' if source == 'panel' else 'ambiente'})" if credential_ok else "ausente")
 
         provider = provider or AIProviderConfiguration.objects.filter(
             provider=default_provider, is_enabled=True

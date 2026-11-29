@@ -244,6 +244,22 @@ if run_sudo systemctl cat "$CELERY_BEAT_SERVICE" >/dev/null 2>&1; then
 else
   echo "[AVISO] Serviço $CELERY_BEAT_SERVICE não instalado. A sincronização semanal da IA não será executada."
 fi
+# Dedicated queues (plan sections 14 and 15): install the unit from the repository when missing, then restart.
+for QUEUE_SERVICE in agromanage-celery-ai agromanage-celery-backups; do
+  UNIT_SOURCE="$PROJECT_DIR/infra/systemd/$QUEUE_SERVICE.service"
+  if ! run_sudo systemctl cat "$QUEUE_SERVICE" >/dev/null 2>&1 && [ -f "$UNIT_SOURCE" ]; then
+    if run_sudo cp "$UNIT_SOURCE" "/etc/systemd/system/$QUEUE_SERVICE.service" && run_sudo systemctl daemon-reload && run_sudo systemctl enable "$QUEUE_SERVICE"; then
+      echo "[DEPLOY] Serviço $QUEUE_SERVICE instalado."
+    else
+      echo "[AVISO] Não foi possível instalar $QUEUE_SERVICE (permita 'cp' e 'systemctl enable' no sudoers ou instale manualmente)."
+    fi
+  fi
+  if run_sudo systemctl cat "$QUEUE_SERVICE" >/dev/null 2>&1; then
+    run_sudo systemctl restart "$QUEUE_SERVICE"
+  else
+    echo "[AVISO] Serviço $QUEUE_SERVICE não instalado. Mantenha AI_QUEUE_ENABLED=false; backups externos ficarão na fila."
+  fi
+done
 run_sudo systemctl reload nginx
 
 echo "[DEPLOY] Aguardando serviços subirem..."

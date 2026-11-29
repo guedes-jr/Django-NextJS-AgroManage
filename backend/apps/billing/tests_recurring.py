@@ -112,7 +112,7 @@ class GatewayChargeTests(RecurringBillingTests.__base__):
     def test_charge_once_then_webhook_settles_and_repeats_are_ignored(self, create_charge):
         create_charge.return_value = GatewayResult(external_id="pay_9", status="pending", raw={"invoiceUrl": "https://asaas/i/pay_9"})
         payment = charge_invoice(self.invoice)
-        self.assertEqual((payment.provider, payment.external_id, payment.payment_method), ("asaas", "pay_9", "any"))
+        self.assertEqual((payment.provider, payment.external_id, payment.payment_method), ("asaas", "pay_9", "pix"))  # first enabled method; "any" is never offered
         self.assertEqual(payment.metadata["payment_url"], "https://asaas/i/pay_9")
         self.assertEqual(charge_invoice(self.invoice).pk, payment.pk)
         self.assertEqual(create_charge.call_count, 1)
@@ -236,3 +236,45 @@ class SuspendedSubscriptionTests(APITestCase):
         PlatformStaffProfile.objects.create(user=staff, role="platform_admin")
         self.login(staff)
         self.assertNotEqual(self.client.get(reverse("platform-organization-list")).status_code, 402)
+
+
+class GatewayAssignmentTests(APITestCase):
+    def setUp(self):
+        from apps.organizations.models import Organization
+
+        self.org = Organization.objects.create(name="Atribuição", slug="atribuicao-gateway")
+        self.asaas = PaymentGatewayConfiguration.objects.get(provider="asaas")
+        self.asaas.set_credentials({"api_key": "k", "webhook_token": "w"})
+        self.asaas.is_enabled, self.asaas.is_default = True, True
+        self.asaas.options = {"methods": ["pix", "credit_card"]}
+        self.asaas.save()
+        self.efi = PaymentGatewayConfiguration.objects.get(provider="gerencianet")
+        self.subscription = Subscription.objects.filter(organization=self.org).first() or Subscription.objects.create(
+            organization=self.org, plan=Plan.objects.first() or Plan.objects.create(name="Plano", code="plano-gw"), started_at=timezone.now())
+
+    def test_default_gateway_and_only_enabled_methods(self):
+        from .gateways.registry import enabled_methods_for, gateway_for
+        from .onboarding import set_payment_method
+        from rest_framework.exceptions import ValidationError
+
+        self.assertEqual(gateway_for(self.org).provider_code, "asaas")
+        self.assertEqual(enabled_methods_for(self.org), ("pix", "credit_card"))
+        with self.assertRaises(ValidationError):
+            set_payment_method(self.subscription, "boleto")
+        self.assertEqual(set_payment_method(self.subscription, "credit_card").preferred_payment_method, "credit_card")
+
+    def test_assigned_gateway_wins_while_enabled(self):
+        from .gateways.registry import gateway_for
+
+        self.efi.set_credentials({"client_id": "c", "client_secret": "s", "certificate_pem": "x", "private_key_pem": "y", "webhook_secret": "w"})
+        self.efi.settings = {"pix_key": "chave"}
+        self.efi.is_enabled = True
+        self.efi.save()
+        self.subscription.payment_gateway_id = self.efi.pk
+        self.subscription.save(update_fields=["payment_gateway"])
+        self.org.refresh_from_db()
+        self.assertEqual(gateway_for(self.org).provider_code, "gerencianet")
+        self.efi.is_enabled = False
+        self.efi.save()
+        self.org.refresh_from_db()
+        self.assertEqual(gateway_for(self.org).provider_code, "asaas")

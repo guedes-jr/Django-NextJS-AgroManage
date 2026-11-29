@@ -24,6 +24,7 @@ def category_policy(category):
     policy = NotificationCategoryPolicy.objects.filter(category=category).first()
     return policy or NotificationCategoryPolicy(
         category=category, enabled=category != NotificationCategory.MARKETING,
+        push_enabled=category != NotificationCategory.MARKETING,
         whatsapp_enabled=category in (NotificationCategory.ANIMAL_CYCLE, NotificationCategory.ANIMAL, NotificationCategory.STOCK, NotificationCategory.AGENDA),
     )
 
@@ -33,6 +34,7 @@ def channel_allowed(notification, channel, policy=None):
     return policy.enabled and {
         "email": policy.email_enabled,
         "web_push": policy.push_enabled,
+        "mobile_push": policy.push_enabled,
         "telegram": policy.telegram_enabled,
         "whatsapp_web": policy.whatsapp_enabled,
     }.get(channel, False)

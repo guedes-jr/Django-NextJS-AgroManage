@@ -2,13 +2,15 @@
 
 import WhatsAppContactOptions from "@/components/auth/WhatsAppContactOptions";
 import SegmentFeaturesPanel from "@/components/settings/SegmentFeaturesPanel";
+import { BackupPanel } from "@/components/settings/BackupPanel";
 import type { Member } from "@/services/memberService";
 import { MembersPanel } from "@/components/settings/MembersPanel";
 import { SubscriptionPanel, type PriceBreakdown } from "@/components/settings/SubscriptionPanel";
 
 import { useState, useEffect, useMemo } from "react";
 import { 
-  Building2, 
+  Building2,
+  DatabaseBackup,
   Users, 
   CreditCard, 
   ShieldCheck, 
@@ -103,7 +105,7 @@ type ChangePreview = { quote: { public_token: string; billing_cycle: "monthly" |
   removed_segments?: { segment_code: string; segment_name: string; finance: { count: number; revenue: string; expense: string } }[];
   requires_finance_confirmation?: boolean };
 
-type Tab = "organization" | "members" | "subscription" | "security" | "preferences" | "segmentFeatures";
+type Tab = "organization" | "members" | "subscription" | "security" | "preferences" | "segmentFeatures" | "backup";
 
 interface CurrentUser {
   id: string;
@@ -188,7 +190,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>(() => {
     if (typeof window === "undefined") return "organization";
     const requested = new URLSearchParams(window.location.search).get("tab");
-    return (["organization", "members", "subscription", "security", "preferences", "segmentFeatures"] as const).find(tab => tab === requested) || "organization";
+    return (["organization", "members", "subscription", "security", "preferences", "segmentFeatures", "backup"] as const).find(tab => tab === requested) || "organization";
   });
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(() => getStoredCurrentUser());
   const [org, setOrg] = useState<Organization | null>(null);
@@ -689,6 +691,7 @@ export default function SettingsPage() {
     { id: "members", label: t("settings.tabs.members"), description: "settings.tabDesc.members", icon: Users },
     { id: "subscription", label: t("settings.tabs.subscription"), description: "settings.tabDesc.subscription", icon: CreditCard },
     { id: "segmentFeatures", label: t("settings.tabs.segmentFeatures"), description: "settings.tabDesc.segmentFeatures", icon: SlidersHorizontal },
+    ...(currentUser?.role === "admin" ? [{ id: "backup" as const, label: t("settings.tabs.backup"), description: "settings.tabDesc.backup" as TranslationKey, icon: DatabaseBackup }] : []),
     { id: "preferences", label: t("settings.tabs.preferences"), description: "settings.tabDesc.preferences", icon: Settings },
     { id: "security", label: t("settings.tabs.security"), description: "settings.tabDesc.security", icon: ShieldCheck },
   ];
@@ -998,6 +1001,8 @@ export default function SettingsPage() {
                 {activeTab === "members" && <MembersPanel embedded />}
 
                 {activeTab === "segmentFeatures" && <SegmentFeaturesPanel />}
+
+                {activeTab === "backup" && currentUser?.role === "admin" && <BackupPanel />}
 
                 {/* --- Preferences Tab --- */}
                 {activeTab === "preferences" && (

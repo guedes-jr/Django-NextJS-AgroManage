@@ -79,9 +79,9 @@ export default function PlatformAuditPage() {
   };
 
   return <>
-    <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
-      <div><div className="platform-label mb-2">Governança e segurança</div><h1 className="h2 fw-bold mb-1">Central de Auditoria</h1><p className="text-muted mb-0">Histórico imutável das ações realizadas no backoffice.</p></div>
-      <button className="btn btn-outline-dark d-flex align-items-center gap-2" onClick={exportCsv} disabled={exporting}><Download size={17} />{exporting ? "Exportando..." : "Exportar CSV"}</button>
+    <div className="platform-page-header">
+      <div><div className="platform-label">Governança e segurança</div><h1>Central de Auditoria</h1><p>Histórico imutável das ações realizadas no backoffice.</p></div>
+      <div className="platform-actions"><button className="btn btn-outline-dark" onClick={exportCsv} disabled={exporting}><Download size={17} />{exporting ? "Exportando..." : "Exportar CSV"}</button></div>
     </div>
 
     <form className="platform-card p-3 mb-3" onSubmit={applyFilters}>

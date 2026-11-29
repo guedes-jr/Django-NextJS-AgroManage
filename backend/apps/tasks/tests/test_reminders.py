@@ -19,7 +19,7 @@ class AgendaReminderTests(APITestCase):
         NotificationCategoryPolicy.objects.update_or_create(category="agenda",defaults={"enabled":True,"whatsapp_enabled":True,"group_similar_minutes":0})
 
     def scheduled(self,**kwargs):
-        return Task.objects.create(**dict({"organization":self.org,"created_by":self.user,"title":"Visita técnica","event_kind":"appointment","due_date":timezone.localdate()+timedelta(days=1),"start_time":"10:00","whatsapp_remind_at":self.now-timedelta(minutes=1)},**kwargs))
+        return Task.objects.create(**dict({"organization":self.org,"created_by":self.user,"reminder_channels":["whatsapp"],"title":"Visita técnica","event_kind":"appointment","due_date":timezone.localdate()+timedelta(days=1),"start_time":"10:00","whatsapp_remind_at":self.now-timedelta(minutes=1)},**kwargs))
 
     def test_create_event_and_validate_schedule(self):
         tomorrow=(timezone.localdate()+timedelta(days=1)).isoformat()
@@ -109,3 +109,35 @@ class AgendaReminderTests(APITestCase):
         local=timezone.localtime(self.now)-timedelta(minutes=1)
         self.scheduled(start_time=local.time().replace(tzinfo=None),due_date=local.date())
         self.assertEqual(collect_reminders(),1)
+
+
+from django.test import override_settings  # noqa: E402
+
+
+@override_settings(TELEGRAM_BOT_USERNAME="agro_lembretes_bot", TELEGRAM_BOT_TOKEN="123:fake", TELEGRAM_WEBHOOK_SECRET="s",
+                   TELEGRAM_DELIVERY_ENABLED=True, TELEGRAM_PILOT_ORGANIZATIONS=["agenda-telegram"])
+class TelegramReminderTests(APITestCase):
+    def setUp(self):
+        from apps.notifications.models import TelegramConnection
+
+        self.org = Organization.objects.create(name="Agenda Telegram", slug="agenda-telegram")
+        self.user = get_user_model().objects.create_user(email="tg-reminder@example.invalid", password="test", role="manager", organization=self.org, receive_system_alerts=True)
+        TelegramConnection.objects.create(user=self.user, bot_username="agro_lembretes_bot", chat_id=555)
+        NotificationCategoryPolicy.objects.update_or_create(category="agenda", defaults={"enabled": True, "telegram_enabled": True, "group_similar_minutes": 0})
+
+    def test_telegram_reminder_is_offered_scheduled_and_sent_with_generic_text(self):
+        from apps.notifications.telegram_delivery import dispatch_telegram_delivery
+
+        self.client.force_authenticate(self.user)
+        self.assertTrue(self.client.get("/api/v1/tasks/agenda-options/").json()["reminder_channels"]["telegram"])
+        task = Task.objects.create(organization=self.org, created_by=self.user, title="Vacinar lote", due_date=timezone.localdate() + timedelta(days=1),
+                                   start_time="09:00", whatsapp_remind_at=timezone.now() - timedelta(minutes=1), reminder_channels=["telegram"])
+        self.assertEqual(collect_reminders(), 1)
+        task.refresh_from_db()
+        delivery = task.reminder_notification.deliveries.get(channel="telegram")
+        with patch("apps.notifications.telegram_delivery._send_message", return_value=("sent", "", None)) as send:
+            dispatch_telegram_delivery(delivery.pk)
+        self.assertEqual(send.call_args.args[:2], (555, "/home/agenda"))
+        self.assertTrue(send.call_args.kwargs["reminder"])
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, "sent")
