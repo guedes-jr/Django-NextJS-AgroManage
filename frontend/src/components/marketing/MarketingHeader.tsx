@@ -24,6 +24,7 @@ export function MarketingHeader({ home = false }: { home?: boolean }) {
         <Link href="/recursos" onClick={() => setOpen(false)}>{t("resources")}</Link>
         <Link href="/assinatura" onClick={() => setOpen(false)}>{t("plans")}</Link>
         <Link href={home ? "/#como-funciona" : "/conteudos"} onClick={() => setOpen(false)}>{home ? t("landing.howItWorks") : t("content")}</Link>
+        <Link href="/ajuda" onClick={() => setOpen(false)}>{t("docs")}</Link>
         <Link href="/contato" onClick={() => setOpen(false)}>{t("contact")}</Link>
         <Link href="/login" className="nav-login" onClick={() => setOpen(false)}>{t("login")}</Link>
         <Link href="/contato" className="marketing-button primary small" onClick={() => setOpen(false)}>{clarityCta ? t("farmCta") : t("requestDemo")}{home && <ArrowRight size={16} aria-hidden="true"/>}</Link>
