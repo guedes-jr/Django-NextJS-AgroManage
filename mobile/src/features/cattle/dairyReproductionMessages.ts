@@ -2,6 +2,12 @@ import type {Language} from '../../i18n/messages';
 import type {DairyAction,DairySituation,DairyStepKind} from './dairyReproductionContracts';
 
 const pt={
+  externalSemen:'Serviço terceirizado',stockSemen:'Sêmen do meu estoque',semenSource:'Origem do sêmen',
+  summary:'Resumo',launch:'Lançar procedimentos',browse:'Consultar animais',
+  pickAnimal:'1. Animal',chooseProcedure:'2. O que você vai fazer?',showProcedures:'Ver procedimentos',selectAnimal:'Selecionar animal',
+  pickHint:'Busque pelo brinco ou nome e selecione um ou mais animais do segmento leiteiro.',
+  sameFarm:'Selecione animais da mesma fazenda.',mixed:'Os animais estão em situações diferentes. Veja as opções disponíveis para todos.',
+  noCommon:'Nenhum procedimento coletivo está disponível para todos os animais selecionados.',
   scope:'Só animais com finalidade leite. Corte e dupla finalidade não entram na reprodução leiteira.',
   pregnancyRate:'Taxa de prenhez',lactating:'Vacas lactantes',dry:'Vacas secas',pregnant:'Vacas gestantes',ready:'Vazias para cobrir',
   alerts:'Alertas e pendências',noAlerts:'Nenhum manejo atrasado.',late:'Atrasado {days} d',animals:'{count} animal(is)',
@@ -29,6 +35,12 @@ const pt={
 };
 type Copy=typeof pt;
 const en:Copy={...pt,
+  externalSemen:'External service',stockSemen:'Semen from my stock',semenSource:'Semen source',
+  summary:'Summary',launch:'Record procedures',browse:'Browse animals',
+  pickAnimal:'1. Animal',chooseProcedure:'2. What will you do?',showProcedures:'View procedures',selectAnimal:'Select animal',
+  pickHint:'Search by ear tag or name and select one or more animals from the dairy segment.',
+  sameFarm:'Select animals from the same farm.',mixed:'The animals are in different situations. See the options available for all of them.',
+  noCommon:'No group procedure is available for all selected animals.',
   scope:'Only dairy-purpose animals. Beef and dual-purpose animals are not part of dairy reproduction.',
   pregnancyRate:'Pregnancy rate',lactating:'Lactating cows',dry:'Dry cows',pregnant:'Pregnant cows',ready:'Open, to breed',
   alerts:'Alerts and pending work',noAlerts:'No overdue procedures.',late:'{days} d late',animals:'{count} animal(s)',
@@ -55,6 +67,12 @@ const en:Copy={...pt,
   review:'Review',confirm:'Confirm',back:'Back',saved:'Record saved.',failed:'Could not save. Check the data and try again.',loading:'Loading…',error:'Could not load.',
 };
 const es:Copy={...en,
+  externalSemen:'Servicio externo',stockSemen:'Semen de mi inventario',semenSource:'Origen del semen',
+  summary:'Resumen',launch:'Registrar procedimientos',browse:'Consultar animales',
+  pickAnimal:'1. Animal',chooseProcedure:'2. ¿Qué vas a hacer?',showProcedures:'Ver procedimientos',selectAnimal:'Seleccionar animal',
+  pickHint:'Busca por arete o nombre y selecciona uno o más animales del segmento lechero.',
+  sameFarm:'Selecciona animales de la misma finca.',mixed:'Los animales están en situaciones diferentes. Consulta las opciones disponibles para todos.',
+  noCommon:'No hay ningún procedimiento grupal disponible para todos los animales seleccionados.',
   scope:'Solo animales con finalidad leche. Los de carne y doble propósito no forman parte de la reproducción lechera.',
   pregnancyRate:'Tasa de preñez',lactating:'Vacas en lactancia',dry:'Vacas secas',pregnant:'Vacas gestantes',ready:'Vacías para servir',
   alerts:'Alertas y pendientes',noAlerts:'Ningún manejo atrasado.',late:'Atrasado {days} d',animals:'{count} animal(es)',

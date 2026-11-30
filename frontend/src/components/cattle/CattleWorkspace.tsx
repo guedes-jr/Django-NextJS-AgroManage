@@ -279,22 +279,30 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       }
     }
     setForm({
-      title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: "natural" },
+      title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: scope ? "ai" : "natural", ...(scope ? { semen_origin: "external", semen_quantity: "1" } : {}) },
       fields: [
         { name: "mating_date", label: t("swineReproduction.coverageDate"), type: "date", required: true, max: today() },
-        { name: "mating_type", label: t("workspace.method"), type: "select", required: true,
+        { name: "mating_type", label: t("workspace.method"), type: "select", choices: !!scope, required: true,
           options: options({ natural: t("swineReproduction.naturalMating"), ai: t("swineReproduction.artificialInsemination"), iatf: "IATF" }) },
         ...(stockAllowed ? [
-          { name: "semen_lot", label: t("workspace.semenBatchOptional"), type: "select" as const,
+          { name: "semen_origin", label: t("dairyRepro.form.semenOrigin"), type: "select" as const, choices: true, required: true,
+            showIf: (values: Record<string, string>) => values.mating_type !== "natural",
+            options: options({ external: t("dairyRepro.form.externalSemen"), stock: t("dairyRepro.form.stockSemen") }) },
+          { name: "semen_lot", label: t("dairyRepro.form.semenLot"), type: "select" as const, required: true,
+            showIf: (values: Record<string, string>) => values.mating_type !== "natural" && values.semen_origin === "stock",
             options: semenLots.map(lot => ({ value: lot.id, label: lot.label })) },
-          positive("semen_quantity", t("workspace.quantityInStockUnits"), false),
+          { ...positive("semen_quantity", t("workspace.quantityInStockUnits"), true),
+            showIf: (values: Record<string, string>) => values.mating_type !== "natural" && values.semen_origin === "stock" },
         ] : []),
-        { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: !stockAllowed },
+        { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: true,
+          showIf: values => !stockAllowed || values.mating_type === "natural" || values.semen_origin !== "stock" },
         { name: "expected_diagnosis_date", label: t("workspace.expectedDiagnosisDateSetByThePersonResponsible"), type: "date" }, notes,
       ],
       save: values => {
-        if (scope && (values.semen_lot || values.semen_quantity)) return cattleService.registerDairyStockMating(animal.id, scope.farm, values);
-        return cattleService.action("animals", animal.id, "register-mating", payload(values), scope);
+        if (scope && values.semen_origin === "stock") return cattleService.registerDairyStockMating(animal.id, scope.farm, values);
+        const fields = { ...values };
+        delete fields.semen_origin;
+        return cattleService.action("animals", animal.id, "register-mating", payload(fields), scope);
       },
     });
   }
@@ -574,6 +582,9 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   ];
   const animalsTable = ["animals", "weights", "health"].includes(view);
   const savedForm = () => { setForm(null); setSuccess(t("workspace.recordSavedSuccessfully")); setRefresh(value => value + 1); };
+  const inlineReproductionForm = dairyReproductionPage && dairyInitial.tab === "launch" && form
+    ? <CattleReproductionForm inline spec={form} onClose={() => setForm(null)} onSaved={savedForm}/>
+    : null;
   return <div className={view === "reproduction" ? undefined : styles.page}>
     {view !== "reproduction" && <header className={styles.header}>
       <div className={styles.brand}>
@@ -616,8 +627,8 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       </section>}
       {view === "feeding" && manager && <CattleNutrition key={farm || "all"} farm={farm} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} />}
       {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
-        onFarm={value => setFarm(value)} canWrite={canWrite && !preparing} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
-        initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
+        onFarm={value => setFarm(value)} canWrite={canWrite} preparing={preparing} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
+        launchForm={inlineReproductionForm} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
         onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
         classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
       {view === "reproduction" && !dairyReproductionPage && <CattleReproduction key={farm} production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}
@@ -801,7 +812,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         <h3 className="h6 mt-3">{t("workspace.allocatedOperationalCosts")}</h3><Table columns={[t("lotReport.date"), t("lotReport.description"), t("workspace.amountR")]}>{batchResult.entries.map(row => <tr key={row.id}><td>{date(row.date, language)}</td><td>{row.description}</td><td>{number(row.amount, language)}</td></tr>)}</Table>
         <h3 className="h6 mt-3">{t("workspace.gainBetweenWeighingsKgAnimalDay")}</h3><Table columns={[t("workspace.start"), t("workspace.end"), t("poultryReproduction.days"), "GMD"]}>{batchResult.weight_intervals.map(row => <tr key={`${row.start}-${row.end}`}><td>{date(row.start, language)}</td><td>{date(row.end, language)}</td><td>{row.days}</td><td>{Number(row.gmd).toLocaleString(language, { maximumFractionDigits: 3 })}</td></tr>)}</Table>
       </div></Modal>}
-      {form && (view === "reproduction" ? <CattleReproductionForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/> : <CattleForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/>)}
+      {form && !inlineReproductionForm && (view === "reproduction" ? <CattleReproductionForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/> : <CattleForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/>)}
     {historyAnimal && <Modal variant={view === "reproduction" ? "reproduction" : "default"} isOpen onClose={() => setHistoryAnimal(null)} maxWidth={styles.formDialog} title={t("workspace.bovineSheetValue", { value: historyAnimal.identifier })} description={`${historyAnimal.category || t("inventory.form.species.bovino")} · ${historyAnimal.farm_name}`}><div className={styles.form}>
       <div className={styles.metrics}><article className={styles.metric}><span>{t("workspace.currentWeight")}</span><strong>{number(historyAnimal.current_weight_kg, language)} kg</strong></article><article className={styles.metric}><span>{t("poultryReproduction.birth")}</span><strong style={{ fontSize: "1rem" }}>{date(historyAnimal.birth_date, language)}</strong></article></div>
       <p className={styles.muted}>{t("workspace.breed")} {historyAnimal.breed_name || t("plantations.detail.notProvided")}  {t("workspace.sexLabel")} {historyAnimal.gender === "F" ? t("workspace.female") : t("workspace.male")}  {t("workspace.entryLabel")} {date(historyAnimal.entry_date, language)}</p><p className={styles.muted}>{t("workspace.sire")} {historyAnimal.sire_identifier || historyAnimal.sire_name || t("lotReport.notInformed")}  {t("workspace.dam")} {historyAnimal.dam_identifier || historyAnimal.dam_name || t("plantations.detail.notProvided")}</p><hr />

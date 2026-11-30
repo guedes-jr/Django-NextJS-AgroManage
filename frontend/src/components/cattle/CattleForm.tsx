@@ -11,6 +11,8 @@ export type CattleField = {
   section?: string; readOnly?: boolean;
   required?: boolean; min?: string; max?: string; step?: string; maxLength?: number;
   options?: { value: string; label: string; parentValue?: string }[]; dependsOn?: string;
+  choices?: boolean;
+  showIf?: (values: Record<string, string>) => boolean;
   visibleWhen?: { field: string; value: string };
 };
 export type CattleFormSpec = {
@@ -49,7 +51,7 @@ export function CattleForm({ spec, onClose, onSaved, reproduction = false }: { r
       </>}
     </label>;
   }
-  const visibleFields = spec.fields.filter(field => !field.visibleWhen || values[field.visibleWhen.field] === field.visibleWhen.value);
+  const visibleFields = spec.fields.filter(field => (!field.showIf || field.showIf(values)) && (!field.visibleWhen || values[field.visibleWhen.field] === field.visibleWhen.value));
   return <Modal variant={reproduction ? "reproduction" : "default"} isOpen onClose={() => { if (!saving) onClose(); }} title={spec.title} description={spec.description} maxWidth={spec.sections ? styles.animalDialog : styles.formDialog}
     footer={<div className={reproduction ? "d-flex justify-content-end gap-2 w-100" : styles.dialogActions}><button type="button" className={reproduction ? "repro-btn-secondary" : "btn btn-outline-secondary btn-sm"} onClick={onClose} disabled={saving}>{t("cattle.form.cancel")}</button><button form={formId} type="submit" className={reproduction ? "repro-btn-primary" : "btn btn-success btn-sm"} disabled={saving}>{saving ? t("cattle.form.saving") : spec.submitLabel || t("cattle.form.saveRecord")}</button></div>}>
     <form id={formId} onSubmit={submit} className={styles.form}>

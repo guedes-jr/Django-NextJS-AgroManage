@@ -9,7 +9,7 @@ import {reproductionMessages} from '../src/features/cattle/reproductionMessages'
 const id='00000000-0000-4000-8000-000000000001',farm='00000000-0000-4000-8000-000000000002';
 const user=userSchema.parse({id,full_name:'Operator',email:'test@example.com',force_password_change:false,is_platform_staff:false,affiliate_portal_only:false,access:{role:'operator',can_manage_users:false,can_view_financial:false,can_operate_crops:false,livestock_species:['bovinos'],read_only:true}});
 const query:ReproductionQuery={production:'dairy',farm,group:'pregnant',page:1,search:''};
-const row={id,identifier:'COW',farm,farm_name:'Farm',cattle_purpose:'dairy',gender:'F',category:'Vaca',reproductive_status:'gestante',is_lactating:true,last_mating_date:'2026-09-01',pregnancy_start_date:'2026-09-01',expected_birth_date:'2027-06-10'};
+const row={id,identifier:'COW',name:'Estrela',farm,farm_name:'Farm',cattle_purpose:'dairy',gender:'F',category:'Vaca',reproductive_status:'gestante',is_lactating:true,last_mating_date:'2026-09-01',pregnancy_start_date:'2026-09-01',expected_birth_date:'2027-06-10'};
 async function fixture(actor=user){let hold:(()=>Promise<void>)|undefined;const calls:{path:string;method:string;params:Record<string,unknown>}[]=[];
  const adapter:AxiosAdapter=async config=>{const path=config.url!;calls.push({path,method:config.method!,params:config.params});let data:unknown=path==='auth/login/'?{access:'synthetic',refresh:'synthetic'}:path==='auth/me/'?actor:path==='organizations/me/'?{id:'org',name:'Org',language:'pt-BR'}:{};
  if(path==='livestock/cattle/animals/mobile-reproduction/'){await hold?.();data={count:1,next:'https://outside.invalid',previous:null,results:[row],today:'2026-11-08',timezone:'America/Fortaleza',groups:reproductionGroups,summary:{females:9,...Object.fromEntries(reproductionGroups.map(key=>[key,key==='pregnant'?9:0]))}};}
@@ -23,7 +23,7 @@ test('reproduction validates segment, farm UUID, group, page and search before r
  assert.equal(reproductionQuerySchema.parse({...query,pending:true}).pending,true);assert.throws(()=>ensureReproductionScope({...row,farm:id},query));
 });
 test('reproduction endpoints use fixed pagination, preserve server dates/counts and remain cost free',async()=>{
- const f=await fixture(),page=await f.controller.reproductionPage(query);assert.equal(page.summary.pregnant,9);assert.equal(page.results[0]?.expected_birth_date,'2027-06-10');assert.equal(f.calls.at(-1)?.params.page_size,20);await f.controller.reproductionPage({...query,page:2});assert.equal(f.calls.at(-1)?.path,'livestock/cattle/animals/mobile-reproduction/');assert.equal(f.calls.at(-1)?.params.page,2);
+ const f=await fixture(),page=await f.controller.reproductionPage(query);assert.equal(page.summary.pregnant,9);assert.equal(page.results[0]?.expected_birth_date,'2027-06-10');assert.equal(page.results[0]?.name,'Estrela');assert.equal(f.calls.at(-1)?.params.page_size,20);await f.controller.reproductionPage({...query,page:2});assert.equal(f.calls.at(-1)?.path,'livestock/cattle/animals/mobile-reproduction/');assert.equal(f.calls.at(-1)?.params.page,2);
  assert.equal((await f.controller.reproductionAnimal(id,query)).pregnancy_start_date,'2026-09-01');assert.equal(f.calls.filter(c=>c.path.includes('mobile-reproduction')).every(c=>c.method==='get'),true);assert.equal('cost' in page.results[0]!,false);
 });
 test('reproduction rejects a returned animal outside requested farm or segment',async()=>{

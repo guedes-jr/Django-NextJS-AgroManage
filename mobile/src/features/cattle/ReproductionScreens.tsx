@@ -30,46 +30,52 @@ import {DairyOverview,DairyPhaseKpis,DairyRecordPanel,stepText} from './DairyRep
 import {dairyReproductionMessages} from './dairyReproductionMessages';
 const reproTone=(status:string):StatusTone=>status==='gestante'?'success':status==='coberta'?'info':status==='vazia'?'warning':'neutral';
 type ReproductionPage=Awaited<ReturnType<ReturnType<typeof useAuth>['controller']['reproductionPage']>>;
+function useReproductionRefresh(enabled:boolean,refetch:()=>unknown){
+ useFocusEffect(useCallback(()=>{if(enabled)void refetch();},[enabled,refetch]));
+}
 export function ReproductionScreen(){
  const params=useLocalSearchParams(),route=z.object({production:productionSchema,farm:z.uuid().optional()}).safeParse(params);
  const {state,controller,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=reproductionMessages[language],c=cattleMessages[language],w=workspaceMessages[language];
  const queryClient=useQueryClient();
  const production=route.success?route.data.production:'beef',farmId=route.success?route.data.farm??farm?.id:undefined;const allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
  const [group,setGroup]=useState<ReproductionQuery['group']>('all'),[search,setSearch]=useState(''),[pending,setPending]=useState(false);
+ const [mode,setMode]=useState<'summary'|'launch'|'browse'>('summary');
+ const dairy=production==='dairy';
+ const summary=dairy&&mode==='summary';
+ const launching=dairy&&mode==='launch';
+ const writer=state.status==='signedIn'&&canCreateCattle(state.session.user);
+ const manager=state.status==='signedIn'&&['admin','manager'].includes(state.session.user.access.role);
  const base={production,farm:farmId,group,search,...(production==='dairy'&&pending?{pending:true}:{})};
  const dairyCopy=dairyReproductionMessages[language];
  const [agendaPages,setAgendaPages]=useState({farm:farmId,overdue:1,next_45_days:1});
  const visibleAgendaPages=agendaPages.farm===farmId?agendaPages:{farm:farmId,overdue:1,next_45_days:1};
  const agenda=useQuery({
-   queryKey:['dairy-reproduction-agenda',farmId,visibleAgendaPages.overdue,visibleAgendaPages.next_45_days], enabled:allowed&&production==='dairy',
+   queryKey:['dairy-reproduction-agenda',farmId,visibleAgendaPages.overdue,visibleAgendaPages.next_45_days], enabled:allowed&&summary,
    queryFn:({signal})=>Promise.all((['overdue','next_45_days'] as const).map(period=>controller.dairyReproductionAgenda(farmId,period,signal,visibleAgendaPages[period]))),
  });
  const {refetch:refreshAgenda}=agenda;
  const list=useInfinitePages<ReproductionAnimal>({queryKey:['cattle-reproduction','infinite',base],enabled:allowed,fetchPage:(page,signal)=>controller.reproductionPage({...base,page},signal)});
  const {refetch}=list;
- useFocusEffect(useCallback(()=>{
-   if(!allowed)return;
-   void refetch();
-   if(production==='dairy')void refreshAgenda();
- },[allowed,production,refetch,refreshAgenda]));
+ useReproductionRefresh(allowed,refetch);
+ useReproductionRefresh(allowed&&summary,refreshAgenda);
  const first=list.data?.pages[0] as ReproductionPage|undefined;
  const diagnosis=diagnosisMessages[language];
- const groupMode=group==='covered'?'diagnosis':group==='lactating'?'dry_off':group==='pregnant'?'birth':'mating';
- const groupLabel=groupMode==='diagnosis'
+ const [groupMode,setGroupMode]=useState<'diagnosis'|'dry_off'|'birth'|'mating'|null>(null);
+ const groupLabel=(procedure:NonNullable<typeof groupMode>)=>procedure==='diagnosis'
    ? (language==='en'?'Group pregnancy diagnosis':language==='es'?'Diagnóstico de gestación grupal':'Diagnóstico coletivo de gestação')
-   : groupMode==='dry_off'
+   : procedure==='dry_off'
    ? (language==='en'?'Group dry-off':language==='es'?'Secado grupal':'Secagem coletiva')
-   : groupMode==='birth'?(language==='en'?'Group calving':language==='es'?'Partos en grupo':'Partos em grupo')
+   : procedure==='birth'?(language==='en'?'Group calving':language==='es'?'Partos en grupo':'Partos em grupo')
    : (language==='en'?'Group breeding':language==='es'?'Cubrición grupal':'Cobertura coletiva');
  const calvingCopy=birthMessages[language];
- const groupEnabled=production==='dairy'&&state.status==='signedIn'&&canCreateCattle(state.session.user)&&
-   (['covered','all','cows','heifers','open','pregnant'].includes(group)||group==='lactating'&&['admin','manager'].includes(state.session.user.access.role));
+ const groupEnabled=launching&&writer;
  const [selected,setSelected]=useState<ReproductionAnimal[]>([]);
  const [draftDate,setDraftDate]=useState<string|null>(null);
  const [result,setResult]=useState<'positive'|'negative'|null>(null);
  const [method,setMethod]=useState<'ai'|'iatf'|'natural'>('ai');
  const methodLabel=(value:'ai'|'iatf'|'natural')=>value==='natural'?(language==='en'?'Natural mating':'Monta natural'):value==='iatf'?'IATF':language==='en'?'AI':'IA';
  const [sireInfo,setSireInfo]=useState('');
+ const [useStock,setUseStock]=useState(false);
  const [semenLot,setSemenLot]=useState<SemenLot|null>(null);
  const [semenQuantity,setSemenQuantity]=useState('1');
  const [semenPicker,setSemenPicker]=useState(false);
@@ -81,30 +87,49 @@ export function ReproductionScreen(){
  const [message,setMessage]=useState('');
  const lock=useRef(false);
  const selection=selected.filter(animal=>!farmId||animal.farm===farmId);
+ const firstSelected=selection[0];
+ const resetSelection=()=>{
+   setSelected([]);setGroupMode(null);setReview(null);setBirths({});setGroupNotes('');setUseStock(false);setSemenLot(null);setSemenPicker(false);setMessage('');
+ };
+ const selectMode=(value:typeof mode,phase:ReproductionQuery['group']='all')=>{
+   if(lock.current||mode===value)return;
+   resetSelection();setGroup(phase);setSearch('');setPending(false);setMode(value);
+ };
  const selectGroup=(value:ReproductionQuery['group'])=>{
    if(lock.current||group===value)return;
-   setGroup(value);setSelected([]);setReview(null);setBirths({});setGroupNotes('');setSemenLot(null);setSemenPicker(false);setMessage('');
+   setGroup(value);
  };
  const ready=groupMode==='diagnosis'?!!result:groupMode==='dry_off'?!!groupNotes.trim():groupMode==='birth'?
    selection.every(animal=>{
      const birth=births[animal.id];
      return birth&&(birth.outcome==='stillborn'||!!birth.identifier.trim()&&!!birth.gender);
-   }):semenLot?Number(semenQuantity.replace(',','.'))>0:!!sireInfo.trim();
- const canSelect=(animal:ReproductionAnimal)=>groupMode==='diagnosis'?animal.reproductive_status==='coberta':
-   groupMode==='dry_off'?animal.gender==='F'&&animal.is_lactating:
-   groupMode==='birth'?animal.gender==='F'&&animal.reproductive_status==='gestante':
-   animal.gender==='F'&&!['coberta','gestante'].includes(animal.reproductive_status);
+   }):useStock?!!semenLot&&Number(semenQuantity.replace(',','.'))>0:!!sireInfo.trim();
+ const canReceive=(procedure:NonNullable<typeof groupMode>,animal:ReproductionAnimal)=>animal.gender==='F'&&(
+   procedure==='diagnosis'?animal.reproductive_status==='coberta':
+   procedure==='dry_off'?manager&&animal.is_lactating&&['Vaca','Matriz'].includes(animal.category):
+   procedure==='birth'?animal.reproductive_status==='gestante':
+   ['Vaca','Matriz','Novilha'].includes(animal.category)&&!['coberta','gestante'].includes(animal.reproductive_status));
+ const procedures=['mating','diagnosis','dry_off','birth'] as const;
+ const mixed=selection.some(animal=>animal.situation!==selection[0]?.situation);
+ const common=procedures.filter(procedure=>selection.every(animal=>canReceive(procedure,animal)));
+ const sameFarm=selection.every(animal=>animal.farm===selection[0]?.farm);
+ const openAnimal=(animal:ReproductionAnimal)=>router.push({pathname:'/cattle/[production]/reproduction-detail',
+   params:{production,id:animal.id,farm:animal.farm,...(launching?{launch:'1'}:{})}});
+ const toggleAnimal=(animal:ReproductionAnimal)=>{
+   setGroupMode(null);setBirths({});setMessage('');
+   setSelected(selection.some(item=>item.id===animal.id)?selection.filter(item=>item.id!==animal.id):[...selection,animal]);
+ };
  const day=draftDate??first?.today??'';
  const saveGroup=async()=>{
    const farm=selection[0]?.farm;
-   if(lock.current||!groupEnabled||!farm||selection.length<2||!ready)return;
+   if(lock.current||!groupEnabled||!groupMode||!farm||!sameFarm||selection.length<2||!ready)return;
    if(!z.iso.date().safeParse(day).success){setMessage(diagnosis.invalid);return;}
    lock.current=true;setBusy(true);setMessage('');
    try{
      if(review){
        const response=await controller.dairyGroupDiagnosis({preview_token:review.preview_token},groupMode!=='diagnosis');
        if(!('count' in response)||response.count!==selection.length)throw Error('diagnosis result');
-       setSelected([]);setReview(null);setBirths({});
+       resetSelection();
        setMessage(groupMode==='diagnosis'?diagnosis.saved:
          language==='en'?'Group procedure recorded.':language==='es'?'Procedimiento grupal registrado.':'Procedimento coletivo registrado.');
        void refetch();
@@ -152,9 +177,17 @@ export function ReproductionScreen(){
  const date=(value:string|null)=>value?new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(`${value}T12:00:00Z`)):t.noDate;
  const header=<View style={ms.header}>
   <ScreenIntro title={t.title} subtitle={farm?.name??t.scope}/>
-  {production==='dairy'&&<DairyOverview farm={farmId}/>}
-  {production==='dairy'&&state.status==='signedIn'&&canReadInventory(state.session.user)&&<DairyStockAlerts/>}
-  {production==='dairy'&&<>
+  {dairy&&<FilterChips value={mode} onChange={value=>selectMode(value)} options={[
+    {value:'summary',label:dairyCopy.summary},...(writer?[{value:'launch' as const,label:dairyCopy.launch}]:[]),
+    {value:'browse',label:dairyCopy.browse},
+  ]}/>}
+  {launching&&<View style={agendaStyles.card}>
+    <SectionLabel title={dairyCopy.launch}/>
+    <Text style={agendaStyles.muted}>{dairyCopy.pickHint}</Text>
+  </View>}
+  {summary&&<DairyOverview farm={farmId}/>}
+  {summary&&state.status==='signedIn'&&canReadInventory(state.session.user)&&<DairyStockAlerts/>}
+  {summary&&<>
     <SectionLabel title={agendaMessages[language].title}/>
     {agenda.isPending?<SkeletonList rows={2}/>:agenda.isError?<ErrorState message={w.error} language={language} onRetry={()=>{
       if(visibleAgendaPages.overdue!==1||visibleAgendaPages.next_45_days!==1)setAgendaPages({farm:farmId,overdue:1,next_45_days:1});
@@ -181,10 +214,10 @@ export function ReproductionScreen(){
       </View>;
     })}
   </>}
-  {production==='dairy'&&<ActionGroup><ActionRow label={agendaMessages[language].title} icon={<DairyIcon name="clipboard" size={20}/>} onPress={()=>router.push('/agenda')}/><ActionRow label={protocolMessages[language].title} icon={<DairyIcon name="reproduction" size={20}/>} onPress={()=>router.push({pathname:'/cattle/[production]/protocols',params:{production,...(farmId?{farm:farmId}:{})}})}/></ActionGroup>}
-  {production==='dairy'&&first&&<Text style={{color:colors.textSoft}}>{language==='en'?'Pregnant cows and heifers':language==='es'?'Vacas y novillas gestantes':'Vacas e novilhas gestantes'}: {first.summary.cows+first.summary.heifers&&first.summary.dairy_eligible_pregnant!==undefined?`${new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(first.summary.dairy_eligible_pregnant/(first.summary.cows+first.summary.heifers)*100)}%`:'—'} ({first.summary.dairy_eligible_pregnant??'—'} / {first.summary.cows+first.summary.heifers})</Text>}
-  {production==='dairy'&&first&&<><SectionLabel title={language==='en'?'Reproductive progress':language==='es'?'Evolución reproductiva':'Andamento reprodutivo'}/><KpiStrip items={[{key:'covered',label:t.groups.covered??'covered',value:n(first.summary.covered),selected:group==='covered',onPress:()=>selectGroup('covered')},{key:'pregnant',label:t.groups.pregnant??'pregnant',value:n(first.summary.pregnant),selected:group==='pregnant',onPress:()=>selectGroup('pregnant')}]}/></>}
-  {production==='dairy'&&first&&<>
+  {summary&&<ActionGroup><ActionRow label={agendaMessages[language].title} icon={<DairyIcon name="clipboard" size={20}/>} onPress={()=>router.push('/agenda')}/><ActionRow label={protocolMessages[language].title} icon={<DairyIcon name="reproduction" size={20}/>} onPress={()=>router.push({pathname:'/cattle/[production]/protocols',params:{production,...(farmId?{farm:farmId}:{})}})}/></ActionGroup>}
+  {summary&&first&&<Text style={{color:colors.textSoft}}>{language==='en'?'Pregnant cows and heifers':language==='es'?'Vacas y novillas gestantes':'Vacas e novilhas gestantes'}: {first.summary.cows+first.summary.heifers&&first.summary.dairy_eligible_pregnant!==undefined?`${new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(first.summary.dairy_eligible_pregnant/(first.summary.cows+first.summary.heifers)*100)}%`:'—'} ({first.summary.dairy_eligible_pregnant??'—'} / {first.summary.cows+first.summary.heifers})</Text>}
+  {summary&&first&&<><SectionLabel title={language==='en'?'Reproductive progress':language==='es'?'Evolución reproductiva':'Andamento reprodutivo'}/><KpiStrip items={[{key:'covered',label:t.groups.covered??'covered',value:n(first.summary.covered),selected:group==='covered',onPress:()=>selectMode('browse','covered')},{key:'pregnant',label:t.groups.pregnant??'pregnant',value:n(first.summary.pregnant),selected:group==='pregnant',onPress:()=>selectMode('browse','pregnant')}]}/></>}
+  {summary&&first&&<>
     <SectionLabel title={language==='en'?'Dairy segment composition':language==='es'?'Composición del segmento lechero':'Composição do segmento leiteiro'}/>
     <MetricGrid items={composition.map(({label,value})=>({
       label,value:value===undefined?'—':compositionTotal
@@ -192,13 +225,22 @@ export function ReproductionScreen(){
         : n(value),
     }))}/>
   </>}
-  {first&&<KpiStrip items={[{key:'f',label:t.females,value:n(first.summary.females),selected:group==='all',onPress:()=>selectGroup('all')},...first.groups.slice(0,2).map(value=>({key:value,label:t.groups[value]??value,value:n(first.summary[value]),selected:group===value,onPress:()=>selectGroup(group===value?'all':value)}))]}/>}
-  <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>
-  {groupEnabled&&<View style={agendaStyles.card}>
-    <SectionLabel title={groupLabel}/>
-    <Text style={agendaStyles.muted}>{language==='en'?'Select 2 to 20 animals from the same farm below.':language==='es'?'Selecciona de 2 a 20 animales de la misma finca abajo.':'Selecione de 2 a 20 animais da mesma fazenda na lista abaixo.'}</Text>
-    {selection.length>0&&<Text style={agendaStyles.body}>{(review?.animals??selection).map(animal=>animal.identifier).join(', ')}</Text>}
-    {selection.length>=2&&<>
+  {!dairy&&first&&<KpiStrip items={[{key:'f',label:t.females,value:n(first.summary.females),selected:group==='all',onPress:()=>selectGroup('all')},...first.groups.slice(0,2).map(value=>({key:value,label:t.groups[value]??value,value:n(first.summary[value]),selected:group===value,onPress:()=>selectGroup(group===value?'all':value)}))]}/>}
+  {launching&&<SectionLabel title={dairyCopy.pickAnimal}/>}
+  {!summary&&<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>}
+  {groupEnabled&&(selection.length>0||!!message)&&<View style={agendaStyles.card}>
+    {selection.length>0&&<><Text style={agendaStyles.body}>{selection.map(animal=>animal.identifier).join(', ')}</Text>
+    <SectionLabel title={dairyCopy.chooseProcedure}/>
+    {selection.length===1&&firstSelected&&<AgendaButton variant="primary" label={dairyCopy.showProcedures} onPress={()=>openAnimal(firstSelected)}/>}
+    {!sameFarm?<Text style={agendaStyles.muted}>{dairyCopy.sameFarm}</Text>:selection.length>=2&&<>
+      {mixed&&<Text style={agendaStyles.muted}>{dairyCopy.mixed}</Text>}
+      {!groupMode&&(common.length>0
+        ? <View style={agendaStyles.row}>{common.map(value=>
+          <AgendaButton key={value} label={groupLabel(value)} onPress={()=>setGroupMode(value)}/>)}</View>
+        : <Text style={agendaStyles.muted}>{dairyCopy.noCommon}</Text>)}
+    </>}
+    {groupMode&&selection.length>=2&&<>
+      <SectionLabel title={groupLabel(groupMode)}/>
       {review?<Text style={agendaStyles.body}>{date(day)} · {groupMode==='diagnosis'&&result?diagnosis[result]:groupMode==='dry_off'?groupNotes:
         groupMode==='birth'?selection.map(animal=>`${animal.identifier}: ${births[animal.id]?.outcome==='alive'?births[animal.id]?.identifier:calvingCopy.stillborn}`).join(' · '):
         `${methodLabel(method)} · ${semenLot?`${semenLot.label} × ${semenQuantity} / animal`:sireInfo}`}</Text>:<>
@@ -226,47 +268,53 @@ export function ReproductionScreen(){
           }):<>
             <View style={agendaStyles.row}>{(['ai','iatf','natural'] as const).map(value=>
               <AgendaButton key={value} label={methodLabel(value)}
-                selected={method===value} disabled={busy} onPress={()=>{setMethod(value);setSireInfo('');setSemenLot(null);}}/>)}</View>
-            {method!=='natural'&&state.status==='signedIn'&&canReadInventory(state.session.user)&&<AgendaButton label={semenLabel} disabled={busy||!z.iso.date().safeParse(day).success||day>(first?.today??day)}
-              onPress={()=>setSemenPicker(true)}/>}
-            {semenLot?<><Text style={agendaStyles.body}>{semenLot.label}</Text>
-              <TextInput style={agendaStyles.input} accessibilityLabel={language==='en'?'Quantity per animal':language==='es'?'Cantidad por animal':'Quantidade por animal'}
-                value={semenQuantity} onChangeText={setSemenQuantity} keyboardType="decimal-pad" editable={!busy} maxLength={11}/>
-              <AgendaButton label={language==='en'?'Remove lot':language==='es'?'Quitar lote':'Remover lote'} disabled={busy} onPress={()=>setSemenLot(null)}/>
-            </>:<>
-            <Text style={agendaStyles.label}>{method==='natural'?(language==='en'?'Bull ear tag':language==='es'?'Identificación del toro':'Brinco do touro'):
-              (language==='en'?'Semen identification':language==='es'?'Identificación del semen':'Identificação do sêmen')}</Text>
-            <TextInput style={agendaStyles.input} accessibilityLabel={method==='natural'?c.identifier:'Sêmen'}
-              value={sireInfo} onChangeText={setSireInfo} editable={!busy} maxLength={100}/>
+                selected={method===value} disabled={busy} onPress={()=>{setMethod(value);setSireInfo('');setUseStock(false);setSemenLot(null);}}/>)}</View>
+            {method!=='natural'&&state.status==='signedIn'&&canReadInventory(state.session.user)&&<>
+              <Text style={agendaStyles.label}>{dairyCopy.semenSource}</Text>
+              <View style={agendaStyles.row}>
+                <AgendaButton label={dairyCopy.externalSemen} selected={!useStock} disabled={busy}
+                  onPress={()=>{setUseStock(false);setSemenLot(null);}}/>
+                <AgendaButton label={dairyCopy.stockSemen} selected={useStock} disabled={busy}
+                  onPress={()=>{setUseStock(true);setSireInfo('');}}/>
+              </View>
+              {useStock&&<AgendaButton label={semenLot?.label??semenLabel}
+                disabled={busy||!z.iso.date().safeParse(day).success||day>(first?.today??day)} onPress={()=>setSemenPicker(true)}/>}
+            </>}
+            {useStock?semenLot&&<TextInput style={agendaStyles.input}
+              accessibilityLabel={language==='en'?'Quantity per animal':language==='es'?'Cantidad por animal':'Quantidade por animal'}
+              value={semenQuantity} onChangeText={setSemenQuantity} keyboardType="decimal-pad" editable={!busy} maxLength={11}/>:<>
+              <Text style={agendaStyles.label}>{method==='natural'?(language==='en'?'Bull ear tag':language==='es'?'Identificación del toro':'Brinco do touro'):matingMessages[language].origin}</Text>
+              <TextInput style={agendaStyles.input} accessibilityLabel={method==='natural'?c.identifier:matingMessages[language].origin}
+                value={sireInfo} onChangeText={setSireInfo} editable={!busy} maxLength={100}/>
             </>}
           </>}
       </>}
       <AgendaButton variant="primary" label={review?diagnosis.confirm:diagnosis.review} busy={busy} disabled={busy||!ready} onPress={()=>void saveGroup()}/>
     </>}
-    {selection.length>0&&<AgendaButton label={diagnosis.edit} disabled={busy} onPress={()=>{setReview(null);setSelected([]);setMessage('');}}/>}
+    <AgendaButton label={diagnosis.edit} disabled={busy} onPress={resetSelection}/></>}
     {!!message&&<Text accessibilityRole="alert" style={agendaStyles.body}>{message}</Text>}
     {semenPicker&&<SemenPicker date={day} onClose={()=>setSemenPicker(false)}
       onSelect={lot=>{setSemenLot(lot);setSemenQuantity('1');setSireInfo('');setSemenPicker(false);}}/>}
   </View>}
-  {first&&<FilterChips value={group} onChange={selectGroup} options={[{value:'all' as const,label:t.all},...first.groups.map(value=>({value,label:t.groups[value]??value,count:first.summary[value]}))]}/>}
-  {production==='dairy'&&<AgendaButton label={dairyCopy.pending} selected={pending} onPress={()=>setPending(!pending)}/>}
-  {production==='dairy'&&<DairyPhaseKpis group={group} farm={farmId}/>}
+  {!summary&&first&&<FilterChips value={group} onChange={selectGroup} options={[{value:'all' as const,label:t.all},...first.groups.map(value=>({value,label:t.groups[value]??value,count:first.summary[value]}))]}/>}
+  {dairy&&mode==='browse'&&<AgendaButton label={dairyCopy.pending} selected={pending} onPress={()=>setPending(!pending)}/>}
+  {dairy&&mode==='browse'&&<DairyPhaseKpis group={group} farm={farmId}/>}
  </View>;
- return <WorkspaceShell active={production} title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:<FlatList<ReproductionAnimal> contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={list.isError?[]:list.rows} keyExtractor={row=>row.id} ListHeaderComponent={header}
-  refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={()=>void list.refresh()} tintColor={colors.primary} colors={[colors.primary]}/>} onEndReached={list.loadMore} onEndReachedThreshold={0.4}
-  renderItem={({item})=><View><ListRow meta={item.farm_name} title={item.identifier} subtitle={[cattleLabel(c,item.category),item.situation?dairyCopy.situation[item.situation]:null,stepText(item.next_step,first?.today??'',language,value=>date(value)),!item.next_step&&item.expected_birth_date?`${t.birth}: ${date(item.expected_birth_date)}`:null].filter(Boolean).join(' · ')} status={{label:cattleLabel(c,item.reproductive_status),tone:reproTone(item.reproductive_status)}} leading={<IconTile tone={reproTone(item.reproductive_status)}><DairyIcon name="reproduction" size={20} color={colors.textSoft}/></IconTile>} accessibilityLabel={`${t.detail}: ${item.identifier}`} onPress={()=>router.push({pathname:'/cattle/[production]/reproduction-detail',params:{production,id:item.id,farm:item.farm}})}/>
-    {groupEnabled&&canSelect(item)&&<AgendaButton label={groupLabel} accessibilityLabel={`${groupLabel}: ${item.identifier}`}
+ return <WorkspaceShell active={production} title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:<FlatList<ReproductionAnimal> contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={summary||list.isError?[]:list.rows} keyExtractor={row=>row.id} ListHeaderComponent={header}
+  refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={()=>void list.refresh()} tintColor={colors.primary} colors={[colors.primary]}/>} onEndReached={summary?undefined:list.loadMore} onEndReachedThreshold={0.4}
+  renderItem={({item})=><View><ListRow meta={item.farm_name} title={dairy&&item.name?`${item.identifier} · ${item.name}`:item.identifier} subtitle={[cattleLabel(c,item.category),item.situation?dairyCopy.situation[item.situation]:null,stepText(item.next_step,first?.today??'',language,value=>date(value)),!item.next_step&&item.expected_birth_date?`${t.birth}: ${date(item.expected_birth_date)}`:null].filter(Boolean).join(' · ')} status={{label:cattleLabel(c,item.reproductive_status),tone:reproTone(item.reproductive_status)}} leading={<IconTile tone={reproTone(item.reproductive_status)}><DairyIcon name="reproduction" size={20} color={colors.textSoft}/></IconTile>} accessibilityLabel={`${t.detail}: ${item.identifier}`} onPress={()=>openAnimal(item)}/>
+    {groupEnabled&&<AgendaButton label={dairyCopy.selectAnimal} accessibilityLabel={`${dairyCopy.selectAnimal} · ${item.identifier}`}
       selected={selection.some(animal=>animal.id===item.id)}
-      disabled={busy||!!review||(!selection.some(animal=>animal.id===item.id)&&(selection.length>=20||!!selection[0]&&selection[0].farm!==item.farm))}
-      onPress={()=>setSelected(selection.some(animal=>animal.id===item.id)?selection.filter(animal=>animal.id!==item.id):[...selection,item])}/>}
+      disabled={busy||!!review||(!selection.some(animal=>animal.id===item.id)&&selection.length>=20)}
+      onPress={()=>toggleAnimal(item)}/>}
   </View>}
-  ListEmptyComponent={list.isPending?<SkeletonList/>:list.isError?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<EmptyState title={t.empty}/>}
-  ListFooterComponent={list.rows.length?<ListFooter loading={list.isFetchingNextPage} end={!list.hasNextPage} language={language}/>:undefined}/>}</WorkspaceShell>;
+  ListEmptyComponent={summary?undefined:list.isPending?<SkeletonList/>:list.isError?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<EmptyState title={t.empty}/>}
+  ListFooterComponent={!summary&&list.rows.length?<ListFooter loading={list.isFetchingNextPage} end={!list.hasNextPage} language={language}/>:undefined}/>}</WorkspaceShell>;
 }
 export function ReproductionDetailScreen(){
- const params=useLocalSearchParams(),route=z.object({production:productionSchema,id:z.uuid(),farm:z.uuid().optional()}).safeParse(params);
+ const params=useLocalSearchParams(),route=z.object({production:productionSchema,id:z.uuid(),farm:z.uuid().optional(),launch:z.literal('1').optional()}).safeParse(params);
  const {state,controller,language}=useAuth(),router=useRouter(),t=reproductionMessages[language],c=cattleMessages[language],w=workspaceMessages[language];const allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
- const q=useQuery({queryKey:['cattle-reproduction-detail',params.production,params.id,params.farm],enabled:allowed,queryFn:({signal})=>{if(!route.success)throw Error('route');return controller.reproductionAnimal(route.data.id,{production:route.data.production,farm:route.data.farm,group:'all',page:1,search:''},signal);}});const {refetch}=q;useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));
+ const q=useQuery({queryKey:['cattle-reproduction-detail',params.production,params.id,params.farm],enabled:allowed,queryFn:({signal})=>{if(!route.success)throw Error('route');return controller.reproductionAnimal(route.data.id,{production:route.data.production,farm:route.data.farm,group:'all',page:1,search:''},signal);}});const {refetch}=q;useReproductionRefresh(allowed,refetch);
  const back=()=>router.canGoBack()?router.back():route.success?router.replace({pathname:'/cattle/[production]/reproduction',params:{production:route.data.production,...(route.data.farm?{farm:route.data.farm}:{})}}):router.replace('/');
  const date=(v:string|null)=>v?new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(`${v}T12:00:00Z`)):t.noDate;
  const writer=state.status==='signedIn'&&canCreateCattle(state.session.user);
@@ -277,7 +325,7 @@ export function ReproductionDetailScreen(){
    <MetricGrid items={[{label:t.mating,value:date(d.last_mating_date)},{label:t.pregnancy,value:date(d.pregnancy_start_date)},{label:t.birth,value:date(d.expected_birth_date)}]}/>
    <Text style={{fontSize:12,lineHeight:17,color:colors.muted}}>{t.estimate}</Text>
   </DetailHeader>
-  {route.success&&route.data.production==='dairy'&&<DairyRecordPanel key={d.id} id={d.id} farm={d.farm} onChanged={()=>{void refetch();}}/>}
+  {route.success&&route.data.production==='dairy'&&<DairyRecordPanel key={d.id} id={d.id} farm={d.farm} guided={route.data.launch==='1'} onChanged={()=>{void refetch();}}/>}
   {primary&&route.success&&route.data.production!=='dairy'&&<AgendaButton variant="primary" label={primary.label} onPress={()=>router.push({pathname:primary.path,params:{production:route.data.production,id:d.id,farm:d.farm}})}/>}
   {!!d.notes&&<InfoList rows={[[cattleMessages[language].notes,d.notes]]}/>}
   {route.success&&<><SectionLabel title={mobileUiMessages[language].actions}/><ActionGroup><ActionRow label={t.animal} icon={<DairyIcon name="cow" size={20}/>} onPress={()=>router.push({pathname:'/cattle/[production]/[id]',params:{production:route.data.production,kind:'animals',id:d.id,farm:d.farm}})}/></ActionGroup>

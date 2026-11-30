@@ -841,3 +841,17 @@
 /* Explicit paired colors keep phase totals readable in both themes. */
 .repro-phase-count { background: var(--muted); color: var(--foreground); border: 1px solid var(--border); }
 .repro-phase-count.is-active { background: #237b48; color: #fff; border-color: #237b48; }
+
+.repro-modal.repro-modal-inline {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.repro-choice-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.repro-choice-list label { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 99px; cursor: pointer; }
+.repro-choice-list label:has(input:checked) { background: var(--primary); color: var(--primary-foreground); }
+.repro-choice-list input[type="radio"] { width: auto; margin: 0; accent-color: var(--primary); }
+@media (max-width: 575px) { .repro-choice-list label { min-height: 44px; } }

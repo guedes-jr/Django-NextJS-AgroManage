@@ -4,7 +4,7 @@ import {dairySituations,dairyStepSchema} from './dairyReproductionContracts';
 export const reproductionGroups=['heifers','cows','lactating','dry','open','covered','pregnant','suckling','calves'] as const;
 export const reproductionQuerySchema=z.object({production:productionSchema,farm:z.uuid().optional(),group:z.enum(['all',...reproductionGroups]),page:z.number().int().min(1).max(100000),search:z.string().trim().max(100),pending:z.boolean().optional()});
 export type ReproductionQuery=z.infer<typeof reproductionQuerySchema>;
-export const reproductionAnimalSchema=z.object({id:z.uuid(),identifier:z.string(),farm:z.uuid(),farm_name:z.string(),cattle_purpose:z.string(),gender:z.string(),category:z.string(),reproductive_status:z.string(),is_lactating:z.boolean(),last_mating_date:z.iso.date().nullable(),pregnancy_start_date:z.iso.date().nullable(),expected_birth_date:z.iso.date().nullable(),situation:z.enum(dairySituations).optional(),next_step:dairyStepSchema.optional()});
+export const reproductionAnimalSchema=z.object({id:z.uuid(),identifier:z.string(),name:z.string().optional(),farm:z.uuid(),farm_name:z.string(),cattle_purpose:z.string(),gender:z.string(),category:z.string(),reproductive_status:z.string(),is_lactating:z.boolean(),last_mating_date:z.iso.date().nullable(),pregnancy_start_date:z.iso.date().nullable(),expected_birth_date:z.iso.date().nullable(),situation:z.enum(dairySituations).optional(),next_step:dairyStepSchema.optional()});
 export type ReproductionAnimal=z.infer<typeof reproductionAnimalSchema>;
 export const reproductionDetailSchema=reproductionAnimalSchema.extend({notes:z.string(),entry_date:z.iso.date().nullable(),birth_date:z.iso.date().nullable()});
 const count=z.number().int().nonnegative();

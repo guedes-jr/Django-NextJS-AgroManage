@@ -5,20 +5,21 @@ import { ReproducaoModal } from "@/components/reproducao/ReproducaoModal";
 import { cattleService } from "@/services/cattleService";
 import { cattleOperations, type StockLotOption } from "@/services/cattleOperationsService";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
-import { day } from "./dairyLabels";
+import { day, localToday } from "./dairyLabels";
 
 export type GroupMode = "mating" | "diagnosis" | "dry_off" | "birth";
 export type GroupAnimal = { id: string; identifier: string; farm: string };
 
 /** Group procedure for 2 to 20 dairy animals of one farm: review first, then confirm (backend dairy_group_events). */
-export function DairyGroupProcedure({ mode, animals, canUseSemenStock, onClose, onDone }: {
-  mode: GroupMode; animals: GroupAnimal[]; canUseSemenStock: boolean; onClose: () => void; onDone: () => void;
+export function DairyGroupProcedure({ mode, animals, canUseSemenStock, inline = false, onClose, onDone }: {
+  mode: GroupMode; animals: GroupAnimal[]; canUseSemenStock: boolean; inline?: boolean; onClose: () => void; onDone: () => void;
 }) {
   const { language, t } = useOrganizationLocale();
   const [semenLots, setSemenLots] = useState<StockLotOption[]>([]);
   const [review, setReview] = useState<{ token: string; description: string } | null>(null);
   const results = { positive: t("workspace.positive"), negative: t("workspace.negative") };
   const methods: Record<string, string> = { ai: t("swineReproduction.artificialInsemination"), iatf: "IATF", natural: t("swineReproduction.naturalMating") };
+  const today = localToday();
   const stillborn = t("dairyRepro.stillborn");
   const title = t("dairyRepro.groupTitle", { procedure: t(`dairyRepro.group.${mode}` as TranslationKey), count: animals.length });
 
@@ -29,23 +30,28 @@ export function DairyGroupProcedure({ mode, animals, canUseSemenStock, onClose, 
     return () => { active = false; };
   }, [mode, canUseSemenStock]);
 
-  return <ReproducaoModal key={review ? "confirm-group" : "prepare-group"} open closeOnConfirm={false}
+  return <ReproducaoModal key={review ? "confirm-group" : "prepare-group"} open inline={inline} closeOnConfirm={false}
     title={title} subtitle={review?.description ?? animals.map(animal => animal.identifier).join(", ")}
     fields={review ? [] : mode === "diagnosis" ? [
-      { name: "diagnosis_date", label: t("reproduction.diagnosisDate"), type: "date", required: true },
+      { name: "diagnosis_date", label: t("reproduction.diagnosisDate"), type: "date", required: true, initialValue: today, max: today },
       { name: "result", label: t("reproduction.result"), type: "select", required: true, options: Object.entries(results).map(([value, label]) => ({ value, label })) },
     ] : [
-      { name: "date", label: t("lotReport.date"), type: "date", required: true },
+      { name: "date", label: t("lotReport.date"), type: "date", required: true, initialValue: today, max: today },
       ...(mode === "mating" ? [
-        { name: "operation", label: t("workspace.method"), type: "select" as const, required: true,
+        { name: "operation", label: t("workspace.method"), type: "select" as const, choices: true, required: true, initialValue: "ai",
           options: Object.entries(methods).map(([value, label]) => ({ value, label })) },
-        { name: "sire_info", label: t("workspace.bullSemenIdentification"), type: "text" as const, maxLength: 100,
-          showIf: (values: Record<string, string>) => !values.semen_lot || values.operation === "natural" },
-        ...(canUseSemenStock ? [{ name: "semen_lot", label: t("workspace.semenBatchOptional"), type: "select" as const,
-          showIf: (values: Record<string, string>) => ["ai", "iatf"].includes(values.operation),
-          options: semenLots.map(lot => ({ value: lot.id, label: lot.label })) },
-        { name: "semen_quantity", label: t("workspace.quantityInStockUnits"), type: "number" as const, min: 0.01, step: 0.01, required: true,
-          showIf: (values: Record<string, string>) => values.operation !== "natural" && !!values.semen_lot }] : []),
+        ...(canUseSemenStock ? [
+          { name: "semen_origin", label: t("dairyRepro.form.semenOrigin"), type: "select" as const, choices: true, required: true, initialValue: "external",
+            showIf: (values: Record<string, string>) => ["ai", "iatf"].includes(values.operation),
+            options: [{ value: "external", label: t("dairyRepro.form.externalSemen") }, { value: "stock", label: t("dairyRepro.form.stockSemen") }] },
+          { name: "semen_lot", label: t("dairyRepro.form.semenLot"), type: "select" as const, required: true,
+            showIf: (values: Record<string, string>) => values.operation !== "natural" && values.semen_origin === "stock",
+            options: semenLots.map(lot => ({ value: lot.id, label: lot.label })) },
+          { name: "semen_quantity", label: t("workspace.quantityInStockUnits"), type: "number" as const, min: 0.01, step: 0.01, required: true, initialValue: "1",
+            showIf: (values: Record<string, string>) => values.operation !== "natural" && values.semen_origin === "stock" },
+        ] : []),
+        { name: "sire_info", label: t("workspace.bullSemenIdentification"), type: "text" as const, required: true, maxLength: 100,
+          showIf: (values: Record<string, string>) => !canUseSemenStock || values.operation === "natural" || values.semen_origin !== "stock" },
       ] : []),
       ...(mode === "birth" ? animals.flatMap(animal => {
         const alive = (values: Record<string, string>) => values[`outcome_${animal.id}`] === "alive";

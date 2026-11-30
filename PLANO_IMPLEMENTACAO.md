@@ -567,3 +567,14 @@ Validação de 29/11/2026: 695 testes de pecuária e estoque em SQLite com uma f
 Complemento: metas por organização (migração `livestock.0052_dairy_reproduction_goal`, só criação de tabela), venda individual, descarte e mudança de lote no Web e no Mobile, e nome acessível nas caixas de seleção da tabela compartilhada (`DataTable`). A venda foi conferida na dashboard geral: entra no card Pecuária leiteira e não no Gado de corte.
 
 Pendências conhecidas: testes de concorrência em PostgreSQL só passam isolados, porque a limpeza entre testes transacionais apaga planos e segmentos criados pelas migrações. Falham também no último commit, sem relação com esta entrega: `test_overview_filters_remain_tenant_scoped`, `test_swine_labor_saves_by_sector_without_a_batch_and_updates_dashboard` e dois testes de `test_cancelled_animal_purchase`.
+
+### Comparação final com o HTML e o vídeo de 30/11/2026
+
+| Referência | Projeto local após o ajuste |
+|---|---|
+| Resumo, Lançar procedimentos e consulta por fase | As três abas aparecem no Web e no Mobile. A consulta se chama **Consultar animais** e respeita o escopo da Pecuária Leiteira e da fazenda. |
+| Passo «Animal», busca por brinco ou nome e seleção individual ou múltipla | Uma lista aceita as duas seleções. Com um animal, o Web exibe situação, último e próximo procedimento no mesmo fluxo. No Mobile, a seleção individual abre a ficha com os procedimentos disponíveis. |
+| Passo «O que você vai fazer?» e aviso de situações diferentes | A seleção coletiva exibe as opções em comum e bloqueia a combinação de fazendas. Cobertura, diagnóstico, secagem e parto usam a revisão coletiva existente. |
+| Cartão ativo, campos abaixo da escolha e origem do sêmen | No Web, os formulários de lançamento abrem na página e o cartão ativo fica destacado. O Web e o Mobile distinguem serviço terceirizado de sêmen do estoque, com campos específicos para cada opção. |
+
+A comparação usou os quadros do vídeo, o HTML e o código local. O fluxo guiado do Web foi exercitado no Chromium em 1440 e 390 px com dados simulados, incluindo seleção, bloqueio entre fazendas, procedimentos em comum e seleção de sêmen do estoque. Passaram os testes de interface do Web, as suítes de reprodução e cobertura do Mobile e 29 testes da API em SQLite. A checagem TypeScript do Web usou os arquivos-fonte, pois a pasta gerada pelo Next ainda referencia rotas antigas. O Mobile foi validado por testes e checagem de tipos, sem execução em aparelho.

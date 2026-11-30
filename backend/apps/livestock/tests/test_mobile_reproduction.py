@@ -46,6 +46,14 @@ class MobileReproductionTests(APITestCase):
         self.assertFalse(CattleAnimalProfile.objects.exists())
         self.assertFalse(MovimentacaoEstoque.objects.exists())
 
+    def test_search_returns_name_for_dairy_animal(self):
+        CattleAnimalProfile.objects.create(animal=self.heifer, name='Estrela')
+        response = self.client.get(self.base+'mobile-reproduction/', {'production': 'dairy', 'search': 'Estrela'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['identifier'], self.heifer.identifier)
+        self.assertEqual(response.data['results'][0]['name'], 'Estrela')
+
     def test_pregnant_indicator_counts_only_active_cows_and_heifers_in_scope(self):
         self.heifer.reproductive_status = 'gestante'
         self.heifer.save()

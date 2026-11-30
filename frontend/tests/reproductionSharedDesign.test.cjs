@@ -25,7 +25,7 @@ function load(file, modules = {}) {
       return new Proxy({}, { get: (_, key) => key });
     },
   });
-  return { render(name, props) { cursor = 0; return exports[name](props); } };
+  return { exports, seed(values) { state.splice(0, state.length, ...values); }, render(name, props) { cursor = 0; return exports[name](props); } };
 }
 function all(node, predicate) {
   if (!node || typeof node !== 'object') return [];
@@ -111,7 +111,7 @@ test('dairy group diagnosis displays a separate confirmation before committing',
   const confirmed = [];
   let changes = 0, closed = 0;
   const app = load('cattle/dairy/DairyGroupProcedure.tsx', {
-    './dairyLabels': { day: value => value },
+    './dairyLabels': { day: value => value, localToday: () => '2026-11-30' },
     '@/services/cattleService': { cattleService: {
       reviewDairyDiagnosis: async values => {
         assert.deepEqual([...values.animals], ['a', 'b']);
@@ -136,4 +136,41 @@ test('dairy group diagnosis displays a separate confirmation before committing',
   assert.deepEqual(confirmed, ['review-1']);
   assert.equal(changes, 1);
   assert.equal(closed, 0);
+});
+
+test('guided dairy launch offers only group procedures that all selected animals can receive', () => {
+  const herd = load('cattle/dairy/DairyHerd.tsx');
+  const app = load('cattle/dairy/DairyLaunch.tsx', {
+    './DairyHerd': { eligibleFor: herd.exports.eligibleFor, Pager: 'Pager' },
+    './dairyLabels': { localToday: () => '2026-11-30' },
+  });
+  const cow = { id: 'a', identifier: 'A', farm: 'one', category: 'Vaca', gender: 'F', reproductive_status: 'gestante', situation: 'pregnant', is_lactating: true };
+  const heifer = { ...cow, id: 'b', identifier: 'B', category: 'Novilha', is_lactating: false, situation: 'dry_pregnant' };
+  const calls = [];
+  const props = { farm: '', refresh: 0, canWrite: true, manager: true, onGroup: (mode, rows) => calls.push([mode, ...rows.map(row => row.id)]) };
+  app.seed(['', 1, null, null, [cow, heifer]]);
+  let tree = app.render('DairyLaunch', props);
+  let buttons = all(tree, node => node.type === 'button' && node.props?.['data-active'] === false);
+  assert.equal(buttons.length, 1);
+  buttons[0].props.onClick();
+  assert.deepEqual(calls, [['birth', 'a', 'b']]);
+  assert.ok(all(tree, node => node.type === 'p' && String(node.props?.children).includes('situações diferentes')).length);
+
+  app.seed(['', 1, null, null, [cow, { ...heifer, farm: 'two' }]]);
+  tree = app.render('DairyLaunch', props);
+  buttons = all(tree, node => node.type === 'button' && node.props?.['data-active'] === false);
+  assert.equal(buttons.length, 0);
+});
+
+test('dairy breeding form exposes stock fields for the stock source only', () => {
+  const app = load('cattle/dairy/DairyGroupProcedure.tsx', { './dairyLabels': { localToday: () => '2026-11-30' } });
+  const props = { mode: 'mating', animals: [{ id: 'a', identifier: 'A' }, { id: 'b', identifier: 'B' }], canUseSemenStock: true, inline: true };
+  const form = app.render('DairyGroupProcedure', props);
+  const fields = Object.fromEntries(form.props.fields.map(field => [field.name, field]));
+  assert.equal(form.props.inline, true);
+  assert.equal(fields.semen_origin.choices, true);
+  assert.equal(fields.semen_lot.showIf({ operation: 'ai', semen_origin: 'external' }), false);
+  assert.equal(fields.semen_lot.showIf({ operation: 'ai', semen_origin: 'stock' }), true);
+  assert.equal(fields.semen_lot.showIf({ operation: 'natural', semen_origin: 'stock' }), false);
+  assert.equal(fields.sire_info.showIf({ operation: 'ai', semen_origin: 'stock' }), false);
 });

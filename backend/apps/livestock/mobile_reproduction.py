@@ -29,7 +29,7 @@ def rows(user, query):
         qs = qs.filter(Q(identifier__icontains=query['search']) | Q(cattle_profile__name__icontains=query['search']))
     return qs.select_related('farm', 'cattle_profile').only(
         'id', 'identifier', 'farm__id', 'farm__name', 'cattle_purpose', 'gender', 'category',
-        'reproductive_status', 'birth_date', 'entry_date', 'notes', 'cattle_profile__is_lactating'
+        'reproductive_status', 'birth_date', 'entry_date', 'notes', 'cattle_profile__is_lactating', 'cattle_profile__name'
     ).order_by('identifier', 'id')
 
 
@@ -45,7 +45,7 @@ def metadata(qs, production=None, organization_id=None):
 def data(animal, detail=False):
     profile = getattr(animal, 'cattle_profile', None)
     result = {'id': str(animal.pk), 'identifier': animal.identifier, 'farm': str(animal.farm_id),
-        'farm_name': animal.farm.name, 'cattle_purpose': animal.cattle_purpose, 'gender': animal.gender,
+        'farm_name': animal.farm.name, 'name': profile.name if profile else '', 'cattle_purpose': animal.cattle_purpose, 'gender': animal.gender,
         'category': animal.category, 'reproductive_status': animal.reproductive_status,
         'is_lactating': profile.is_lactating if profile else animal.reproductive_status == 'lactante',
         'last_mating_date': str(animal.last_mating_date) if animal.last_mating_date else None,

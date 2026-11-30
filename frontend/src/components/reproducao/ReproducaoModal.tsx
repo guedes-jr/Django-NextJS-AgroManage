@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { X, Loader2, Plus, Trash2 } from "lucide-react";
 import "./reproducao.css";
 import { useOrganizationLocale } from "@/lib/locale";
@@ -10,6 +10,7 @@ export interface ModalField {
   label: string;
   type: "text" | "date" | "time" | "number" | "select" | "textarea" | "hidden" | "inventory-list";
   placeholder?: string;
+  choices?: boolean;
   options?: { value: string; label: string }[];
   required?: boolean;
   maxLength?: number;
@@ -31,40 +32,35 @@ interface ReproducaoModalProps {
   fields: ModalField[];
   confirmLabel?: string;
   closeOnConfirm?: boolean;
+  inline?: boolean;
   onConfirm?: (data: Record<string, string>) => Promise<void>;
 }
 
-export function ReproducaoModal({
-  open,
+export function ReproducaoModal({ open, ...props }: ReproducaoModalProps) {
+  return open ? <ReproducaoForm key={props.title} {...props}/> : null;
+}
+
+function ReproducaoForm({
   onClose,
   title,
   subtitle,
   fields,
   confirmLabel,
   closeOnConfirm = true,
+  inline = false,
   onConfirm,
-}: ReproducaoModalProps) {
+}: Omit<ReproducaoModalProps, "open">) {
   const [loading, setLoading] = useState(false);
-  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const { language, t } = useOrganizationLocale();
-
-  // Reset/Initialize values when modal opens or fields change
-  useEffect(() => {
-    if (open) {
-      setSubmitError("");
-      const initial: Record<string, string> = {};
-      fields.forEach((f) => {
-        initial[f.name] = String(f.initialValue ?? "");
-      });
-      setFormValues(initial);
-    }
-  }, [open, fields]);
-
-  if (!open) return null;
+  const formValues = {
+    ...Object.fromEntries(fields.map(field => [field.name, String(field.initialValue ?? "")])),
+    ...edits,
+  };
 
   const handleFieldChange = (name: string, val: string) => {
-    setFormValues((prev) => ({ ...prev, [name]: val }));
+    setEdits((prev) => ({ ...prev, [name]: val }));
   };
 
   const normalizeDecimalInput = (value: string) => {
@@ -123,8 +119,8 @@ export function ReproducaoModal({
   }
 
   return (
-    <div className="repro-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget && !loading) onClose(); }}>
-      <div className="repro-modal">
+    <div className={inline ? undefined : "repro-modal-overlay"} onClick={(e) => { if (!inline && e.target === e.currentTarget && !loading) onClose(); }}>
+      <div className={inline ? "repro-modal repro-modal-inline" : "repro-modal"}>
         <div className="repro-modal-header">
           <div>
             <div className="repro-modal-title">{title}</div>
@@ -152,7 +148,7 @@ export function ReproducaoModal({
                   }}
                 >
                   {field.type !== "hidden" && (
-                    <label htmlFor={`modal-${field.name}`}>
+                    <label id={`modal-label-${field.name}`} htmlFor={field.choices ? undefined : `modal-${field.name}`}>
                       {field.label}
                       {field.required && <span style={{ color: "var(--destructive)", marginLeft: "2px" }}>*</span>}
                     </label>
@@ -201,6 +197,14 @@ export function ReproducaoModal({
                       <button type="button" className="repro-inventory-add" onClick={() => updateInventoryRows(field, [...inventoryRows(field), { inventory_item: "", dose_per_animal: "" }])}>
                         <Plus size={17} /> {t("reproduction.addField", { field: field.label.toLowerCase() })}
                       </button>
+                    </div>
+                  ) : field.type === "select" && field.choices ? (
+                    <div className="repro-choice-list" role="group" aria-labelledby={`modal-label-${field.name}`}>
+                      {field.options?.map(option => <label key={option.value}>
+                        <input type="radio" name={field.name} value={option.value} checked={formValues[field.name] === option.value}
+                          required={field.required} disabled={loading || field.disabled} onChange={() => handleFieldChange(field.name, option.value)}/>
+                        <span>{option.label}</span>
+                      </label>)}
                     </div>
                   ) : field.type === "select" ? (
                     <select 

@@ -104,7 +104,7 @@ function GoalsForm({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
 
 type Form='heat'|'cancel_heat'|'breeding_exam'|'dry_off'|'sale'|'cull'|'move_batch'|null;
 /** Ficha and guided actions of one dairy animal. Mating, diagnosis and calving open their own reviewed screens. */
-export function DairyRecordPanel({id,farm,onChanged}:{id:string;farm:string;onChanged:()=>void}){
+export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;farm:string;guided?:boolean;onChanged:()=>void}){
   const {state,controller,language}=useAuth(),router=useRouter(),t=dairyReproductionMessages[language],{n,date}=useFormat();
   const q=useQuery({queryKey:['dairy-record',id],queryFn:({signal})=>controller.dairyRecord(id,signal)});
   const {refetch}=q;
@@ -131,7 +131,7 @@ export function DairyRecordPanel({id,farm,onChanged}:{id:string;farm:string;onCh
       [t.last,r.last_procedure?`${r.last_procedure.title} · ${date(r.last_procedure.date)}`:'—'],
       [t.next,stepText(r.next_step,today,language,date)??'—'],
     ]}/>
-    {writer&&reproductive.length>0&&<><SectionLabel title={t.record}/><ActionGroup>{reproductive.map(action=><ActionRow key={action}
+    {writer&&reproductive.length>0&&<><SectionLabel title={guided?t.chooseProcedure:t.record}/><ActionGroup>{reproductive.map(action=><ActionRow key={action}
       label={action===r.actions.primary?`${t.action[action]} · ${t.nextBadge}`:t.action[action]} tone={action===r.actions.primary?'brand':'neutral'}
       icon={<DairyIcon name="reproduction" size={20}/>} onPress={()=>go(action)}/>)}</ActionGroup></>}
     {form&&<DairyForm kind={form} animal={r.id} farm={farm} batch={r.batch} onClose={()=>setForm(null)} onDone={done}/>}

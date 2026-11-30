@@ -95,11 +95,6 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 .launch { display: grid; gap: 12px; }
 .stepTitle { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 1rem; font-weight: 700; }
 .stepTitle b { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); font-size: .85rem; }
-.searchBox { position: relative; }
-.suggestions { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); box-shadow: var(--shadow-soft); max-height: 300px; overflow-y: auto; }
-.suggestions button { display: flex; width: 100%; justify-content: space-between; gap: 8px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); text-align: left; cursor: pointer; }
-.suggestions button:hover, .suggestions button:focus-visible { background: var(--muted); }
-.suggestions small { color: var(--muted-foreground); }
 .animalCard { display: grid; gap: 6px; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--primary) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border)); }
 .animalCard dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: .86rem; }
 .animalCard dt { color: var(--muted-foreground); font-weight: 500; }
@@ -111,11 +106,8 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 .action strong { display: block; font-size: .9rem; }
 .action span { display: block; font-size: .78rem; color: var(--muted-foreground); }
 .action em { position: absolute; top: -9px; right: 10px; padding: 1px 8px; border-radius: 99px; background: var(--primary); color: var(--primary-foreground); font-style: normal; font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-.actionIcon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--muted); color: var(--primary); }
+.action .actionIcon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--muted); color: var(--primary); }
 .subhead { margin: 6px 0 4px; font-size: .78rem; font-weight: 700; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .05em; }
-.segmented { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--muted); }
-.segmented button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font-weight: 600; font-size: .85rem; cursor: pointer; }
-.segmented button[aria-pressed="true"] { background: var(--card); box-shadow: var(--shadow-soft); }
 
 .record { display: grid; gap: 12px; padding: 14px 16px; overflow-y: auto; }
 .recordHead { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
@@ -131,7 +123,7 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 @media (max-width: 991px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ctaRow, .grid3, .grid2, .recordGrid { grid-template-columns: 1fr; }
-  .tab, .segmented button, .suggestions button { min-height: 44px; }
+  .tab { min-height: 44px; }
   .iconButton { width: 44px; height: 44px; }
   .filters label { min-width: 0; flex: 1 1 140px; }
   .filters input, .filters select, .searchBox input { font-size: 16px; min-height: 44px; }
@@ -140,3 +132,19 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 @media (hover: hover) { .card:not(:disabled):hover, .cta:hover { filter: brightness(1.04); } }
 @media print { .noPrint { display: none !important; } }
 .recordDialog { max-width: 980px; }
+
+.launchBanner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--primary); color: var(--primary-foreground); }
+.launchBanner svg { flex: none; }
+.launchBanner h2 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.launchBanner p { margin: 2px 0 0; font-size: .85rem; }
+.pickList { display: grid; max-height: 15rem; overflow: auto; margin-top: 6px; }
+.pickList label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 38px; padding: 4px 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.pickList label:has(:checked) { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.pickList small { color: var(--muted-foreground); margin-left: auto; overflow-wrap: anywhere; }
+.notice { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 20%, var(--card)); color: var(--foreground); font-size: .85rem; }
+@media (max-width: 575px) {
+  .pickList label { min-height: 44px; }
+  .pickList small { margin-left: 28px; flex-basis: 100%; }
+}
+.action[data-active="true"] { opacity: 1; background: var(--sidebar-bg); border-color: var(--sidebar-bg); color: var(--sidebar-foreground); }
+.action[data-active="true"] > span:not(.actionIcon), .action[data-active="true"] span span { color: inherit; }
