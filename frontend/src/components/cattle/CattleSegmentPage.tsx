@@ -25,15 +25,19 @@ export function cattleSegmentPage(production: CattleProduction, view: View) {
       redirect(`${cattleHome(production)}/cadastro${query.size ? `?${query}` : ""}`);
     }
     if (view === "overview" && production === "dairy") return <DairyHome />;
-    if (view === "operations") return <CattleOperationsWorkspace production={production} initialTab={tab} />;
+    if (view === "operations") {
+      const run = production === "dairy" && tab === "protocols" && typeof params.run === "string" ? params.run : undefined;
+      return <CattleOperationsWorkspace key={run} production={production} initialTab={tab} initialProtocolRun={run} />;
+    }
     if (view === "daily-feeding") return production === "dairy" ? <DairyFeedingWorkspace /> : <DailyFeedingPage />;
     if (view === "feed-production") return <FeedProductionPage />;
     if (view === "formulas") return <FeedFormulaManagerDashboard species="bovino" />;
     if (view === "milk") return production === "dairy" ? <DairyMilkWorkspace /> : <MilkProduction />;
-    const selected = tab && ["dashboard", "heifers", "cows", "pregnant", "lactating", "dry"].includes(tab) ? tab : "dashboard";
+    const selected = tab && ["dashboard", "heifers", "cows", "pregnant", "lactating", "dry", ...(production === "dairy" ? ["covered", "all", "calves", "launch", "herd"] : [])].includes(tab) ? tab : "dashboard";
+    const phase = typeof params.phase === "string" ? params.phase : undefined;
     return <CattleWorkspace key={production} view={view} production={production}
       initialMedication={view === "management" && params.launch === "medication"}
       dairyAnimals={view === "animals" && production === "dairy"}
-      youngFemales={params.group === "young-females"} initialReproductionTab={selected} />;
+      youngFemales={params.group === "young-females"} initialReproductionTab={selected} initialReproductionPhase={phase} />;
   };
 }

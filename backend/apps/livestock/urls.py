@@ -14,6 +14,7 @@ from .views import (
 )
 
 from .cattle_views import (
+    DairyReproductionView,
     CattleOverviewView, CattleDairyOverviewView, CattleAnimalViewSet, CattleBatchViewSet,
     CattlePastureViewSet, CattleGrazingViewSet, CattleMilkViewSet, CattleMilkDailyTotalViewSet, CattleFeedViewSet,
     CattleManagementViewSet, CattleAgendaView, CattleFeedPlanViewSet, CattleDailyFeedingView, CattleTroughReadingViewSet,
@@ -67,6 +68,8 @@ urlpatterns = [
     path('cattle/dairy-overview/', CattleDairyOverviewView.as_view(), name='cattle-dairy-overview'),
     path('cattle/daily-feeding/', CattleDailyFeedingView.as_view(), name='cattle-daily-feeding'),
     path('cattle/agenda/', CattleAgendaView.as_view(), name='cattle-agenda'),
+    path('cattle/dairy-reproduction/<str:kind>/', DairyReproductionView.as_view(), name='dairy-reproduction'),
+    path('cattle/dairy-reproduction/<str:kind>/<uuid:pk>/', DairyReproductionView.as_view(), name='dairy-reproduction-animal'),
     path('cattle/overview/', CattleOverviewView.as_view(), name='cattle-overview'),
     # Custom dashboard endpoint
     path('dashboard/reproduction/', ReproductionDashboardView.as_view(), name='reproduction_dashboard'),

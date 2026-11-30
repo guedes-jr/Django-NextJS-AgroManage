@@ -10,7 +10,7 @@ from apps.inventory.models import MovimentacaoEstoque
 class MobileCastrationTests(APITestCase):
     base='/api/v1/livestock/cattle/managements/'
     def setUp(self):
-        fixtures.MobileReproductionTests.setUp(self)
+        fixtures.MobileReproductionTests.base_setup(self)
         self.dual=Animal.objects.create(farm=self.farm,species=self.species,identifier='0002',gender='M',cattle_purpose='dual')
         self.done=Animal.objects.create(farm=self.farm,species=self.species,identifier='DONE',gender='M',cattle_purpose='beef')
         CattleAnimalProfile.objects.create(animal=self.done,is_castrated=True)

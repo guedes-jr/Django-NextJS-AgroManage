@@ -130,6 +130,7 @@ REGISTRY = {
     'veterinary.veterinaryattachment': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'animal', 'procedure', 'file', 'name', 'kind', 'size', 'uploaded_by'), "m2m": ()},
     'veterinary.veterinaryprescription': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'client', 'animal', 'procedure', 'date', 'items', 'notes', 'withdrawal', 'created_by'), "m2m": ()},
     'livestock.milkmonthlyclosing': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'farm', 'competence', 'status', 'version', 'snapshot', 'history', 'closed_at', 'closed_by'), "m2m": ()},
+    'livestock.dairyreproductiongoal': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'key', 'value', 'updated_by'), "m2m": ()},
     'livestock.milkclosingadjustment': {"scope": 'closing__organization', "fields": ('id', 'created_at', 'updated_at', 'closing', 'indicator', 'amount', 'justification', 'created_by', 'removed_at'), "m2m": ()},
     'farms.qrlabel': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'farm', 'kind', 'object_id', 'label', 'token', 'status', 'replaced_by', 'created_by', 'revoked_at', 'revoked_by', 'revoke_reason'), "m2m": ()},
     'farms.fieldinspection': {"scope": 'organization', "fields": ('id', 'created_at', 'updated_at', 'organization', 'farm', 'kind', 'asset', 'batch', 'date', 'result', 'notes', 'qr_label', 'request_key', 'created_by'), "m2m": ()},

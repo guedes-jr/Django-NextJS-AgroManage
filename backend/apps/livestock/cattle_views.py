@@ -63,6 +63,36 @@ class CattlePermission(OrganizationRolePermission):
         return bool(set(CATTLE_SEGMENTS) & user_segments(request.user))
 
 
+class DairyReproductionView(APIView):
+    """Dairy reproduction page: summary, animals by phase, pending list, record and guided-launch context."""
+    permission_classes = [CattlePermission]
+
+    def get(self, request, kind, pk=None):
+        from . import dairy_reproduction as reads
+        values = reads.Query(data=request.query_params); values.is_valid(raise_exception=True)
+        data = values.validated_data
+        if kind == "goals" and pk is None:
+            reads.authorize(request.user)
+            return Response(reads.goals_data(request.user.organization_id))
+        if kind == "summary" and pk is None:
+            return Response(reads.summary(request.user, data.get("farm")))
+        if kind == "animals" and pk is None:
+            return Response(reads.animals_page(request.user, data))
+        if kind == "pending" and pk is None:
+            return Response(reads.pending(request.user, data))
+        if kind == "record" and pk is not None:
+            return Response(reads.record(request.user, pk))
+        if kind == "context" and pk is not None:
+            return Response(reads.animal_context(request.user, pk))
+        raise serializers.ValidationError("Consulta desconhecida.")
+
+    def put(self, request, kind, pk=None):
+        from . import dairy_reproduction as reads
+        if kind != "goals" or pk is not None:
+            raise serializers.ValidationError("Operação desconhecida.")
+        return Response(reads.save_goals(request.user, request.data))
+
+
 class CattleOverviewView(APIView):
     permission_classes = [CattlePermission]
 
@@ -111,7 +141,8 @@ class CattleAnimalViewSet(AnimalViewSet):
     def mobile_mating_sires(self, request):
         from . import mobile_mating
         search = serializers.CharField(max_length=100, allow_blank=True).run_validation(request.query_params.get('search', ''))
-        page = self.paginate_queryset(mobile_mating.sires(request.user, search))
+        production = serializers.ChoiceField(choices=['beef', 'dairy'], required=False, allow_null=True).run_validation(request.query_params.get('production') or None)
+        page = self.paginate_queryset(mobile_mating.sires(request.user, search, production))
         return self.get_paginated_response([mobile_mating.animal_data(animal) for animal in page])
 
     @action(detail=True, methods=['get'], url_path='mobile-diagnosis')
@@ -123,14 +154,22 @@ class CattleAnimalViewSet(AnimalViewSet):
     def mobile_reproduction(self, request):
         from . import mobile_reproduction as reproduction
         values = reproduction.Query(data=request.query_params); values.is_valid(raise_exception=True)
-        rows = reproduction.rows(request.user, values.validated_data)
-        metadata = reproduction.metadata(rows)
-        group = values.validated_data['group']
+        filters = values.validated_data
+        rows = reproduction.rows(request.user, filters)
+        summary_rows = reproduction.rows(request.user, {**filters, "search": ""}) if filters["production"] == "dairy" and filters["search"] else rows
+        metadata = reproduction.metadata(summary_rows, production=filters["production"], organization_id=request.user.organization_id)
+        group = filters['group']
         if group != 'all':
             from .cattle_selectors import cattle_reproduction_groups
             rows = rows.filter(cattle_reproduction_groups()[group])
+        dairy = filters["production"] == "dairy"
+        if dairy and filters["pending"]:
+            due = reproduction.dairy_steps(list(rows))
+            today = __import__("django.utils.timezone", fromlist=["localdate"]).localdate().isoformat()
+            rows = rows.filter(pk__in=[pk for pk, item in due.items() if item["next_step"] and item["next_step"]["date"] <= today])
         page = self.paginate_queryset(rows)
-        response = self.get_paginated_response([reproduction.data(animal) for animal in page])
+        steps = reproduction.dairy_steps(page) if dairy else {}
+        response = self.get_paginated_response([{**reproduction.data(animal), **steps.get(animal.pk, {})} for animal in page])
         response.data.update(metadata)
         return response
 
@@ -157,7 +196,10 @@ class CattleAnimalViewSet(AnimalViewSet):
     ordering_fields = ["identifier", "entry_date", "current_weight_kg"]
     ordering = ["identifier"]
     search_fields = ["identifier", "cattle_profile__name", "batch__batch_code", "batch__name"]
-    action_operations = {**AnimalViewSet.action_operations, "record_event": "edit"}
+    action_operations = {**AnimalViewSet.action_operations, "record_event": "edit", "dairy_group_diagnosis": "create",
+                         "record_heat": "create", "cancel_heat": "create", "breeding_exam": "create", "dairy_dry_off": "edit",
+                         "sell_animal": "edit", "cull": "edit", "move_batch": "edit"}
+    REPRODUCTION_ACTIONS = {"reproduction_summary", "register_mating", "diagnose_pregnancy", "record_birth", "record_event", "record_heat", "breeding_exam", "cancel_heat", "dairy_dry_off", "sell_animal", "cull", "move_batch"}
 
     def get_serializer(self, *args, **kwargs):
         serializer = super().get_serializer(*args, **kwargs)
@@ -176,8 +218,11 @@ class CattleAnimalViewSet(AnimalViewSet):
             .filter(species__code="bovinos")
             .select_related("cattle_profile")
         )
-        from .cattle_improvements import filter_purpose
-        queryset = filter_purpose(with_cattle_reproduction(queryset), self.request.query_params.get("production"))
+        from .cattle_improvements import filter_purpose, filter_segment
+        production = self.request.query_params.get("production")
+        reproduction = self.action in self.REPRODUCTION_ACTIONS or "reproduction_group" in self.request.query_params or self.request.query_params.get("scope") == "reproduction"
+        # Reproduction reads and writes stay inside one segment; other animal screens keep the dual-purpose rule.
+        queryset = filter_segment(with_cattle_reproduction(queryset), production) if reproduction and production else filter_purpose(with_cattle_reproduction(queryset), production)
         group = serializers.ChoiceField(choices=["all", *cattle_reproduction_groups()]).run_validation(self.request.query_params.get("reproduction_group", "all"))
         if group != "all" and self.action != "reproduction_summary":
             queryset = queryset.filter(cattle_reproduction_groups()[group])
@@ -214,11 +259,15 @@ class CattleAnimalViewSet(AnimalViewSet):
 
     @action(detail=False, methods=["get"], url_path="reproduction-summary")
     def reproduction_summary(self, request):
-        from .cattle_selectors import cattle_reproduction_groups
+        from .cattle_selectors import cattle_reproduction_groups, dairy_reproduction_composition, dairy_reproduction_indicators
         rows = self.filter_queryset(self.get_queryset()).filter(status="active")
+        groups = cattle_reproduction_groups()
+        dairy = {**dairy_reproduction_composition(groups), **dairy_reproduction_indicators(request.user.organization_id)} if request.query_params.get("production") == "dairy" else {}
         return Response(rows.aggregate(
             females=Count("pk", filter=Q(gender="F")),
-            **{key: Count("pk", filter=query) for key, query in cattle_reproduction_groups().items()},
+            dairy_eligible_pregnant=Count("pk", filter=Q(gender="F", category__in=["Vaca", "Matriz", "Novilha"], reproductive_status="gestante")),
+            **{key: Count("pk", filter=query) for key, query in groups.items()},
+            **dairy,
         ))
 
     @action(detail=True, methods=["post"], url_path="register-weight")
@@ -299,6 +348,29 @@ class CattleAnimalViewSet(AnimalViewSet):
             animal
         )  # Preserve lactation before the shared flow changes status.
         return super().register_mating(request, pk)
+
+    @action(detail=False, methods=["post"], url_path="dairy-group-diagnosis")
+    def dairy_group_diagnosis(self, request):
+        from . import mobile_diagnosis
+        from .mobile_mating import writable
+        writable(request.user)
+        if "preview_token" in request.data:
+            token = serializers.CharField(max_length=16000).run_validation(request.data["preview_token"])
+            return Response(mobile_diagnosis.confirm_dairy_group(request.user, token))
+        values = mobile_diagnosis.DairyGroupInput(data=request.data)
+        values.is_valid(raise_exception=True)
+        return Response(mobile_diagnosis.review_dairy_group(request.user, values.validated_data))
+
+    @action(detail=False, methods=["post"], url_path="dairy-group-events")
+    def dairy_group_events(self, request):
+        from . import dairy_group_events
+
+        if "preview_token" in request.data:
+            token = serializers.CharField(max_length=32000).run_validation(request.data["preview_token"])
+            return Response(dairy_group_events.confirm(request.user, token))
+        values = dairy_group_events.Input(data=request.data)
+        values.is_valid(raise_exception=True)
+        return Response(dairy_group_events.review(request.user, values.validated_data))
 
     @action(detail=True, methods=["post"], url_path="diagnose-pregnancy")
     @transaction.atomic
@@ -381,6 +453,64 @@ class CattleAnimalViewSet(AnimalViewSet):
             rows = pager.paginate_queryset(events, request, view=self)
             return pager.get_paginated_response(rows)
         return Response(events)
+
+    @action(detail=True, methods=["post"], url_path="record-heat")
+    def record_heat(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        values = commands.HeatInput(data=request.data); values.is_valid(raise_exception=True)
+        commands.record_heat(self.get_object(), values.validated_data)
+        return Response({"detail": "Cio registrado."}, status=201)
+
+    @action(detail=True, methods=["post"], url_path="cancel-heat")
+    def cancel_heat(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        commands.cancel_heat(self.get_object())
+        return Response({"detail": "Cio cancelado."})
+
+    @action(detail=True, methods=["post"], url_path="breeding-exam")
+    def breeding_exam(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        values = commands.ExamInput(data=request.data); values.is_valid(raise_exception=True)
+        animal = commands.breeding_exam(self.get_object(), values.validated_data)
+        return Response({"detail": "Exame registrado.", "reproductive_status": animal.reproductive_status}, status=201)
+
+    @action(detail=True, methods=["post"], url_path="dairy-dry-off")
+    def dairy_dry_off(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        if request.user.role not in ("admin", "manager"):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("A secagem exige um gerente ou administrador.")
+        values = commands.DryOffInput(data=request.data); values.is_valid(raise_exception=True)
+        management = commands.dry_off(self.get_object(), values.validated_data, request.user)
+        return Response({"detail": "Secagem registrada.", "management": str(management.pk) if management else None}, status=201)
+
+    def _dairy_manager(self, request):
+        if request.user.role not in ("admin", "manager"):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Esta saída exige um gerente ou administrador.")
+
+    @action(detail=True, methods=["post"], url_path="sell-animal")
+    def sell_animal(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        self._dairy_manager(request)
+        values = commands.SaleInput(data=request.data); values.is_valid(raise_exception=True)
+        return Response(commands.sell_animal(request.user, self.get_object(), values.validated_data), status=201)
+
+    @action(detail=True, methods=["post"], url_path="cull")
+    def cull(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        self._dairy_manager(request)
+        values = commands.CullInput(data=request.data); values.is_valid(raise_exception=True)
+        commands.cull_animal(self.get_object(), values.validated_data)
+        return Response({"detail": "Descarte registrado."}, status=201)
+
+    @action(detail=True, methods=["post"], url_path="move-batch")
+    def move_batch(self, request, pk=None):
+        from . import dairy_reproduction_commands as commands
+        self._dairy_manager(request)
+        values = commands.MoveBatchInput(data=request.data); values.is_valid(raise_exception=True)
+        record = commands.move_batch(request.user, self.get_object(), values.validated_data)
+        return Response({"detail": "Animal movido de lote.", "transfer": str(record.pk)}, status=201)
 
     @action(detail=True, methods=["post"], url_path="record-event")
     @transaction.atomic
@@ -536,8 +666,13 @@ class CattleBatchViewSet(AnimalBatchViewSet):
                     request.query_params["farm"]
                 )
             )
+        from .cattle_improvements import filter_purpose
+        animals = filter_purpose(Animal.objects.filter(farm__organization=request.user.organization, species__code="bovinos"), request.query_params.get("production"))
+        if request.query_params.get("farm"):
+            animals = animals.filter(farm_id=request.query_params["farm"])
+        # Lot sales and individual animal sales (dairy reproduction) share the same history type.
         events = HistoricoEvento.objects.filter(
-            lote__in=batches, tipo_evento="Venda de Animais"
+            Q(lote__in=batches) | Q(matriz__in=animals), tipo_evento="Venda de Animais"
         ).order_by("-data_evento", "-created_at")[:100]
         return Response(
             [

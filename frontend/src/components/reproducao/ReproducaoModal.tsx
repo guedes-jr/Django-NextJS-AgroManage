@@ -30,6 +30,7 @@ interface ReproducaoModalProps {
   subtitle?: string;
   fields: ModalField[];
   confirmLabel?: string;
+  closeOnConfirm?: boolean;
   onConfirm?: (data: Record<string, string>) => Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export function ReproducaoModal({
   subtitle,
   fields,
   confirmLabel,
+  closeOnConfirm = true,
   onConfirm,
 }: ReproducaoModalProps) {
   const [loading, setLoading] = useState(false);
@@ -103,7 +105,7 @@ export function ReproducaoModal({
     setSubmitError("");
     try {
       await onConfirm(data);
-      onClose();
+      if (closeOnConfirm) onClose();
     } catch (error: unknown) {
       const response = (error as { response?: { data?: Record<string, unknown> } })?.response?.data;
       const firstFieldError = response && Object.values(response).find((value) => value);

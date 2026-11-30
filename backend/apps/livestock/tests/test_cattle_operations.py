@@ -9,7 +9,7 @@ from rest_framework.test import APITestCase
 from apps.farms.models import Farm
 from apps.organizations.models import Organization
 from apps.inventory.models import ItemEstoque, LoteEstoque, MovimentacaoEstoque
-from apps.livestock.models import Animal, AnimalBatch, Species, Mating, Pregnancy, CattlePasture, CattleGrazing, CattleManagement, CattleManagementEntry, CattleFeedPlan, CattleFeedDelivery
+from apps.livestock.models import Animal, AnimalBatch, Species, Mating, Pregnancy, CattleAnimalProfile, CattlePasture, CattleGrazing, CattleManagement, CattleManagementEntry, CattleFeedPlan, CattleFeedDelivery
 from apps.livestock.cattle_planning import deliver_feed
 from apps.livestock.cattle_services import confirm_cattle_management
 
@@ -61,6 +61,54 @@ class CattleOperationsTests(APITestCase):
         self.assertEqual(result.data["results"][0]["animal"], str(self.cow.pk))
         self.assertEqual(self.post("cattle-animal-diagnose-pregnancy", {"result":"negative","diagnosis_date":self.today.isoformat()}, self.cow.pk).status_code,200)
         self.assertEqual(self.client.get(reverse("cattle-agenda"), {"kind":"diagnosis"}).data["count"],0)
+
+    def test_reproduction_agenda_filters_purpose_and_excludes_sanitary(self):
+        self.cow.cattle_purpose = "dairy"
+        self.cow.reproductive_status = "coberta"
+        self.cow.save(update_fields=["cattle_purpose", "reproductive_status"])
+        Mating.objects.create(female=self.cow, mating_date=self.today-timedelta(days=25), status="pending_dg")
+        pregnant = self.animal("Pregnant", cattle_purpose="dairy", reproductive_status="gestante")
+        mating = Mating.objects.create(female=pregnant, mating_date=self.today-timedelta(days=100), status="confirmed")
+        Pregnancy.objects.create(female=pregnant, mating=mating, start_date=mating.mating_date, expected_birth_date=self.today+timedelta(days=100))
+        beef = self.animal("Beef", cattle_purpose="beef", reproductive_status="coberta")
+        Mating.objects.create(female=beef, mating_date=self.today-timedelta(days=25), status="pending_dg")
+        self.management(next_procedure_date=self.today+timedelta(days=5))
+        response = self.client.get(reverse("cattle-agenda"), {"kind": "reproduction", "production": "dairy"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], 2)
+        self.assertEqual({row["kind"] for row in response.data["results"]}, {"diagnosis", "birth"})
+        filters = {"kind": "reproduction", "production": "dairy", "period": "next_45_days"}
+        self.assertEqual(self.client.get(reverse("cattle-agenda"), filters).data["count"], 0)
+        Pregnancy.objects.filter(female=pregnant).update(expected_birth_date=self.today+timedelta(days=45))
+        response = self.client.get(reverse("cattle-agenda"), filters)
+        self.assertEqual([row["kind"] for row in response.data["results"]], ["birth"])
+
+    def test_dairy_dry_off_forecast_uses_calving_date_and_clears_after_dry_off(self):
+        # Reproduction is strict per segment: only the dairy cow enters the dairy forecast.
+        for purpose in ("dairy", "dual", "beef"):
+            cow = self.animal(purpose, cattle_purpose=purpose, category="Vaca", reproductive_status="gestante")
+            CattleAnimalProfile.objects.create(animal=cow, is_lactating=True)
+            mating = Mating.objects.create(female=cow, mating_date=self.today-timedelta(days=210), status="confirmed")
+            Pregnancy.objects.create(female=cow, mating=mating, start_date=mating.mating_date,
+                expected_birth_date=self.today+timedelta(days=73))
+        filters = {"kind": "reproduction", "production": "dairy", "period": "next_45_days", "farm": str(self.farm.pk)}
+        agenda = reverse("cattle-agenda")
+        response = self.client.get(agenda, filters)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["count"], 1)
+        event = response.data["results"][0]
+        self.assertEqual(event["kind"], "dry_off")
+        self.assertEqual(event["date"], str(self.today+timedelta(days=13)))
+        summary = self.client.get(reverse("cattle-animal-reproduction-summary"), {"production": "dairy", "farm": str(self.farm.pk)}).data
+        self.assertEqual(summary["dairy_dry_offs_30_days"], 1)
+        self.assertEqual(summary["dairy_births_30_days"], 0)
+        animal = Animal.objects.get(pk=event["animal"])
+        self.assertEqual(animal.cattle_purpose, "dairy")
+        self.assertEqual(self.post("cattle-animal-record-event", {"kind": "dry_off", "date": str(self.today)}, animal.pk).status_code, 200)
+        self.assertEqual(self.client.get(agenda, filters).data["count"], 0)
+        summary = self.client.get(reverse("cattle-animal-reproduction-summary"), {"production": "dairy"}).data
+        self.assertEqual(summary["dairy_dry_offs_30_days"], 0)
+        self.assertTrue(Pregnancy.objects.filter(female=animal, status="ongoing").exists())
 
     def test_self_parent_cycles_and_wrong_sex_rejected_in_both_apis(self):
         for route in ["cattle-animal-detail","animal-detail"]:

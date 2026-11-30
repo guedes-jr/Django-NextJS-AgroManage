@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {productionSchema,matchesProduction} from './contracts';
+import {productionSchema,} from './contracts';
 export const protocolKinds=['protocols','protocol-runs'] as const;
 export const protocolQuerySchema=z.object({kind:z.enum(protocolKinds),production:productionSchema,farm:z.uuid().optional(),search:z.string().trim().max(100),page:z.number().int().min(1).max(100000)});
 export type ProtocolQuery=z.infer<typeof protocolQuerySchema>;
@@ -13,4 +13,4 @@ export type ProtocolRun=z.infer<typeof protocolRunSchema>;
 export type ProtocolRunDetail=z.infer<typeof protocolRunDetailSchema>;
 const page=<T extends z.ZodType>(schema:T)=>z.object({count:z.number().int().nonnegative(),next:z.string().nullable(),previous:z.string().nullable(),results:z.array(schema)});
 export const protocolPageSchema=page(protocolSchema),protocolRunPageSchema=page(protocolRunSchema);
-export function ensureProtocolScope(row:ProtocolRun,query:ProtocolQuery,id?:string){if(query.farm&&query.farm!==row.farm||id&&row.id!==id||!matchesProduction(row.animal.purpose,query.production))throw Error('protocol scope');return row;}
+export function ensureProtocolScope(row:ProtocolRun,query:ProtocolQuery,id?:string){if(query.farm&&query.farm!==row.farm||id&&row.id!==id||row.animal.purpose!==query.production)throw Error('protocol scope');return row;}

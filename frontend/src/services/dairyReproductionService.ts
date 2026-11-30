@@ -1,0 +1,85 @@
+import apiClient from "./api";
+import { cattleOperations, type StockLotOption } from "./cattleOperationsService";
+
+/** Dairy reproduction page (backend apps/livestock/dairy_reproduction.py). Only dairy-purpose animals. */
+export type DairyPhase = "all" | "heifers" | "cows" | "covered" | "pregnant" | "lactating" | "dry" | "calves";
+export type DairyStepKind = "protocol_step" | "inseminate" | "diagnosis" | "dry_off" | "prepartum" | "birth" | "weaning" | "breed";
+export type DairySituation = "calf" | "male" | "in_heat" | "inseminated" | "lactating_pregnant" | "prepartum" | "dry_pregnant" | "pregnant"
+  | "in_protocol" | "postpartum" | "lactating_open" | "dry_open" | "ready" | "heifer" | "open";
+export type DairyAction = "protocol_step" | "start_protocol" | "mating" | "heat" | "cancel_heat" | "breeding_exam" | "diagnosis" | "birth"
+  | "abortion" | "dry_off" | "weaning" | "vaccination" | "health" | "weighing" | "move_batch" | "sale" | "cull" | "death";
+export type DairyNextStep = { kind: DairyStepKind; date: string; overdue: boolean; title?: string; run?: string } | null;
+export type DairyAnimalRow = {
+  id: string; identifier: string; name: string; farm: string; farm_name: string; batch: string | null; batch_code: string;
+  category: string; gender: "F" | "M"; reproductive_status: string; is_lactating: boolean; situation: DairySituation;
+  next_step: DairyNextStep; age_days: number | null; age_months: number | null; current_weight_kg: string | null;
+  lactation_number: number; last_calving_date: string | null; dim: number | null; milk_today_liters: string | null;
+  last_mating_date: string | null; last_mating_type: "natural" | "ai" | "iatf" | null; expected_birth_date: string | null;
+  gestation_days: number | null; dry_off_date: string | null; days_dry: number | null; days_to_calving: number | null;
+  heat_date: string | null; in_heat: boolean; dam_identifier: string; weaning_date: string | null;
+};
+export type DairyIndexKey = "first_service_conception" | "services_per_conception" | "days_open" | "calving_interval" | "heat_detection" | "pregnancy_loss";
+export type DairyIndex = { value: string | null; goal: string; direction: "min" | "max"; status: "met" | "near" | "off" | "no_data"; sample: number };
+export type DairySummary = {
+  today: string; counts: Record<string, number>; pregnancy_rate: string | null;
+  alerts: { kind: DairyStepKind; count: number; days_late: number }[];
+  upcoming: { date: string; kind: DairyStepKind; count: number }[];
+  indices: Record<DairyIndexKey, DairyIndex> & { period_start: string; period_end: string };
+};
+export type DairyAnimalsPage = { count: number; page: number; page_size: number; kpis: Record<string, number | string | null>; results: DairyAnimalRow[] };
+export type DairyActions = { primary: DairyAction | null; items: DairyAction[] };
+export type DairyContext = Pick<DairyAnimalRow, "id" | "identifier" | "name" | "farm" | "farm_name" | "batch_code" | "category" | "gender"
+  | "reproductive_status" | "is_lactating" | "situation" | "next_step" | "expected_birth_date" | "dim" | "gestation_days" | "days_to_calving" | "in_heat">
+  & { last_procedure: { title: string; date: string } | null; actions: DairyActions };
+export type DairyRecord = DairyAnimalRow & {
+  breed_name: string; birth_date: string | null; entry_date: string | null; days_on_farm: number | null; origin: "born" | "purchased";
+  births: number; calves: number; sire: string; notes: string; last_procedure: { title: string; date: string } | null; actions: DairyActions;
+  reproduction: { last_mating_date: string | null; mating_type: "natural" | "ai" | "iatf" | null; sire_or_semen: string; expected_dry_off_date: string | null; losses: number; heats: number; protocols: number };
+  weights: { current: string | null; last_date: string | null; gain: { kg: string; per_day: string } | null };
+  health: { date: string | null; title: string; kind: string }[];
+};
+export type DairyAnimalsQuery = { farm?: string; phase?: DairyPhase; search?: string; batch?: string; situation?: string; pending?: boolean; page?: number; page_size?: number };
+export type DairyGoal = { key: DairyIndexKey; value: string; default: string; direction: "min" | "max"; min: string; max: string };
+export type DairyCullReason = "low_production" | "reproductive" | "health" | "age" | "behavior" | "other";
+export type MedicationLot = StockLotOption & { withdrawal_days: number };
+
+const base = "/livestock/cattle";
+const scope = (farm?: string) => ({ production: "dairy", ...(farm ? { farm } : {}) });
+const clean = (query: DairyAnimalsQuery) => Object.fromEntries(Object.entries(query).filter(([, value]) => value !== "" && value !== undefined && value !== false));
+
+export const dairyReproduction = {
+  summary: async (farm?: string, signal?: AbortSignal) =>
+    (await apiClient.get<DairySummary>(`${base}/dairy-reproduction/summary/`, { params: scope(farm), signal })).data,
+  animals: async (query: DairyAnimalsQuery, signal?: AbortSignal) =>
+    (await apiClient.get<DairyAnimalsPage>(`${base}/dairy-reproduction/animals/`, { params: { ...clean(query), production: "dairy" }, signal })).data,
+  pending: async (query: DairyAnimalsQuery, signal?: AbortSignal) =>
+    (await apiClient.get<DairyAnimalsPage>(`${base}/dairy-reproduction/pending/`, { params: { ...clean(query), production: "dairy" }, signal })).data,
+  record: async (id: string, signal?: AbortSignal) =>
+    (await apiClient.get<DairyRecord>(`${base}/dairy-reproduction/record/${id}/`, { params: scope(), signal })).data,
+  context: async (id: string, signal?: AbortSignal) =>
+    (await apiClient.get<DairyContext>(`${base}/dairy-reproduction/context/${id}/`, { params: scope(), signal })).data,
+  heat: async (id: string, farm: string, values: { date: string; notes?: string }) =>
+    (await apiClient.post(`${base}/animals/${id}/record-heat/`, values, { params: scope(farm) })).data,
+  cancelHeat: async (id: string, farm: string) =>
+    (await apiClient.post(`${base}/animals/${id}/cancel-heat/`, {}, { params: scope(farm) })).data,
+  exam: async (id: string, farm: string, values: { date: string; result: string; notes?: string }) =>
+    (await apiClient.post(`${base}/animals/${id}/breeding-exam/`, values, { params: scope(farm) })).data,
+  dryOff: async (id: string, farm: string, values: Record<string, string | null>) =>
+    (await apiClient.post<{ management: string | null }>(`${base}/animals/${id}/dairy-dry-off/`, values, { params: scope(farm) })).data,
+  goals: async (signal?: AbortSignal) => (await apiClient.get<DairyGoal[]>(`${base}/dairy-reproduction/goals/`, { params: scope(), signal })).data,
+  saveGoals: async (values: Partial<Record<DairyIndexKey, string>>) => (await apiClient.put<DairyGoal[]>(`${base}/dairy-reproduction/goals/`, values, { params: scope() })).data,
+  sell: async (id: string, farm: string, values: Record<string, string | null>) =>
+    (await apiClient.post(`${base}/animals/${id}/sell-animal/`, values, { params: scope(farm) })).data,
+  cull: async (id: string, farm: string, values: { date: string; reason: string; notes: string }) =>
+    (await apiClient.post(`${base}/animals/${id}/cull/`, values, { params: scope(farm) })).data,
+  moveBatch: async (id: string, farm: string, values: { destination: string; reason: string }) =>
+    (await apiClient.post(`${base}/animals/${id}/move-batch/`, values, { params: scope(farm) })).data,
+  medicationLots: async () => {
+    const lots: MedicationLot[] = [];
+    for (let page = 1; ; page++) {
+      const data = await cattleOperations.page<MedicationLot>("stock-lots", { page_size: 100, page });
+      lots.push(...data.results);
+      if (!data.next) return lots;
+    }
+  },
+};

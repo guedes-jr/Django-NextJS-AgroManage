@@ -499,3 +499,71 @@ Conferência visual e homologação com provedores reais, feitas depois do deplo
 - [ ] Backup: cópia gerada, enviada ao Google Drive e verificada. Cópia baixada não abre sem a chave da organização.
 - [ ] Contrastes, alvos de toque, fonte ampliada, safe areas e larguras pequena e grande nas telas novas.
 - [ ] Validação em produção registrada separadamente da implementação.
+
+## Comparação final — reprodução da pecuária leiteira
+
+Após concluir a implementação da reprodução leiteira, comparar a página local com o rascunho `fazenda_mais reproduçao.html` em `/home/junior/Downloads/`. O HTML é referência de interface e fluxo; seus dados demonstrativos não são dados do sistema. A comparação se limita à reprodução do segmento de pecuária leiteira.
+
+- [ ] Conferir painel, indicadores e seus cálculos, composição do segmento, andamento reprodutivo, alertas e próximos manejos, registrando a origem e o significado dos valores exibidos.
+- [ ] Conferir navegação, consulta de animais, filtros, ficha, procedimentos individuais e coletivos, protocolos, sêmen e estoque, confrontando cada fluxo aplicável do rascunho com o projeto local.
+- [ ] Verificar que listas, indicadores e operações usam o segmento leiteiro, incluindo animais de dupla finalidade conforme a regra existente, e respeitam organização, fazenda e permissões.
+- [ ] Comparar as capacidades correspondentes em Web e Mobile e verificar carregamento, erro, lista vazia, responsividade e acessibilidade.
+- [ ] Registrar para cada item se foi atendido, adaptado ou permanece pendente, com evidências e justificativa para diferenças. Não marcar a entrega como concluída enquanto houver item necessário sem implementação ou validação.
+- [ ] Executar os testes direcionados e registrar seus resultados, inclusive limitações de ambiente e verificações visuais pendentes.
+
+### Revisão da implementação local
+
+| Item do HTML | Situação no projeto |
+|---|---|
+| Resumo e composição | Web e Mobile exibem vacas em lactação, secas, outras vacas, novilhas e bezerros ativos, sem sobreposição entre essas categorias. A proporção atual de gestantes usa vacas e novilhas ativas como denominador. O andamento inclui disponíveis para cobertura, animais em protocolo, aguardando diagnóstico e gestantes. Os indicadores de parto e secagem usam uma janela de 30 dias. |
+| Alertas e próximos manejos | Diagnósticos, partos, estimativas de secagem e etapas pendentes de protocolo vêm da agenda do segmento, com janela de 45 dias para próximos manejos. A secagem estimada usa 60 dias antes do parto previsto, seguindo a ficha do HTML, e some após o registro do manejo. Web e Mobile oferecem paginação e navegação para a origem. Os alertas de estoque usam os saldos da organização e incluem medicamentos, vacinas e sêmen compatíveis com o segmento. |
+| Procedimentos e ficha | Adaptado. Cobertura, diagnóstico, parto e secagem reaproveitam operações individuais, com ficha e histórico. A secagem exige perfil autorizado e está disponível nas duas plataformas. Os atalhos e demais ações da ficha do protótipo ainda precisam de conferência em tela. |
+| Lançamentos coletivos | Web e Mobile oferecem diagnóstico com resultado comum, cobertura (IA, IATF ou monta), secagem e parto com resultado individual. Cada grupo reúne 2 a 20 fêmeas da mesma fazenda. A API revisa, confirma em uma transação e rejeita revisão desatualizada. Diferenças do protótipo: o parto registra até uma cria por matriz, o diagnóstico exige cobertura pendente e os demais procedimentos de manejo seguem nos fluxos existentes. |
+| IATF e sêmen | IA e IATF individuais e coletivas permitem selecionar um lote do estoque em Web e Mobile. A quantidade é por animal no grupo. A confirmação baixa o estoque na mesma transação da cobertura, e o protocolo pode vincular essa cobertura sem repetir a baixa. As etapas pendentes aparecem na agenda e levam à execução no protocolo de origem. |
+| Escopo e aceite | Listas, contagens e agenda usam animais leiteiros e de dupla finalidade. O diagnóstico coletivo também valida organização, fazenda, segmento e permissões no servidor. A homologação visual nas duas plataformas e a concorrência em PostgreSQL permanecem pendentes. |
+
+Verificação local de 29/11/2026. Passaram 37 testes direcionados de reprodução, protocolos e operações bovinas em SQLite, incluindo reversão da gravação coletiva, rejeição de confirmação repetida, limite da agenda, previsão de secagem e composição do segmento. Após ampliar as operações coletivas, passaram os 10 testes da suíte de reprodução, incluindo inseminação, reversão da secagem e parto coletivo. Os cinco testes de estoque por segmento, as suítes de autenticação e reprodução do Mobile, o TypeScript do Mobile e o lint Web também passaram. A verificação de tipos do código Web passou sem os arquivos gerados em `.next/types`, que contêm referências a rotas ausentes.
+
+Etapa de integração do sêmen. Passaram 28 testes de cobertura, reprodução coletiva e protocolos, com quatro testes de concorrência reservados ao PostgreSQL. Também passaram o lint Web, a verificação de tipos Web e Mobile e as suítes Mobile de autenticação e reprodução. A seleção Web lista os lotes disponíveis ao abrir o formulário, e a Mobile consulta pela data informada. O servidor valida a data de inseminação em ambos.
+
+Etapa de agenda e indicadores. Passaram 41 testes direcionados em SQLite, incluindo paginação da agenda, exclusão de etapas canceladas e de animais de corte, contagem por animal e paridade do resumo. O lint Web, as verificações de tipos e as suítes Mobile de autenticação e reprodução passaram. A homologação visual e em PostgreSQL permanece na etapa seguinte.
+
+Etapa de homologação (29/11/2026, após a queda da sessão anterior). Em PostgreSQL descartável passaram 78 testes das suítes de cobertura, parto, diagnóstico, sêmen de protocolo, reprodução, protocolos, operações bovinas e estoque por segmento. Os 10 testes de concorrência (parto, diagnóstico, cobertura, sêmen de protocolo e planilha leiteira) passam quando cada um roda com banco próprio. Em sequência, a partir do segundo teste transacional, recebem 403: a limpeza entre esses testes apaga os planos e o catálogo de segmentos criados pelas migrações, e a organização do teste seguinte nasce sem segmentos. É uma falha de isolamento dos testes, já presente no commit atual, e não da regra. Em SQLite passaram 112 testes, e os testes Mobile de autenticação, cobertura e reprodução também (60 testes).
+
+Conferência visual no Web, desktop e 390 px, com dados de exemplo na organização local de demonstração: painel, andamento, composição, fases, alertas de estoque e agenda carregam sem erro no console e sem rolagem horizontal. A cobertura coletiva por IA com lote de sêmen gravou duas coberturas aguardando diagnóstico e baixou 2 doses do lote. A prévia coletiva passou a mostrar a data no formato local e o nome do método (antes "2026-11-29" e "AI"), no Web e no Mobile. Pendências visuais: os botões de seleção de linha da tabela não têm nome acessível; em 1440 px a faixa de abas termina cortada em "Lactantes", sem indicar que "Vacas secas" está fora da tela; os textos do lançamento coletivo no Web estão no componente, fora do catálogo de idiomas, e sem pt-PT próprio. Não houve verificação em aparelho.
+
+### Comparação final com o HTML (29/11/2026, após a complementação)
+
+Regra de segmento: a reprodução leiteira considera só animais com finalidade leite e a de corte só os de corte. Animais de dupla finalidade ou sem classificação ficam fora das duas até serem classificados. A regra vale para leituras, registros individuais e coletivos, protocolos, agenda de reprodução e lista de touros da monta natural, no Web e no Mobile. Em produção não havia animal de dupla finalidade na data da mudança (2 de leite e 1 sem classificação).
+
+| # | Item do HTML | Situação | Como ficou |
+|---|---|---|---|
+| 1 | Resumo: taxa de prenhez, lactantes, secas, gestantes, vazias para cobrir | Atendido | Cinco cartões, cada um abre a fase correspondente no Rebanho. |
+| 2 | Andamento reprodutivo | Atendido | Quatro barras e a nota de vacas lactantes e gestantes ao mesmo tempo. |
+| 3 | Composição do rebanho | Atendido | Gráfico de rosca com legenda e percentuais. |
+| 4 | Indicadores | Atendido | Taxa de prenhez, protocolo, aguardando diagnóstico, partos e secagens em 30 dias. |
+| 5 | Alertas e pendências com atrasos | Atendido | Atrasos agrupados por manejo com o maior atraso ("Atrasado 6 d") e alertas de estoque. |
+| 6 | Próximos manejos | Atendido | Tabela por data e manejo com a quantidade de animais (30 dias). |
+| 7 | Lançar procedimentos guiado: busca por número ou nome, situação, último e próximo procedimento | Atendido | Aba própria com busca, cartão do animal e passo 2 com as ações. |
+| 8 | Só as ações possíveis, com destaque do próximo passo | Atendido | A API devolve as ações permitidas e a principal, marcada como "Próximo passo". |
+| 9 | Vários animais de uma vez | Atendido | Modo "Vários animais" e seleção nas fases do Rebanho (2 a 20, mesma fazenda). |
+| 10a | Inseminar ou monta, ultrassom, parto, perda, iniciar IATF | Atendido | Individuais pela ficha ou pelo lançamento guiado; coletivos para cobertura, diagnóstico, parto e secagem. |
+| 10b | Secar a vaca com medicamento | Atendido | Medicamento do estoque opcional; a secagem confirma um manejo sanitário com baixa, carência e custo pelo caminho existente. |
+| 10c | Entrou no cio, cancelar cio, ultrassom antes de cobrir | Atendido | Cio e exame registrados no histórico; cio cancelável em até 2 dias sem cobertura; exame "apta" leva a vaca para Pronta para cobrir. |
+| 10d | Vacinação, medicação, pesagem, morte | Atendido | Abertos a partir do lançamento e da ficha com os formulários existentes. |
+| 10e | Mudar de lote, venda e descarte | Atendido | Mudar de lote usa a transferência entre lotes (só para animais em lote). Venda individual gera receita pendente em Financeiro → Venda de Animais, no segmento Pecuária leiteira, e entra no card leiteiro da dashboard geral e na tela de Vendas. Descarte tira o animal do rebanho ativo com motivo e sem valor. |
+| 11 | Rebanho por fase com Bezerreiro | Atendido | Visão geral, Novilhas, Vacas, Aguardando diagnóstico, Gestação, Lactação, Secas e Bezerreiro. |
+| 12 | Indicadores próprios de cada fase | Atendido | DEL médio, produção e média do dia, idade média da gestação, dias secos, pré-parto, partos em 30 dias, fêmeas e machos, peso e idade médios. |
+| 13 | Colunas próprias e "Próxima situação" | Atendido | Colunas por fase e próxima situação com data, atrasos em destaque. |
+| 14 | Filtros por lote, situação e pendência | Atendido | Busca, lote, situação e "Pendente hoje ou atrasado". |
+| 15 | Pendências da visão geral com lote, fase e prazo | Atendido | Tabela paginada com olho para a ficha. |
+| 16 | Resultados da reprodução com meta | Atendido | Seis índices dos últimos 12 meses com meta, situação e base de cálculo. As metas são configuráveis por organização (gerente ou administrador), com os valores do protótipo como padrão. |
+| 17 | Ficha do animal com impressão | Atendido | Dados, números, reprodução, pesagens, sanidade, histórico, observações e ações; impressão só da ficha. "Gerar PDF" usa a opção de salvar em PDF da impressão. |
+
+Paridade no Mobile: resumo (cartões, alertas, próximos manejos e resultados com meta), indicadores da fase, situação e próximo passo em cada animal, filtro de pendentes e, no detalhe, situação, último e próximo procedimento, ficha e ações (cio, cancelar cio, exame antes de cobrir, secagem com ou sem medicamento; cobertura, diagnóstico, parto e protocolos abrem as telas existentes). O lançamento guiado por busca do Web corresponde, no app, à lista com busca seguida do detalhe do animal.
+
+Validação de 29/11/2026: 695 testes de pecuária e estoque em SQLite com uma falha anterior a esta entrega (`test_overview_filters_remain_tenant_scoped`, que já falha no último commit porque o resumo ignora o filtro de fazenda); suítes de reprodução e testes de concorrência em PostgreSQL; TypeScript e lint do Web e do Mobile; 689 testes do Mobile e os testes do Web de reprodução e idiomas. Conferência visual no Web em 1440 px e 390 px com dados de demonstração locais, incluindo o registro de um cio pela tela. Não houve teste em aparelho Android ou iOS.
+
+Complemento: metas por organização (migração `livestock.0052_dairy_reproduction_goal`, só criação de tabela), venda individual, descarte e mudança de lote no Web e no Mobile, e nome acessível nas caixas de seleção da tabela compartilhada (`DataTable`). A venda foi conferida na dashboard geral: entra no card Pecuária leiteira e não no Gado de corte.
+
+Pendências conhecidas: testes de concorrência em PostgreSQL só passam isolados, porque a limpeza entre testes transacionais apaga planos e segmentos criados pelas migrações. Falham também no último commit, sem relação com esta entrega: `test_overview_filters_remain_tenant_scoped`, `test_swine_labor_saves_by_sector_without_a_batch_and_updates_dashboard` e dois testes de `test_cancelled_animal_purchase`.

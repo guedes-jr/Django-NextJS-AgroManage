@@ -7,7 +7,7 @@ from apps.accounts.models import OperatorRecordOwnership
 from apps.organizations.models import Organization
 from apps.farms.models import Farm
 from apps.livestock.models import Animal, Species, Mating, HistoricoEvento, CattleAnimalProfile
-from apps.inventory.models import MovimentacaoEstoque
+from apps.inventory.models import ItemEstoque, LoteEstoque, MovimentacaoEstoque
 from apps.finance.models import Transaction
 
 class MobileMatingTests(APITestCase):
@@ -52,6 +52,32 @@ class MobileMatingTests(APITestCase):
         values['sire_version'] = self.sire.updated_at.isoformat()
         self.assertEqual(self.confirm(self.preview(values)).status_code, 201)
         self.assertEqual(Mating.objects.get().sire, self.sire)
+
+    def test_dairy_stock_insemination_reviews_and_debits_once(self):
+        item = ItemEstoque.objects.create(organization=self.org, nome="Sêmen leiteiro", categoria="semen",
+            segmento="pecuaria-leiteira", unidade_medida="dose")
+        lot = LoteEstoque.objects.create(item=item, numero_lote="IA-1", data_entrada=self.today,
+            quantidade_inicial=3, quantidade_atual=3, custo_unitario=2)
+        command = self.values(sire_info="", semen_lot=str(lot.pk), semen_quantity="1.50")
+        review = self.preview(command)
+        self.assertEqual(review["semen_stock"]["lot"], str(lot.pk))
+        self.assertFalse(MovimentacaoEstoque.objects.exists())
+        lot.quantidade_atual = 1
+        lot.save()
+        self.assertEqual(self.confirm(review).status_code, 409)
+        self.assertFalse(Mating.objects.exists())
+        lot.quantidade_atual = 3
+        lot.save()
+        response = self.confirm(review)
+        self.assertEqual(response.status_code, 201, response.data)
+        lot.refresh_from_db()
+        self.assertEqual(str(lot.quantidade_atual), "1.50")
+        self.assertEqual(self.confirm(review).status_code, 409)
+        movement = MovimentacaoEstoque.objects.get()
+        self.assertEqual(movement.farm_id, self.farm.pk)
+        event = HistoricoEvento.objects.get(tipo_evento="Cobertura")
+        self.assertEqual(event.metadata["semen_stock"]["movement"], str(movement.pk))
+        self.assertEqual(self.client.delete(f"/api/v1/inventory/movimentacoes/{movement.pk}/").status_code, 400)
     def test_strict_fields_dates_and_origin_requirements(self):
         for changes in [{'sire_info': ''}, {'mating_type': 'natural'}, {'mating_date': str(self.today+timedelta(days=1))}, {'expected_diagnosis_date': str(self.today-timedelta(days=1))}, {'status':'confirmed'}, {'semen_quantity': '1'}]:
             response = self.client.post(self.base+f'{self.animal.pk}/register-mating/?production=dairy&view=mobile-preview', self.values(**changes), format='json')

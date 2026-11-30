@@ -111,6 +111,14 @@ class ItemEstoqueViewSet(OperationalInventoryProjection, viewsets.ModelViewSet):
             )
 
         if self.request.query_params.get("view") == "operational":
+            if self.request.query_params.get("scope") == "dairy-reproduction":
+                from .choices import Segmento, segment_items_q
+                qs = qs.filter(
+                    segment_items_q(Segmento.PECUARIA_LEITEIRA),
+                    categoria__in=[CategoriaItem.MEDICAMENTO, CategoriaItem.MEDICAMENTO_VACINA,
+                                   CategoriaItem.VACINA, CategoriaItem.SEMEN],
+                    estoque_minimo__gt=0,
+                )
             qs = with_operational_balance(qs.prefetch_related(None)).order_by("nome", "pk")
             state = self.request.query_params.get("status", "").strip()
             return qs.filter(operational_low=state == "baixo") if state in ("baixo", "normal") else qs
@@ -591,6 +599,8 @@ class MovimentacaoEstoqueViewSet(viewsets.ModelViewSet):
         serializer.instance = instance
         if instance.harvest_id:
             raise exceptions.ValidationError(translate_message("Corrija esta movimentação na colheita vinculada."))
+        if instance.observacao.startswith("Sêmen da cobertura bovina "):
+            raise exceptions.ValidationError(translate_message("Esta baixa pertence a uma cobertura bovina. Preserve o histórico e corrija o saldo por ajuste."))
         if instance.cattle_delivery_id:
             raise exceptions.ValidationError(translate_message("Este lançamento pertence a um fornecimento bovino e preserva seu histórico. Corrija o saldo por ajuste de inventário."))
         if instance.observacao.startswith(("Produção ", "Estorno de produção ", "Entrada por produção (Lote PROD-")):
@@ -658,6 +668,8 @@ class MovimentacaoEstoqueViewSet(viewsets.ModelViewSet):
             instance.lote = LoteEstoque.objects.select_for_update().get(pk=instance.lote_id)
         if instance.harvest_id:
             raise exceptions.ValidationError(translate_message("Corrija esta movimentação na colheita vinculada."))
+        if instance.observacao.startswith("Sêmen da cobertura bovina "):
+            raise exceptions.ValidationError(translate_message("Esta baixa pertence a uma cobertura bovina. Preserve o histórico e corrija o saldo por ajuste."))
         if instance.cattle_delivery_id:
             raise exceptions.ValidationError(translate_message("Este lançamento pertence a um fornecimento bovino e preserva seu histórico. Corrija o saldo por ajuste de inventário."))
         if instance.observacao.startswith(("Produção ", "Estorno de produção ", "Entrada por produção (Lote PROD-")):

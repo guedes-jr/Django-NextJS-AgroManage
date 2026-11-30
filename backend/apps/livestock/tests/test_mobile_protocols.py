@@ -31,6 +31,28 @@ class MobileProtocolsTests(APITestCase):
         self.assertEqual(detail.data['steps'][0]['name'],'Iniciar');self.assertEqual(detail.data['steps'][0]['notes'],'Conferido')
         self.assertEqual([s['status'] for s in detail.data['steps']],['done','pending'])
         self.assertEqual(CattleProtocolRun.objects.count(),1);self.assertEqual(CattleProtocolStep.objects.count(),2)
+    def test_dairy_agenda_projects_pending_steps_and_counts_distinct_animals(self):
+        endpoint = "/api/v1/livestock/cattle/agenda/"
+        params = {"production": "dairy", "kind": "reproduction", "farm": str(self.farm.pk)}
+        response = self.client.get(endpoint, {**params, "period": "overdue"})
+        self.assertEqual(response.status_code, 200, response.data)
+        step = response.data["results"][0]
+        self.assertEqual((step["kind"], step["protocol_run"], step["animal"]), ("protocol", str(self.run.pk), str(self.cow.pk)))
+        response = self.client.get(endpoint, {**params, "period": "next_45_days"})
+        self.assertEqual([row["kind"] for row in response.data["results"]], ["protocol"])
+        base = "/api/v1/livestock/cattle/animals/"
+        web = self.client.get(base+"reproduction-summary/", {"production": "dairy", "farm": str(self.farm.pk)})
+        mobile = self.client.get(base+"mobile-reproduction/", {"production": "dairy", "farm": str(self.farm.pk), "search": "missing"})
+        self.assertEqual(web.data["dairy_in_protocol"], 1)
+        self.assertEqual(mobile.data["count"], 0)
+        self.assertEqual(mobile.data["summary"]["dairy_in_protocol"], 1)
+        first = self.run.executions.order_by("number").first()
+        first.task.status = "cancelled"
+        first.task.save()
+        self.assertEqual(self.client.get(endpoint, {**params, "period": "overdue"}).data["count"], 0)
+        self.cow.cattle_purpose = "beef"
+        self.cow.save()
+        self.assertEqual(self.client.get(endpoint, params).data["count"], 0)
     def test_catalog_org_search_pagination_and_identity(self):
         CattleProtocol.objects.create(organization=self.foreign.organization,name='Secret',steps=[],created_by=self.user)
         self.assertEqual(self.get('protocols').data['count'],1)
@@ -44,9 +66,24 @@ class MobileProtocolsTests(APITestCase):
         self.assertEqual(self.get('protocol-runs',production='beef').data['count'],0)
         self.assertEqual(self.get('protocol-runs',search='C1').data['count'],1)
         self.assertEqual(self.get('protocol-runs',search='missing').data['count'],0)
-        self.cow.cattle_purpose='dual';self.cow.save();self.assertEqual(self.get('protocol-runs',production='beef').data['count'],1)
+        self.cow.cattle_purpose='dual';self.cow.save();self.assertEqual(self.get('protocol-runs',production='beef').data['count'],0);self.assertEqual(self.get('protocol-runs',production='dairy').data['count'],0)
+        self.cow.cattle_purpose='dairy';self.cow.save()
         self.cow.species=Species.objects.create(code='other',name='Other');self.cow.save();self.assertEqual(self.get('protocol-runs').data['count'],0)
         self.cow.species=self.species;self.cow.save();self.protocol.organization=self.foreign.organization;self.protocol.save();self.assertEqual(self.detail().status_code,404)
+    def test_web_protocol_runs_keep_only_dairy_animals(self):
+        url = self.base+'protocol-runs/'
+        query = {'production': 'dairy', 'farm': str(self.farm.pk)}
+        self.assertEqual(self.client.get(url, query).data['count'], 1)
+        self.cow.cattle_purpose = 'dual'; self.cow.save()
+        self.assertEqual(self.client.get(url, query).data['count'], 0)
+        self.cow.cattle_purpose = 'beef'; self.cow.save()
+        self.assertEqual(self.client.get(url, query).data['count'], 0)
+    def test_web_dairy_protocol_reports_cancelled_step(self):
+        step = self.run.executions.order_by('number').first()
+        step.task.status = 'cancelled'; step.task.save()
+        response = self.client.get(self.base+'protocol-runs/', {'production': 'dairy', 'farm': str(self.farm.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['results'][0]['steps'][0]['status'], 'cancelled')
     def test_invalid_task_relation_cannot_leak(self):
         step=self.run.executions.first();step.task.organization=self.foreign.organization;step.task.save()
         self.assertEqual(self.get('protocol-runs').data['count'],0);self.assertEqual(self.detail().status_code,404)

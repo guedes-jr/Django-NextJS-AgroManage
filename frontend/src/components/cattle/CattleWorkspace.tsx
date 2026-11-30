@@ -23,6 +23,8 @@ import { CattleNutrition } from "./CattleNutrition";
 import { CattleGenealogy } from "./CattleGenealogy";
 import { CattleReproductionForm } from "./CattleReproductionForm";
 import { CattleReproduction } from "./CattleReproduction";
+import { DairyReproduction, type DairyAnimalRef, type DairyTab } from "./dairy/DairyReproduction";
+import { dairyReproduction, type DairyAction, type DairyPhase } from "@/services/dairyReproductionService";
 import { cattleOperations, type StockLotOption } from "@/services/cattleOperationsService";
 import { CattleManagementWorkspace } from "./CattleManagementWorkspace";
 
@@ -39,6 +41,7 @@ const categories = ["Bezerro", "Garrote", "Novilha", "Touro", "Matriz", "Vaca", 
 const number = (value: unknown, language = "pt-BR") => value === undefined || value === null ? "—" : Number(value).toLocaleString(language, { maximumFractionDigits: 2 });
 const date = (value?: string | null, language = "pt-BR") => value ? new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString(language) : "—";
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
+const addDays = (value: string, days: number) => { const next = new Date(`${value}T12:00:00`); next.setDate(next.getDate() + days); return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`; };
 const options = (values: string[] | Record<string, string>) => Array.isArray(values) ? values.map(value => ({ value, label: value })) : Object.entries(values).map(([value, label]) => ({ value, label }));
 
 
@@ -79,7 +82,7 @@ function AnimalRowActions({ compact, identifier, children }: { compact: boolean;
   </details>;
 }
 
-export function CattleWorkspace({ view = "overview", production, youngFemales = false, dairyAnimals = false, initialReproductionTab = "dashboard", initialMedication = false }: { initialMedication?: boolean; initialReproductionTab?: string; view?: CattleView; production?: "beef" | "dairy"; youngFemales?: boolean; dairyAnimals?: boolean }) {
+export function CattleWorkspace({ view = "overview", production, youngFemales = false, dairyAnimals = false, initialReproductionTab = "dashboard", initialReproductionPhase, initialMedication = false }: { initialMedication?: boolean; initialReproductionTab?: string; initialReproductionPhase?: string; view?: CattleView; production?: "beef" | "dairy"; youngFemales?: boolean; dairyAnimals?: boolean }) {
   const { language, t } = useOrganizationLocale();
   const statuses = getStatuses(t);
   const categoryKeys: Record<string, TranslationKey> = { "Bezerro": "workspace.maleCalf", "Garrote": "workspace.yearlingMale", "Novilha": "workspace.heifer", "Touro": "workspace.bull", "Matriz": "swineReproduction.matrix", "Vaca": "workspace.cow", "Terminação": "swine.categoryFinishing", "Reprodutor": "swine.categoryBoar" };
@@ -129,7 +132,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [reproductionCounts, setReproductionCounts] = useState<Record<string, number>>({});
   const [dairyTab, setDairyTab] = useState("all");
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
-  const [farm] = useState("");
+  const [farm, setFarm] = useState("");
   const [withdrawal, setWithdrawal] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -138,10 +141,18 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [success, setSuccess] = useState("");
   const [form, setForm] = useState<CattleFormSpec | null>(null);
   const [historyAnimal, setHistoryAnimal] = useState<CattleAnimal | null>(null);
+  const dairyReproductionPage = view === "reproduction" && production === "dairy";
+  const dairyInitial = (() => {
+    const phasesAllowed: DairyPhase[] = ["all", "heifers", "cows", "covered", "pregnant", "lactating", "dry", "calves"];
+    if (initialReproductionTab === "launch" || initialReproductionTab === "herd") return { tab: initialReproductionTab as DairyTab, phase: (phasesAllowed.includes(initialReproductionPhase as DairyPhase) ? initialReproductionPhase : "all") as DairyPhase };
+    if (phasesAllowed.includes(initialReproductionTab as DairyPhase)) return { tab: "herd" as DairyTab, phase: initialReproductionTab as DairyPhase };
+    return { tab: "dashboard" as DairyTab, phase: "all" as DairyPhase };
+  })();
   const [history, setHistory] = useState<CattleHistory[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const resource: CattleResource = view === "batches" || view === "sales" ? "batches" : view === "milk" ? "milk" : view === "feeding" ? "feed" : view === "pastures" ? "pastures" : view === "grazings" ? "grazings" : "animals";
+
 
   useEffect(() => {
     const controller = new AbortController();
@@ -161,10 +172,10 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       Promise.all([
         cattleService.overview(controller.signal, farm, production),
         cattleService.farms(controller.signal),
-        (["overview", "reports", "management"].includes(view) || (view === "reproduction" && reproductionGroup === "dashboard")) ? Promise.resolve(null) : cattleService.list<Row>(resource, params, controller.signal),
+        (["overview", "reports", "management"].includes(view) || (view === "reproduction" && (reproductionGroup === "dashboard" || dairyReproductionPage))) ? Promise.resolve(null) : cattleService.list<Row>(resource, params, controller.signal),
         view === "sales" && manager ? cattleService.sales(controller.signal, farm, production) : Promise.resolve([]),
         dairyAnimals ? cattleService.categoryCounts(countParams, controller.signal) : Promise.resolve({}),
-        view === "reproduction" ? cattleService.reproductionSummary({ ...(farm ? { farm } : {}), ...(production ? { production } : {}) }, controller.signal) : Promise.resolve({}),
+        view === "reproduction" && !dairyReproductionPage ? cattleService.reproductionSummary({ ...(farm ? { farm } : {}), ...(production ? { production } : {}) }, controller.signal) : Promise.resolve({}),
       ]).then(([summary, farms, data, sales, counts, reproduction]) => {
         if (controller.signal.aborted) return;
         setReproductionCounts(reproduction); setCategoryCounts(counts); setOverview(summary); setFarms(farms); setRows(data?.results || []); setCount(data?.count || 0); setSales(sales);
@@ -172,7 +183,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [view, resource, page, search, status, category, farm, withdrawal, refresh, manager, youngFemales, dairyAnimals, dairyTab, reproductionGroup, reproductionPageSize, reproductionStatus, production, language]);
+  }, [view, resource, page, search, status, category, farm, withdrawal, refresh, manager, youngFemales, dairyAnimals, dairyTab, reproductionGroup, reproductionPageSize, reproductionStatus, production, language, dairyReproductionPage]);
 
   useEffect(() => {
     if (!historyAnimal) return;
@@ -250,20 +261,155 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   function weighing(row: CattleAnimal | CattleBatch, batch = false) {
     setForm({ title: t("workspace.weighingValue", { value: batch ? (row as CattleBatch).batch_code : (row as CattleAnimal).identifier }), description: batch ? "Informe o peso médio por animal do lote." : "A pesagem será adicionada ao histórico do animal.", initial: { weighing_date: today() }, fields: [positive("weight_kg", batch ? "Peso médio (kg/animal)" : "Peso (kg)"), { name: "weighing_date", label: t("reproduction.weighingDate"), type: "date", required: true, max: today() }, notes], save: values => cattleService.action(batch ? "batches" : "animals", row.id, "register-weight", values) });
   }
-  function mating(animal: CattleAnimal) {
-    setForm({ title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: "natural" }, fields: [{ name: "mating_date", label: t("swineReproduction.coverageDate"), type: "date", required: true, max: today() }, { name: "mating_type", label: t("workspace.method"), type: "select", required: true, options: options({ natural: t("swineReproduction.naturalMating"), ai: t("swineReproduction.artificialInsemination"), iatf: "IATF" }) }, { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: true }, { name: "expected_diagnosis_date", label: t("workspace.expectedDiagnosisDateSetByThePersonResponsible"), type: "date" }, notes], save: values => cattleService.action("animals", animal.id, "register-mating", values) });
+  function reproductionScope(animal: CattleAnimal) {
+    return view === "reproduction" && production === "dairy" ? { production, farm: animal.farm } : undefined;
+  }
+  async function mating(animal: CattleAnimal) {
+    const scope = reproductionScope(animal);
+    const stockAllowed = scope && access && ["admin", "manager"].includes(access.role);
+    let semenLots: StockLotOption[] = [];
+    if (stockAllowed) {
+      setPreparing(true);
+      try {
+        semenLots = await cattleOperations.dairySemenLots();
+      } catch (error) {
+        setError(cattleError(error, language));
+      } finally {
+        setPreparing(false);
+      }
+    }
+    setForm({
+      title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: "natural" },
+      fields: [
+        { name: "mating_date", label: t("swineReproduction.coverageDate"), type: "date", required: true, max: today() },
+        { name: "mating_type", label: t("workspace.method"), type: "select", required: true,
+          options: options({ natural: t("swineReproduction.naturalMating"), ai: t("swineReproduction.artificialInsemination"), iatf: "IATF" }) },
+        ...(stockAllowed ? [
+          { name: "semen_lot", label: t("workspace.semenBatchOptional"), type: "select" as const,
+            options: semenLots.map(lot => ({ value: lot.id, label: lot.label })) },
+          positive("semen_quantity", t("workspace.quantityInStockUnits"), false),
+        ] : []),
+        { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: !stockAllowed },
+        { name: "expected_diagnosis_date", label: t("workspace.expectedDiagnosisDateSetByThePersonResponsible"), type: "date" }, notes,
+      ],
+      save: values => {
+        if (scope && (values.semen_lot || values.semen_quantity)) return cattleService.registerDairyStockMating(animal.id, scope.farm, values);
+        return cattleService.action("animals", animal.id, "register-mating", payload(values), scope);
+      },
+    });
+  }
+  async function dairyGoals() {
+    setPreparing(true); setError("");
+    try {
+      const goals = await dairyReproduction.goals();
+      setForm({ title: t("dairyRepro.goals.title"), description: t("dairyRepro.goals.hint"), initial: Object.fromEntries(goals.map(goal => [goal.key, goal.value])),
+        fields: goals.map(goal => ({ name: goal.key, label: t("dairyRepro.goals.field", { label: t(`dairyRepro.index.${goal.key}` as TranslationKey), value: goal.default }), type: "number" as const, required: true, min: goal.min, max: goal.max, step: "0.1" })),
+        save: values => dairyReproduction.saveGoals(Object.fromEntries(goals.map(goal => [goal.key, values[goal.key]]))) });
+    } catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
+  }
+  async function dairyAction(action: DairyAction, ref: DairyAnimalRef) {
+    const title = (key: TranslationKey) => t(key, { animal: ref.identifier });
+    const dateField: CattleField = { name: "date", label: t("dairyRepro.form.date"), type: "date", required: true, max: today() };
+    const noteField: CattleField = { name: "notes", label: t("dairyRepro.form.notes"), type: "textarea", maxLength: 2000 };
+    if (action === "protocol_step") { router.push(cattleHref(`${root}/operacoes?tab=protocols${ref.run ? `&run=${ref.run}` : ""}`, "dairy")); return; }
+    if (action === "heat") { setForm({ title: title("dairyRepro.form.heatTitle"), description: t("dairyRepro.form.heatHint"), initial: { date: today() }, fields: [dateField, noteField], save: values => dairyReproduction.heat(ref.id, ref.farm, { date: values.date, notes: values.notes || "" }) }); return; }
+    if (action === "cancel_heat") { setForm({ title: title("dairyRepro.form.cancelHeatTitle"), description: t("dairyRepro.form.cancelHeatHint"), fields: [], submitLabel: t("dairyRepro.form.cancelHeatConfirm"), save: () => dairyReproduction.cancelHeat(ref.id, ref.farm) }); return; }
+    if (action === "breeding_exam") { setForm({ title: title("dairyRepro.form.examTitle"), description: t("dairyRepro.form.examHint"), initial: { date: today(), result: "fit" },
+      fields: [dateField, { name: "result", label: t("dairyRepro.form.examResult"), type: "select", required: true, options: options({ fit: t("dairyRepro.form.exam.fit"), unfit: t("dairyRepro.form.exam.unfit") }) }, noteField],
+      save: values => dairyReproduction.exam(ref.id, ref.farm, { date: values.date, result: values.result, notes: values.notes || "" }) }); return; }
+    setPreparing(true); setError("");
+    try {
+      if (action === "dry_off") {
+        const lots = await dairyReproduction.medicationLots();
+        setForm({ title: title("dairyRepro.form.dryOffTitle"), description: t("dairyRepro.form.dryOffHint"), initial: { date: today() },
+          fields: [dateField, { ...noteField, required: true },
+            { name: "inventory_lot", label: t("dairyRepro.form.medicationLot"), type: "select", options: lots.map(lot => ({ value: lot.id, label: lot.label })) },
+            { name: "inventory_quantity", label: t("dairyRepro.form.medicationQuantity"), type: "number", min: "0.01", step: "0.01" },
+            { name: "milk_withdrawal_until", label: t("dairyRepro.form.milkWithdrawal"), type: "date" },
+            { name: "meat_withdrawal_until", label: t("dairyRepro.form.meatWithdrawal"), type: "date" }],
+          save: values => {
+            const lot = lots.find(item => item.id === values.inventory_lot);
+            const until = (field: string) => values[field] || (lot?.withdrawal_days ? addDays(values.date, lot.withdrawal_days) : null);
+            return dairyReproduction.dryOff(ref.id, ref.farm, { date: values.date, notes: values.notes, inventory_lot: values.inventory_lot || null,
+              inventory_quantity: values.inventory_quantity || null, milk_withdrawal_until: lot ? until("milk_withdrawal_until") : null, meat_withdrawal_until: lot ? until("meat_withdrawal_until") : null });
+          } });
+        return;
+      }
+      if (action === "start_protocol") {
+        const [protocols, members] = await Promise.all([cattleOperations.page<{ id: string; name: string; version: number }>("protocols", { page_size: 100 }), cattleOperations.read<{ id: string; full_name: string }[]>("members")]);
+        const key = crypto.randomUUID();
+        setForm({ title: title("dairyRepro.form.protocolTitle"), description: t("workspace.scheduledStagesWillBeAddedToTheAgendaExecutionDoes"), initial: { start_date: today() },
+          fields: [{ name: "protocol", label: t("workspace.protocolVersion"), type: "select", required: true, options: protocols.results.map(row => ({ value: row.id, label: `${row.name} · v${row.version}` })) },
+            { name: "start_date", label: t("workspace.start"), type: "date", required: true },
+            { name: "assigned_to", label: t("reproduction.responsible"), type: "select", required: true, options: members.map(row => ({ value: row.id, label: row.full_name })) }],
+          save: values => cattleOperations.command("start-protocol", { ...values, animal: ref.id, request_key: key }) });
+        return;
+      }
+      if (action === "sale") {
+        setForm({ title: title("dairyRepro.form.saleTitle"), description: t("dairyRepro.form.saleHint"), initial: { date: today() },
+          fields: [dateField, { name: "buyer", label: t("dairyRepro.form.buyer"), required: true, maxLength: 200 },
+            positive("weight_kg", t("dairyRepro.form.weight"), false), positive("price_per_kg", t("dairyRepro.form.pricePerKg"), false),
+            positive("amount", t("dairyRepro.form.amount"), false), { name: "due_date", label: t("dairyRepro.form.dueDate"), type: "date" }, noteField],
+          save: values => dairyReproduction.sell(ref.id, ref.farm, { date: values.date, buyer: values.buyer, notes: values.notes || "",
+            amount: values.amount || null, weight_kg: values.weight_kg || null, price_per_kg: values.price_per_kg || null, due_date: values.due_date || null }) });
+        return;
+      }
+      if (action === "cull") {
+        setForm({ title: title("dairyRepro.form.cullTitle"), description: t("dairyRepro.form.cullHint"), initial: { date: today(), reason: "low_production" },
+          fields: [dateField, { name: "reason", label: t("dairyRepro.form.cullReason"), type: "select", required: true,
+            options: (["low_production", "reproductive", "health", "age", "behavior", "other"] as const).map(value => ({ value, label: t(`dairyRepro.cull.${value}`) })) }, noteField],
+          save: values => dairyReproduction.cull(ref.id, ref.farm, { date: values.date, reason: values.reason, notes: values.notes || "" }) });
+        return;
+      }
+      const animal = await cattleService.animal(ref.id, { production: "dairy", farm: ref.farm, scope: "reproduction" });
+      if (action === "move_batch") {
+        const batches = await cattleService.all<CattleBatch>("batches", { farm: animal.farm, status: "active", production: "dairy" });
+        const source = batches.find(batch => batch.id === animal.batch);
+        const targets = batches.filter(batch => source && batch.id !== source.id && batch.category === source.category && batch.gender === source.gender && batch.cattle_purpose === source.cattle_purpose);
+        if (!targets.length) { setError(t("dairyRepro.form.noDestination")); return; }
+        setForm({ title: title("dairyRepro.form.moveTitle"), description: t("dairyRepro.form.moveHint"),
+          fields: [{ name: "destination", label: t("dairyRepro.form.destination"), type: "select", required: true, options: targets.map(batch => ({ value: batch.id, label: `${batch.batch_code} · ${batch.quantity}` })) },
+            { name: "reason", label: t("dairyRepro.form.reason"), required: true, maxLength: 300 }],
+          save: values => dairyReproduction.moveBatch(ref.id, ref.farm, { destination: values.destination, reason: values.reason }) });
+        return;
+      }
+      if (action === "mating") await mating(animal);
+      else if (action === "diagnosis") diagnosis(animal);
+      else if (action === "birth") birth(animal);
+      else if (action === "abortion" || action === "death" || action === "weaning") event(animal, action);
+      else if (action === "vaccination") await vaccination(animal);
+      else if (action === "health") health(animal);
+      else if (action === "weighing") weighing(animal);
+    } catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
   }
   async function agendaAnimalAction(event: CattleAgendaEvent) {
     if (!event.animal) return;
     setPreparing(true); setError("");
-    try { const animal = await cattleService.animal(event.animal); if (event.kind === "birth") birth(animal); else diagnosis(animal); }
+    try {
+      const scope = view === "reproduction" && production === "dairy" ? { production, farm: event.farm } : undefined;
+      const animal = await cattleService.animal(event.animal, scope);
+      if (event.kind === "birth") birth(animal);
+      else if (event.kind === "dry_off") {
+        if (animal.is_lactating) dryOff(animal);
+        else setRefresh(value => value + 1);
+      } else diagnosis(animal);
+    }
     catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
   }
   function diagnosis(animal: CattleAnimal) {
-    setForm({ title: t("workspace.pregnancyDiagnosisValue", { value: animal.identifier }), initial: { diagnosis_date: today() }, fields: [{ name: "diagnosis_date", label: t("reproduction.diagnosisDate"), type: "date", required: true, max: today() }, { name: "result", label: t("reproduction.result"), type: "select", required: true, options: options({ positive: t("workspace.positive"), negative: t("workspace.negative") }) }], save: values => cattleService.action("animals", animal.id, "diagnose-pregnancy", values) });
+    setForm({ title: t("workspace.pregnancyDiagnosisValue", { value: animal.identifier }), initial: { diagnosis_date: today() }, fields: [{ name: "diagnosis_date", label: t("reproduction.diagnosisDate"), type: "date", required: true, max: today() }, { name: "result", label: t("reproduction.result"), type: "select", required: true, options: options({ positive: t("workspace.positive"), negative: t("workspace.negative") }) }], save: values => cattleService.action("animals", animal.id, "diagnose-pregnancy", values, reproductionScope(animal)) });
   }
   function birth(animal: CattleAnimal) {
-    setForm({ title: t("workspace.recordCalvingValue", { value: animal.identifier }), description: t("workspace.forALiveBirthEnterTheCalfSEarTag"), initial: { date: today(), outcome: "alive", calf_gender: "F" }, fields: [{ ...dayField, max: today() }, { name: "outcome", label: t("reproduction.result"), type: "select", required: true, options: options({ alive: t("workspace.liveBirth"), stillborn: "Natimorto" }) }, { name: "calf_identifier", label: t("workspace.calfEarTagLiveBirth"), maxLength: 50 }, { name: "calf_gender", label: t("workspace.calfSex"), type: "select", options: options({ F: t("workspace.female"), M: t("workspace.male") }) }, positive("weight_kg", t("workspace.birthWeightKg"), false), notes], save: values => cattleService.action("animals", animal.id, "record-birth", payload(values)) });
+    setForm({ title: t("workspace.recordCalvingValue", { value: animal.identifier }), description: t("workspace.forALiveBirthEnterTheCalfSEarTag"), initial: { date: today(), outcome: "alive", calf_gender: "F" }, fields: [{ ...dayField, max: today() }, { name: "outcome", label: t("reproduction.result"), type: "select", required: true, options: options({ alive: t("workspace.liveBirth"), stillborn: "Natimorto" }) }, { name: "calf_identifier", label: t("workspace.calfEarTagLiveBirth"), maxLength: 50 }, { name: "calf_gender", label: t("workspace.calfSex"), type: "select", options: options({ F: t("workspace.female"), M: t("workspace.male") }) }, positive("weight_kg", t("workspace.birthWeightKg"), false), notes], save: values => cattleService.action("animals", animal.id, "record-birth", payload(values), reproductionScope(animal)) });
+  }
+  function dryOff(animal: CattleAnimal) {
+    setForm({
+      title: `${t("cattleReproduction.registerDryOff")} · ${animal.identifier}`,
+      initial: { date: today() },
+      fields: [{ ...dayField, max: today() }, { ...notes, required: true }],
+      save: values => cattleService.action("animals", animal.id, "record-event",
+        { ...values, kind: "dry_off" }, reproductionScope(animal)),
+    });
   }
   function event(animal: CattleAnimal, initialKind?: string) {
     const kinds: Record<string, string> = { death: "Morte" };
@@ -272,7 +418,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     if (animal.gender === "M" && !animal.is_castrated) kinds.castration = "Castração";
     if (animal.gender === "F" && animal.is_lactating) kinds.dry_off = "Secagem";
     if (animal.gender === "F" && ["Vaca", "Matriz"].includes(animal.category) && !animal.is_lactating) kinds.start_lactation = "Iniciar lactação";
-    setForm({ title: `Manejo · ${animal.identifier}`, description: t("workspace.weaningMayIncludeTheCalfSWeightAndDestinationGroup"), initial: { date: today(), ...(initialKind ? { kind: initialKind } : {}) }, fields: [{ name: "kind", label: t("workspace.managementOperation"), type: "select", required: true, options: options(kinds) }, { ...dayField, max: today() }, ...(animal.category === "Bezerro" ? [positive("weight_kg", t("workspace.weaningWeightKgWeaningOnly"), false), { name: "destination_group", label: t("workspace.destinationManagementGroupWeaningOnly"), maxLength: 100 } satisfies CattleField] : []), { ...notes, required: true }], save: values => cattleService.action("animals", animal.id, "record-event", payload(values)) });
+    setForm({ title: `Manejo · ${animal.identifier}`, description: t("workspace.weaningMayIncludeTheCalfSWeightAndDestinationGroup"), initial: { date: today(), ...(initialKind ? { kind: initialKind } : {}) }, fields: [{ name: "kind", label: t("workspace.managementOperation"), type: "select", required: true, options: options(kinds) }, { ...dayField, max: today() }, ...(animal.category === "Bezerro" ? [positive("weight_kg", t("workspace.weaningWeightKgWeaningOnly"), false), { name: "destination_group", label: t("workspace.destinationManagementGroupWeaningOnly"), maxLength: 100 } satisfies CattleField] : []), { ...notes, required: true }], save: values => cattleService.action("animals", animal.id, "record-event", payload(values), reproductionScope(animal)) });
   }
   async function vaccination(animal: CattleAnimal) {
     setPreparing(true);
@@ -456,7 +602,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     {success && <div role="status" className="alert alert-success py-2">{success}</div>}
     {error && <div role="alert" className="alert alert-danger">{error} <button className="btn btn-sm btn-outline-danger" onClick={() => setRefresh(value => value + 1)}>{t("lotReport.retry")}</button></div>}
     {loading && !overview ? <div className={styles.empty} role="status">{t("workspace.loadingHerdData")}</div> : !error && <>
-      {production && <p className="alert alert-info py-2 small">{t("workspace.thisSegmentIncludesThePurpose")} {production === "dairy" ? t("workspace.dairy") : t("workspace.beefLabel")}  {t("workspace.andDualPurpose")} <Link href={cattleHref(`${root}/operacoes?tab=classification`, production || "beef")}>{t("workspace.reviewUnclassifiedAnimalsAndBatches")}</Link>.</p>}
+      {production && !dairyReproductionPage && <p className="alert alert-info py-2 small">{t("workspace.thisSegmentIncludesThePurpose")} {production === "dairy" ? t("workspace.dairy") : t("workspace.beefLabel")}  {t("workspace.andDualPurpose")} <Link href={cattleHref(`${root}/operacoes?tab=classification`, production || "beef")}>{t("workspace.reviewUnclassifiedAnimalsAndBatches")}</Link>.</p>}
       {(["overview", "reports", "milk"].includes(view)) && <section className={homeStyles.summaryPanel} aria-labelledby="cattle-summary-title">
         <div className={homeStyles.sectionHeading}><div><span>{view === "milk" ? t("workspace.milkProduction") : t("workspace.herdOverview")}</span><h2 id="cattle-summary-title">{view === "milk" ? t("workspace.milkProductionSummary") : production ? `Resumo · ${productionTitle}` : t("workspace.cattleFarmingSummary")}</h2></div><small className={styles.summaryScope}>{t("dairy.home.allFarms")}</small></div>
         <div className={homeStyles.metricsGrid} aria-busy={loading}>{metrics.map(([label, value], index) => {
@@ -469,13 +615,30 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         })}</div>
       </section>}
       {view === "feeding" && manager && <CattleNutrition key={farm || "all"} farm={farm} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} />}
-      {view === "reproduction" && <CattleReproduction production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}
-        headerActions={<><button className="btn btn-outline-secondary btn-sm" disabled={loading} onClick={() => setRefresh(value => value+1)}><RefreshCw size={15} aria-hidden="true"/>  {t("inventory.alerts.refresh")}</button></>}
+      {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
+        onFarm={value => setFarm(value)} canWrite={canWrite && !preparing} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
+        initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
+        onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
+        classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
+      {view === "reproduction" && !dairyReproductionPage && <CattleReproduction key={farm} production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}
+        headerActions={<>
+          {production === "dairy" && <label className="small">{t("dairy.home.farm")}<select className="form-select form-select-sm" value={farm} onChange={event => {
+            setFarm(event.target.value);
+            setPage(1);
+            setLoading(true);
+            setRows([]);
+            setReproductionCounts({});
+          }}><option value="">{language === "en" ? "All farms" : language === "es" ? "Todas las fincas" : "Todas as fazendas"}</option>{farms.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>}
+          <button className="btn btn-outline-secondary btn-sm" disabled={loading} onClick={() => setRefresh(value => value+1)}><RefreshCw size={15} aria-hidden="true"/>  {t("inventory.alerts.refresh")}</button>
+        </>}
         onNew={canWrite ? () => newAnimal({ gender: "F", category: reproductionGroup === "heifers" ? "Novilha" : "Vaca" }) : undefined}
         onSelect={value => { setReproductionGroup(value); setPage(1); setSearch(""); setReproductionStatus(""); setRows([]); router.replace(cattleHref(`${root}/reproducao?tab=${value}`, production || "beef"), { scroll: false }); }}
         animals={rows as CattleAnimal[]} pagination={{ page: page-1, pageSize: reproductionPageSize, total: count, onPageChange: value => setPage(value+1), onPageSizeChange: value => { setReproductionPageSize(value); setPage(1); } }}
         search={search} onSearch={value => { setSearch(value); setPage(1); }} status={reproductionStatus} onStatus={value => { setReproductionStatus(value); setPage(1); }}
-        canWrite={canWrite && !loading && !preparing} manager={manager} onMating={mating} onDiagnosis={diagnosis} onBirth={birth} onEvent={event} onHistory={openHistory} onEdit={editAnimal} />}
+        canWrite={canWrite && !loading && !preparing} manager={manager} onMating={mating} onDiagnosis={diagnosis} onBirth={birth}
+        onEvent={(animal, kind) => production === "dairy" && kind === "dry_off" ? dryOff(animal) : event(animal, kind)}
+        onHistory={openHistory} onEdit={editAnimal} />}
+
 
       {view === "health" && <CattleAgenda key={farm || "all"} farm={farm} refresh={refresh} canWrite={canWrite && !preparing} manager={manager} onAnimalAction={agendaAnimalAction} onChanged={() => setRefresh(value => value + 1)} />}
       {view === "management" ? (manager ? <CattleManagementWorkspace key={initialMedication ? "medication" : "management"} initialMedication={initialMedication} production={production} farms={farms} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} /> : <p role="alert">{t("workspace.groupManagementRequiresAManagerOrAdministrator")}</p>) : ["overview", "reports"].includes(view) ? <>

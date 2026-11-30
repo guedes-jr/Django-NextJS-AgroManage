@@ -143,9 +143,14 @@ class CattleOperationsView(APIView):
             return self.page(request, rows, lambda row: {"id": row.pk, "name": row.name, "version": row.version, "steps": row.steps})
         if kind == "protocol-runs":
             rows = CattleProtocolRun.objects.filter(animal__farm__organization=org).select_related("animal", "protocol").prefetch_related("executions__task").order_by("-created_at")
+            if request.query_params.get("production") == "dairy":
+                rows = rows.filter(animal__cattle_purpose="dairy")
+                if request.query_params.get("run"):
+                    run = serializers.UUIDField().run_validation(request.query_params["run"])
+                    rows = rows.filter(pk=run)
             if farm:
                 rows = rows.filter(animal__farm_id=farm)
-            return self.page(request, rows, lambda row: {"id": row.pk, "animal": row.animal.identifier, "protocol": f"{row.protocol.name} v{row.protocol.version}", "start_date": row.start_date, "steps": [{"id": step.pk, "name": row.steps_snapshot[step.number]["name"], "due_date": step.task.due_date, "executed_date": step.executed_date, "status": "done" if step.executed_at else "overdue" if step.task.due_date < timezone.localdate() else "pending"} for step in sorted(row.executions.all(), key=lambda step: step.number)]})
+            return self.page(request, rows, lambda row: {"id": row.pk, "animal": row.animal.identifier, "protocol": f"{row.protocol.name} v{row.protocol.version}", "start_date": row.start_date, "steps": [{"id": step.pk, "name": row.steps_snapshot[step.number]["name"], "due_date": step.task.due_date, "executed_date": step.executed_date, "status": "done" if step.executed_at else "cancelled" if request.query_params.get("production") == "dairy" and step.task.status == "cancelled" else "overdue" if step.task.due_date < timezone.localdate() else "pending"} for step in sorted(row.executions.all(), key=lambda step: step.number)]})
         if kind == "matings":
             from .models import Mating
             rows = Mating.objects.filter(female__farm__organization=org, female__species__code="bovinos").select_related("female").order_by("-mating_date")
@@ -155,7 +160,14 @@ class CattleOperationsView(APIView):
         if kind == "stock-lots":
             from apps.inventory.models import LoteEstoque
             rows = LoteEstoque.objects.filter(item__organization=org, item__ativo=True, ativo=True, quantidade_atual__gt=0, item__categoria__in=["semen"] if request.query_params.get("category") == "semen" else ["medicamento", "vacina", "medicamento_vacina"], item__especie_animal__in=["", "bovino", "multiplo"]).select_related("item").order_by("data_validade", "created_at")
-            return self.page(request, rows, lambda row: {"id": row.pk, "label": f"{row.item.nome} · {row.numero_lote or 'Sem número'} · {row.quantidade_atual} {row.item.unidade_medida}", "unit": row.item.unidade_medida, "expiry": row.data_validade, "balance": row.quantidade_atual})
+            if request.query_params.get("category") == "semen" and request.query_params.get("production") == "dairy":
+                if request.user.role not in {"admin", "manager"}:
+                    raise PermissionDenied("A seleção de sêmen do estoque exige gerente ou administrador.")
+                from apps.inventory.choices import Segmento, segment_items_q
+                day = serializers.DateField(validators=[past_date]).run_validation(request.query_params.get("date", str(timezone.localdate())))
+                rows = rows.filter(segment_items_q(Segmento.PECUARIA_LEITEIRA, prefix="item__"),
+                                   Q(data_validade__isnull=True) | Q(data_validade__gte=day), data_entrada__lte=day)
+            return self.page(request, rows, lambda row: {"id": row.pk, "label": f"{row.item.nome} · {row.numero_lote or 'Sem número'} · {row.quantidade_atual} {row.item.unidade_medida}", "unit": row.item.unidade_medida, "expiry": row.data_validade, "balance": row.quantidade_atual, "withdrawal_days": row.item.carencia_dias or 0})
         if kind in {"milk-trends", "costs"}:
             query = Period(data=request.query_params)
             query.is_valid(raise_exception=True)

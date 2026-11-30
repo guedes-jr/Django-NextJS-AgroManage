@@ -10,7 +10,7 @@ from apps.inventory.models import MovimentacaoEstoque
 class MobileManagementTests(APITestCase):
     base='/api/v1/livestock/cattle/managements/'
     def setUp(self):
-        fixtures.MobileReproductionTests.setUp(self)
+        fixtures.MobileReproductionTests.base_setup(self)
         self.management=CattleManagement.objects.create(farm=self.farm,kind='weighing',date=self.today,
             description='Mixed weighing',responsible='Field team',created_by=self.user,cost_per_animal=Decimal('99.99'))
         for animal in [self.cow,self.heifer,self.beef]:

@@ -23,7 +23,9 @@ test('mating separates natural sire UUID/version from manually reported AI origi
  assert.equal(matingInputSchema.safeParse(input).success,true);
  const natural={...input,mating_type:'natural' as const,sire,expected_sire_farm:farm,sire_version:version,sire_info:''};assert.equal(matingInputSchema.safeParse(natural).success,true);
  for(const change of [{sire_info:''},{mating_type:'natural'},{sire},{expected_diagnosis_date:'2026-11-07'},{mating_date:'2026-02-30'},{notes:'x'.repeat(2001)}])assert.equal(matingInputSchema.safeParse({...input,...change}).success,false);
- assert.equal('semen_quantity' in matingInputSchema.parse({...input,semen_quantity:'1'}),false);
+ assert.equal(matingInputSchema.safeParse({...input,semen_quantity:'1'}).success,false);
+ assert.equal(matingInputSchema.parse({...input,sire_info:'',semen_lot:sire,semen_quantity:'1'}).semen_quantity,'1.00');
+ assert.equal(matingInputSchema.safeParse({...input,mating_type:'natural',sire,expected_sire_farm:farm,sire_version:version,sire_info:'',semen_lot:sire,semen_quantity:'1'}).success,false);
 });
 test('mating review binds animal/farm/production, origin, dates and notes',()=>{
  validateMatingReview(review(),input);for(const change of [{expected_farm:id},{sire_info:'Other'},{notes:'Changed'},{mating_date:'2026-11-07'}])assert.throws(()=>validateMatingReview(review(),{...input,...change}));assert.throws(()=>ensureMatingScope(review(),id,'beef',farm));

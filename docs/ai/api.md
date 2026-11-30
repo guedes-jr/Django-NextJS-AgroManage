@@ -2630,10 +2630,55 @@ Both group definitions and last mating/ongoing pregnancy/expected birth dates
 reuse the current server selectors. The client must not sum overlapping counts,
 calculate its own prediction or fabricate missing dates.
 
+`POST /livestock/cattle/animals/dairy-group-diagnosis/` serves Web and Mobile.
+Send `farm`, 2–20 distinct animal IDs in `animals`, `diagnosis_date`, and
+`result` (`positive` or `negative`) to review. The response includes the
+reviewed participants and a signed `preview_token`. Submit that token alone
+to confirm within 15 minutes. The server revalidates actor, organization,
+farm, dairy purpose (dual-purpose animals are excluded) and the reviewed pending mating for each animal.
+Confirmation is atomic and returns `count`. A changed record or repeated
+confirmation returns a conflict. If the response is uncertain, check the
+animals' histories before submitting a new review.
+
+`POST /livestock/cattle/animals/dairy-group-events/` uses the same review and
+confirmation flow for `ai`, `iatf`, `natural`, `dry_off`, and `birth`. Review
+requires `farm`, `animals`, `date`, and `operation`. For IA/IATF, `sire_info`
+documents semen identification. For natural mating, it identifies an active
+bull by ear tag on the same farm. Dry-off requires notes and manager/admin
+access. Birth requires one `calvings` entry per animal with outcome and
+identification and sex for a live calf. The calf inherits the dam's purpose.
+Confirmation validates all participants and commits atomically, using the
+existing individual operations.
+
+For dairy IA/IATF, manager/admin may send `semen_lot` and `semen_quantity`
+in the signed individual mating review or the group event review. The quantity
+is per animal in group requests. The lot must be compatible with the dairy
+segment and eligible on the mating date. Confirmation locks the relevant
+inventory and commits coverage and consumption together. The movement is
+linked in the coverage history and protected from ordinary mutation.
+Protocol steps can link that coverage without consuming the same semen again.
+Lot selection uses the paginated `stock-lots` operations query with
+`category=semen&production=dairy` and an optional `date`.
+
+The dairy reproduction agenda (`production=dairy&kind=reproduction`) includes
+`dry_off` estimates 60 days before the expected calving date for lactating
+active cows with an ongoing pregnancy. Estimate rows do not create tasks or
+change lactation. Web and Mobile use the existing manager/admin `record-event`
+action with `kind=dry_off` to record actual dry-off and clear the estimate.
+Pending protocol steps appear as `kind=protocol` and include the
+`protocol_run` UUID for navigation. Their dates come from the existing task.
+The dairy reproduction summaries include distinct animals eligible for
+breeding, animals with pending protocol steps, and forecasts for calving and
+dry-off from today through 30 days ahead. Mobile animal search does not change
+the summary totals for the selected farm or segment.
+The panel reads `GET /inventory/items/?view=operational&scope=dairy-reproduction&status=baixo`
+to show dairy-compatible medicine, vaccine, and semen items below the minimum
+balance. The list uses organization-level inventory and existing inventory access.
+
 `GET livestock/cattle/animals/{id}/mobile-reproduction/` requires the same production
 and optional farm scope and adds notes, entry and birth dates. Projections select
 only needed animal/farm/profile columns, no costs or prices. Organization, active
-bovine, production (including dual purpose), farm and allowed bovine species
+bovine, exact production (dual-purpose animals are excluded), farm and allowed bovine species
 remain server-enforced; read-only operators may consult, feeders may not.
 Unavailable/inactive/out-of-context details return 404. No profile or domain record
 is created by reading. Native history reuses the existing paginated operational
@@ -2641,6 +2686,69 @@ cattle history on demand. Native screens are `/cattle/[production]/reproduction`
 and `/cattle/[production]/reproduction-detail`; mating, pregnancy diagnosis and
 birth writes are not part of this read increment. Legacy web contracts are unchanged.
 
+
+### Reproduction is segment-strict
+
+Every reproduction read and write uses the exact `cattle_purpose` of the requested
+segment (`filter_segment`): dairy reproduction reads only `dairy` animals and beef
+reproduction only `beef` animals. Dual-purpose and unclassified animals stay out of
+both until they are classified. This covers `reproduction-summary`, animal lists with
+`reproduction_group` or `scope=reproduction`, `mobile-reproduction`, mating, diagnosis,
+birth and group events, protocol start and protocol runs, the `kind=reproduction`
+agenda and the mating bull list (`mobile-mating-sires?production=`). Other animal
+screens keep the shared dual-purpose rule.
+
+### Dairy reproduction page
+
+`GET livestock/cattle/dairy-reproduction/{kind}/?production=dairy` (cattle permission
+plus the dairy segment), read-only and cost-free:
+
+- `summary` (`farm`): counts, pregnancy rate, overdue alerts grouped by next-step kind
+  with the largest delay, upcoming procedures for 30 days grouped by date and kind, and
+  12-month `indices` (first-service conception, services per conception, days open,
+  calving interval, heat detection over 21 days, pregnancy loss), each with value,
+  goal, direction (`min`/`max`), status (`met`/`near`/`off`/`no_data`) and sample size.
+- `animals` (`farm`, `phase=all|heifers|cows|covered|pregnant|lactating|dry|calves`,
+  `search`, `batch`, `situation`, `pending`, `page`, `page_size`): rows with
+  `situation`, `next_step {kind,date,overdue,title?,run?}` and phase fields (lactation
+  number, DIM, milk today, gestation, dry-off date, days dry, days to calving, dam), plus
+  `kpis` for the whole filtered phase.
+- `pending`: animals whose next step is overdue, due within 7 days or in heat.
+- `record/{id}` and `context/{id}`: the animal record (identification, numbers,
+  reproduction, weights, health, last procedure) and the allowed `actions`
+  (`primary` first).
+
+Next steps: pending protocol step; inseminate after a heat recorded today or yesterday;
+diagnosis at the expected date or mating + 21 days; dry-off 60 days before calving for
+lactating cows; pre-calving 21 days before; calving; weaning at 60 days; otherwise
+breeding after 45 days postpartum or 13 months of age.
+`mobile-reproduction` adds `situation` and `next_step` to dairy rows and accepts `pending`.
+
+Commands on `livestock/cattle/animals/{id}/` with `production=dairy&farm=`:
+`record-heat` (`date`, `notes`) and `breeding-exam` (`date`, `result=fit|unfit`, `notes`;
+fit moves an open female to `pronta`) are history events available to writers;
+`cancel-heat` removes a heat recorded in the last 2 days that has no later mating;
+`dairy-dry-off` (manager/admin: `date`, `notes`, optional `inventory_lot` +
+`inventory_quantity`, `milk_withdrawal_until`, `meat_withdrawal_until`) records the
+dry-off and, with a lot, confirms a sanitary medication management through
+`confirm_cattle_management`, so stock, withdrawal and cost follow the existing sanitary
+path. `stock-lots` rows include the product `withdrawal_days`.
+
+Goals: `GET/PUT livestock/cattle/dairy-reproduction/goals/?production=dairy` lists or saves
+the organization's goal for each index (`{key: value}`; manager/admin; bounds returned as
+`min`/`max`; defaults 55 %, 2.0, 110 d, 400 d, 60 %, 5 %). The summary `indices` use them.
+
+Leaving the herd (manager/admin, `production=dairy&farm=`, exact dairy purpose, no meat
+withdrawal in force on the date):
+`sell-animal` (`date`, `buyer`, `amount` or `weight_kg` + `price_per_kg`, optional `due_date`,
+`notes`) creates a pending revenue in Finance (category "Venda de Animais", reference
+`SALE-ANIMAL-<id>`, `segmento=pecuaria-leiteira`), so it counts in the dairy card of
+`dashboard_summary`, in the general totals and in Finance; the animal becomes `sold`, leaves
+its lot head count and the sale appears in `batches/sales/?production=dairy`. It does not
+enter lot economic results. `cull` (`date`, `reason=low_production|reproductive|health|age|
+behavior|other`, `notes`) sets `finished` with no value. `move-batch` (`destination`,
+`reason`) moves one identified animal through the existing lot transfer (same farm,
+category, sex and purpose; today's date; head counts and purchase-value share).
 
 ### Native bovine pregnancy diagnosis
 

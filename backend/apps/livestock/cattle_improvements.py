@@ -19,6 +19,13 @@ def filter_purpose(queryset, purpose):
     return queryset.filter(cattle_purpose__in=[purpose, "dual"] if purpose in {"beef", "dairy"} else [purpose])
 
 
+def filter_segment(queryset, production, field="cattle_purpose"):
+    """Reproduction stays inside one segment: dairy or beef animals only, never the other one's."""
+    if production not in {"beef", "dairy"}:
+        raise ValidationError({"production": "Segmento inválido."})
+    return queryset.filter(**{field: production})
+
+
 def remember_purpose(target, previous, user, *, operational=False):
     from apps.farms.models import Farm
     farm = Farm.objects.only("id").get(pk=target.farm_id) if operational else target.farm
@@ -184,6 +191,14 @@ def start_protocol(user, *, animal, protocol, start_date, request_key, assigned_
     return run
 
 
+def validate_protocol_semen_consumption(mating):
+    if mating and HistoricoEvento.objects.filter(
+        matriz_id=mating.female_id, tipo_evento="Cobertura", metadata__mating_id=str(mating.pk),
+        metadata__semen_stock__isnull=False,
+    ).exists():
+        raise ValidationError("O sêmen já foi baixado na cobertura. Vincule a cobertura sem repetir a baixa.")
+
+
 @transaction.atomic
 def execute_protocol_step(user, step, date, notes, inventory_lot=None, inventory_quantity=None, mating=None, documentary=False):
     rows = CattleProtocolStep.objects.select_for_update().select_related("task", "run")
@@ -202,6 +217,7 @@ def execute_protocol_step(user, step, date, notes, inventory_lot=None, inventory
     if inventory_lot:
         from apps.inventory.models import ItemEstoque, LoteEstoque, MovimentacaoEstoque
         from apps.inventory.services import registrar_movimentacao
+        validate_protocol_semen_consumption(mating)
         item_id = LoteEstoque.objects.filter(pk=inventory_lot.pk, item__organization_id=user.organization_id).values_list('item_id', flat=True).first()
         if not item_id:raise ValidationError("Lote de sêmen não autorizado.")
         ItemEstoque.objects.select_for_update().get(pk=item_id)

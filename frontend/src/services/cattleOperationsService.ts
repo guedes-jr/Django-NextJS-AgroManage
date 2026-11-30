@@ -6,6 +6,18 @@ export type MilkTrend = { series: { date: string; produced: string; discarded: s
 export type CostReport = { expenses: (OperationRow & { date: string; description: string; amount: string; status: string; reference: string })[]; entries: (OperationRow & { source: string; date: string; description: string; amount: string | null; reference: string | null })[]; totals: Record<string,string>; operational_total: string; expenses_by_due_date: string; missing_cost_count: number; note: string };
 const base = "/livestock/cattle/operations";
 export const cattleOperations = {
+  dairySemenLots: async () => {
+    const lots = new Map<string, StockLotOption>();
+    let page = 1;
+    for (;;) {
+      const { data } = await api.get<Page<StockLotOption>>(`${base}/stock-lots/`, {
+        params: { category: "semen", production: "dairy", page_size: 100, page },
+      });
+      for (const lot of data.results) lots.set(lot.id, lot);
+      if (!data.next) return [...lots.values()];
+      page++;
+    }
+  },
   page: async <T = OperationRow>(kind: string, params: Record<string,string | number> = {}, signal?: AbortSignal) => (await api.get<Page<T>>(`${base}/${kind}/`, { params, signal })).data,
   read: async <T>(kind: string, params: Record<string,string | number> = {}, signal?: AbortSignal) => (await api.get<T>(`${base}/${kind}/`, { params, signal })).data,
   command: async <T = OperationRow>(kind: string, data: Record<string,unknown>) => (await api.post<T>(`${base}/${kind}/`, data)).data,

@@ -33,9 +33,15 @@
 @media(hover:hover){.wiki-nav li a:hover,.wiki-nav-book-title:hover,.wiki-nav-home:hover{background:var(--wiki-soft)}}
 .wiki-nav li a.is-active{background:var(--wiki-soft);color:var(--wiki-primary);font-weight:700;box-shadow:inset 2px 0 0 var(--wiki-primary)}
 .wiki-nav-note{margin:8px;color:var(--wiki-muted);font-size:.8rem}
-.is-collapsed .wiki-sidebar-head span,.is-collapsed .wiki-nav-home span,.is-collapsed .wiki-nav-book-title span,.is-collapsed .wiki-nav-book-title svg:last-child,.is-collapsed .wiki-nav-chapter,.is-collapsed .wiki-nav-note{display:none}
-.is-collapsed .wiki-sidebar-head{justify-content:center;padding:10px 0 6px}
+.is-collapsed .wiki-sidebar-head span,.is-collapsed .wiki-nav-home span,.is-collapsed .wiki-nav-book-title span,.is-collapsed .wiki-nav-book-title>svg:last-child,.is-collapsed .wiki-nav-chapter,.is-collapsed .wiki-nav-note{display:none}
+.is-collapsed .wiki-sidebar-head{display:none}
+.is-collapsed .wiki-nav{padding-top:10px}
 .is-collapsed .wiki-nav-home,.is-collapsed .wiki-nav-book-title{justify-content:center;padding:6px 0}
+/* Collapse control: an arrow in a circle on the sidebar's border line, centred on the visible page height. */
+.wiki-edge-toggle{position:fixed;z-index:29;left:calc(var(--wiki-sidebar) - 14px);top:calc(var(--wiki-top) + (100dvh - var(--wiki-top)) / 2);translate:0 -50%;display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--wiki-border);border-radius:50%;background:var(--wiki-surface);color:var(--wiki-forest);box-shadow:0 2px 8px #0f24191f;cursor:pointer;transition:left .18s,background-color .15s,color .15s}
+.wiki-edge-toggle::before{content:"";position:absolute;inset:-5px;border-radius:50%}
+.wiki-edge-toggle:focus-visible{outline:2px solid var(--wiki-primary,#18804a);outline-offset:2px}
+@media(hover:hover){.wiki-edge-toggle:hover{background:var(--wiki-forest);color:#fff;border-color:var(--wiki-forest)}}
 .wiki-scrim{display:none}
 
 /* Content */
@@ -164,10 +170,11 @@
 @media(max-width:991px){
   .wiki-shell,.wiki-shell.is-collapsed{grid-template-columns:minmax(0,1fr);--wiki-sidebar:280px}
   .wiki-drawer-toggle{display:inline-grid;width:44px;height:44px}
-  .wiki-collapse{display:none}
   .wiki-sidebar{position:fixed;top:var(--wiki-top);left:0;bottom:0;z-index:40;width:min(86vw,var(--wiki-sidebar));height:auto;transform:translateX(-100%);transition:transform .2s;padding-bottom:env(safe-area-inset-bottom)}
   .has-drawer .wiki-sidebar{transform:none;box-shadow:8px 0 24px #0000002e}
-  .is-collapsed .wiki-sidebar-head span,.is-collapsed .wiki-nav-home span,.is-collapsed .wiki-nav-book-title span,.is-collapsed .wiki-nav-book-title svg:last-child,.is-collapsed .wiki-nav-note{display:initial}
+  .is-collapsed .wiki-sidebar-head span,.is-collapsed .wiki-nav-home span,.is-collapsed .wiki-nav-book-title span,.is-collapsed .wiki-nav-book-title>svg:last-child,.is-collapsed .wiki-nav-note{display:initial}
+  .is-collapsed .wiki-sidebar-head{display:flex}
+  .wiki-edge-toggle{display:none}
   .is-collapsed .wiki-nav-chapter{display:block}
   .wiki-scrim{display:block;position:fixed;inset:var(--wiki-top) 0 0 0;z-index:35;border:0;background:#0f241933}
   .wiki-main{padding:16px 16px 40px}
@@ -178,7 +185,7 @@
   .wiki-hero{padding:20px 16px}.wiki-hero h1,.wiki-article-head h1{font-size:1.35rem}
 }
 @media(max-width:560px){.wiki-back span{display:none}.wiki-back{padding:0 12px}.wiki-search{flex-wrap:wrap}.wiki-search .wiki-button{width:100%}.wiki-step{grid-template-columns:1fr;padding:12px}.wiki-step-number{width:28px;height:28px}}
-@media(prefers-reduced-motion:reduce){.wiki-sidebar,.wiki-card{transition:none}.wiki-card.is-loading{animation:none}}
+@media(prefers-reduced-motion:reduce){.wiki-sidebar,.wiki-card,.wiki-edge-toggle{transition:none}.wiki-card.is-loading{animation:none}}
 
 /* --- Session in the top bar --- */
 .wiki-login{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:8px;background:#c9f27a;color:#163f2c!important;text-decoration:none;font-weight:700;font-size:.8rem}

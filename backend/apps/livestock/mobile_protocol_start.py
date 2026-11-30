@@ -18,7 +18,7 @@ SALT='livestock.mobile-protocol-start.v1'
 def animals(user,params):
     farm,q=scope(user,params)
     search=serializers.CharField(max_length=100,allow_blank=True).run_validation(params.get('search',''))
-    rows=Animal.objects.filter(farm=farm,species__code='bovinos',gender='F',status='active',cattle_purpose__in=[q['production'],'dual'])
+    rows=Animal.objects.filter(farm=farm,species__code='bovinos',gender='F',status='active',cattle_purpose=q['production'])
     if search:rows=rows.filter(identifier__icontains=search)
     return rows.only('id','identifier','farm_id','cattle_purpose','entry_date','updated_at').order_by('identifier','id')
 
@@ -45,7 +45,7 @@ def context(user,v,lock=False):
     people=User.objects.filter(organization=user.organization,is_active=True)
     if lock:people=people.select_for_update(no_key=True)
     person=get_object_or_404(people.only('id','full_name','updated_at'),pk=v['assigned_to'])
-    qs=Animal.objects.filter(farm=farm,species__code='bovinos',gender='F',status='active',cattle_purpose__in=[v['production'],'dual'])
+    qs=Animal.objects.filter(farm=farm,species__code='bovinos',gender='F',status='active',cattle_purpose=v['production'])
     if lock:qs=qs.select_for_update(of=('self',))
     animal=get_object_or_404(qs.only('id','identifier','farm_id','cattle_purpose','entry_date','updated_at'),pk=v['animal'])
     protocols=CattleProtocol.objects.filter(organization=user.organization)

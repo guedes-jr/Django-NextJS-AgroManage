@@ -1,0 +1,73 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ChartNoAxesColumnIncreasing, ClipboardPlus, RefreshCw, Users } from "lucide-react";
+import { useOrganizationLocale } from "@/lib/locale";
+import { cattleError } from "@/services/cattleService";
+import { dairyReproduction, type DairyAction, type DairyAnimalRow, type DairyPhase, type DairySummary } from "@/services/dairyReproductionService";
+import { DairySummaryView } from "./DairySummaryView";
+import { DairyHerd, HERD_PHASES } from "./DairyHerd";
+import { DairyLaunch } from "./DairyLaunch";
+import { DairyRecordModal } from "./DairyRecordModal";
+import { DairyGroupProcedure, type GroupAnimal, type GroupMode } from "./DairyGroupProcedure";
+import styles from "./dairy-reproduction.module.css";
+
+export type DairyTab = "dashboard" | "launch" | "herd";
+export type DairyAnimalRef = { id: string; farm: string; identifier: string; run?: string };
+
+/** Reproduction of the dairy segment only (cattle_purpose="dairy"): summary, guided launch, herd by phase and animal record. */
+export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, canWrite, manager, canUseSemenStock, initialTab, initialPhase, onNavigate, onAction, onEditGoals, classificationHref, protocolsHref }: {
+  farm: string; farms: { id: string; name: string }[]; onFarm: (farm: string) => void; refresh: number; onRefresh: () => void;
+  canWrite: boolean; manager: boolean; canUseSemenStock: boolean; initialTab: DairyTab; initialPhase: DairyPhase;
+  onNavigate: (tab: DairyTab, phase?: DairyPhase) => void; onAction: (action: DairyAction, animal: DairyAnimalRef) => void; onEditGoals: () => void;
+  classificationHref: string; protocolsHref: string;
+}) {
+  const { language, t } = useOrganizationLocale();
+  const [tab, setTab] = useState<DairyTab>(initialTab);
+  const [phase, setPhase] = useState<DairyPhase>(initialPhase);
+  const [summary, setSummary] = useState<DairySummary | null>(null);
+  const [error, setError] = useState("");
+  const [record, setRecord] = useState<string | null>(null);
+  const [group, setGroup] = useState<{ mode: GroupMode; animals: GroupAnimal[] } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    dairyReproduction.summary(farm || undefined, controller.signal)
+      .then(data => { setSummary(data); setError(""); })
+      .catch(reason => { if (!controller.signal.aborted) setError(cattleError(reason, language)); });
+    return () => controller.abort();
+  }, [farm, refresh, language]);
+  const go = (next: DairyTab, nextPhase: DairyPhase = phase) => { setTab(next); setPhase(nextPhase); onNavigate(next, nextPhase); };
+  const openGroup = (mode: GroupMode, rows: DairyAnimalRow[]) => setGroup({ mode, animals: rows.map(row => ({ id: row.id, identifier: row.identifier, farm: row.farm })) });
+  const act = (action: DairyAction, animal: DairyAnimalRef) => { setRecord(null); onAction(action, animal); };
+  const tabs: { id: DairyTab; label: string; icon: React.ReactNode }[] = [
+    { id: "dashboard", label: t("dairyRepro.tab.summary"), icon: <ChartNoAxesColumnIncreasing size={17} aria-hidden="true"/> },
+    { id: "launch", label: t("dairyRepro.tab.launch"), icon: <ClipboardPlus size={17} aria-hidden="true"/> },
+    { id: "herd", label: t("dairyRepro.tab.herd"), icon: <Users size={17} aria-hidden="true"/> },
+  ];
+  return <div className={styles.page}>
+    <nav className={styles.breadcrumb} aria-label="breadcrumb"><span>{t("dairyRepro.segments")}</span><span aria-hidden="true">›</span><strong>{t("dairyRepro.dairy")}</strong><span aria-hidden="true">›</span><span>{t("dairyRepro.title")}</span></nav>
+    <header className={styles.header}>
+      <div><h1>{t("dairyRepro.title")}</h1><p>{t("dairyRepro.subtitle")}</p></div>
+      <div className={styles.headerActions}>
+        <label>{t("dairyRepro.farm")}<select className="form-select form-select-sm" value={farm} onChange={event => onFarm(event.target.value)}>
+          <option value="">{t("dairyRepro.allFarms")}</option>{farms.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
+        <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" onClick={onRefresh}><RefreshCw size={15} aria-hidden="true"/>{t("dairyRepro.refresh")}</button>
+        <Link className="btn btn-outline-success btn-sm" href={protocolsHref}>{t("dairyRepro.protocols")}</Link>
+      </div>
+    </header>
+    <p className={styles.scope}>{t("dairyRepro.scope")} <Link href={classificationHref}>{t("dairyRepro.reviewClassification")}</Link></p>
+    <div className={styles.tabs} role="tablist" aria-label={t("dairyRepro.tabs")}>{tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
+      className={styles.tab} onClick={() => go(item.id)}>{item.icon}{item.label}</button>)}</div>
+    {error && <div role="alert" className="alert alert-danger py-2 mb-0">{error} <button type="button" className="btn btn-sm btn-outline-danger ms-2" onClick={onRefresh}>{t("dairyRepro.retry")}</button></div>}
+    {tab === "dashboard" && (summary ? <DairySummaryView summary={summary} refresh={refresh} showStock={manager}
+      onLaunch={() => go("launch")} onHerd={next => go("herd", HERD_PHASES.includes(next as DairyPhase) ? next as DairyPhase : "all")}/>
+      : !error && <p role="status" className={styles.muted}>{t("dairyRepro.loading")}</p>)}
+    {tab === "launch" && <DairyLaunch farm={farm} refresh={refresh} canWrite={canWrite} manager={manager} onAction={act} onRecord={animal => setRecord(animal.id)} onGroup={openGroup}/>}
+    {tab === "herd" && <DairyHerd farm={farm} phase={phase} onPhase={next => go("herd", next)} summary={summary} refresh={refresh}
+      onRecord={row => setRecord(row.id)} onGroup={openGroup} canWrite={canWrite} manager={manager} onEditGoals={onEditGoals}/>}
+    {record && <DairyRecordModal animalId={record} refresh={refresh} canWrite={canWrite} onClose={() => setRecord(null)} onAction={act}/>}
+    {group && <DairyGroupProcedure mode={group.mode} animals={group.animals} canUseSemenStock={canUseSemenStock}
+      onClose={() => setGroup(null)} onDone={() => { setGroup(null); onRefresh(); }}/>}
+  </div>;
+}

@@ -40,6 +40,28 @@ class SegmentoTests(APITestCase):
         offered = set(ItemEstoque.objects.filter(segment_items_q("pecuaria-leiteira")).values_list("nome", flat=True))
         self.assertEqual(offered, {"Ração leite", "Sal mineral"})
 
+    def test_dairy_reproduction_alerts_show_only_compatible_low_stock_items(self):
+        def item(name, category, segment="", org=None):
+            return ItemEstoque.objects.create(organization=org or self.org, nome=name, categoria=category,
+                unidade_medida="dose", segmento=segment, estoque_minimo=2)
+
+        dairy = item("Sêmen leiteiro", "semen", "pecuaria-leiteira")
+        general = item("Vacina geral", "vacina")
+        item("Sêmen de corte", "semen", "gado-de-corte")
+        item("Vacina suína", "vacina", "suinos")
+        item("Ração leiteira", "racao", "pecuaria-leiteira")
+        other = Organization.objects.create(name="Outra", slug="outra-dairy-stock")
+        item("Vacina de outra organização", "vacina", org=other)
+        sufficient = item("Medicamento com saldo", "medicamento")
+        LoteEstoque.objects.create(item=sufficient, numero_lote="M2", data_entrada=date.today(),
+            quantidade_inicial=2, quantidade_atual=2, custo_unitario=1)
+        response = self.client.get("/api/v1/inventory/items/", {
+            "view": "operational", "scope": "dairy-reproduction", "status": "baixo",
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual({str(row["id"]) for row in response.data["results"]}, {str(dairy.pk), str(general.pk)})
+        self.assertTrue(all("custo_unitario" not in row for row in response.data["results"]))
+
     def test_produced_feed_belongs_to_the_formula_segment(self):
         corn = self.item("Milho")
         LoteEstoque.objects.create(item=corn, numero_lote="M1", data_entrada=date.today(), quantidade_inicial=Decimal("100"),

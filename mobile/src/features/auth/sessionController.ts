@@ -857,7 +857,10 @@ export class SessionController {
   async previewBirth(id:string,production:Production,input:BirthInput){return this.matingMutation(async(tokens,current)=>{this.birthReview=undefined;const value=birthInputSchema.parse(input);const options=await this.api.birthOptions(tokens,this.language,id,production,value.expected_farm);current();if(options.animal.version!==value.animal_version||options.pregnancy.id!==value.expected_pregnancy||options.pregnancy.version!==value.pregnancy_version||value.date<options.earliest_date||value.date>options.today)throw new BirthContextChanged();const review=await this.api.previewBirth(tokens,this.language,id,production,value);current();this.birthReview={token:review.preview_token,key:birthKey(value),epoch:this.epoch,id,production};return review;});}
   async confirmBirth(id:string,production:Production,input:BirthInput,review:BirthReview){return this.matingMutation(async(tokens,current)=>{const value=birthReviewSchema.parse(review);try{validateBirthReview(value,input);}catch{throw new BirthContextChanged();}const held=this.birthReview;if(!held||held.epoch!==this.epoch||held.id!==id||held.production!==production||held.token!==value.preview_token||held.key!==birthKey(input))throw new BirthContextChanged();current();this.birthReview=undefined;return this.api.confirmBirth(tokens,this.language,id,production,value);});}
   matingOptions(id:string,production:Production,farm:string,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.matingOptions(tokens,this.language,id,production,farm,signal));}
-  matingSires(page:number,search:string,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.matingSires(tokens,this.language,page,search,signal));}
+  dairyMatingSemenLots(date:string,page:number,signal?:AbortSignal){
+    return this.cattleRead(tokens=>this.api.dairyMatingSemenLots(tokens,this.language,date,page,signal));
+  }
+  matingSires(page:number,search:string,signal?:AbortSignal,production?:Production){if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.cattleRead(tokens=>this.api.matingSires(tokens,this.language,page,search,signal,production));}
   private matingBusy=false;
   private matingReview?:{token:string;key:string;epoch:number;id:string;production:Production};
   private async matingMutation<T>(operation:(tokens:Tokens,current:()=>void)=>Promise<T>){if(this.matingBusy||this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))throw new AuthFailure('unsupported');this.matingBusy=true;
@@ -1037,14 +1040,39 @@ export class SessionController {
     if (this.state.status !== 'signedIn' || !canCreateCattle(this.state.session.user)) throw new AuthFailure('unsupported');
     return this.cattleRead(tokens => this.api.dairyGroupDiagnosis(tokens, this.language, input, events));
   }
-  dairyReproductionAgenda(farm:string|undefined,period:'overdue'|'next_45_days',signal?:AbortSignal) {
-    return this.cattleRead(tokens=>this.api.dairyReproductionAgenda(tokens,this.language,farm,period,signal));
+  dairyReproductionAgenda(farm:string|undefined,period:'overdue'|'next_45_days',signal?:AbortSignal,page=1) {
+    return this.cattleRead(tokens=>this.api.dairyReproductionAgenda(tokens,this.language,farm,period,signal,page));
   }
   recordDairyDryOff(id:string,farm:string,date:string,notes:string) {
     const user=this.state.status==='signedIn'?this.state.session.user:null;
     if(!user||!canCreateCattle(user)||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
     return this.cattleRead(tokens=>this.api.recordDairyDryOff(tokens,this.language,id,farm,date,notes));
   }
+  dairyReproductionSummary(farm:string|undefined,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyReproductionSummary(tokens,this.language,farm,signal));}
+  dairyPhaseKpis(phase:Parameters<AuthApi['dairyPhaseKpis']>[2],farm:string|undefined,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyPhaseKpis(tokens,this.language,phase,farm,signal));}
+  dairyRecord(id:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyRecord(tokens,this.language,id,signal));}
+  dairyCommand(id:string,farm:string,command:'record-heat'|'cancel-heat'|'breeding-exam',body:Record<string,string>){
+    if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens=>this.api.dairyCommand(tokens,this.language,id,farm,command,body));
+  }
+  dairyDryOff(id:string,farm:string,input:Parameters<AuthApi['dairyDryOff']>[4]){
+    const user=this.state.status==='signedIn'?this.state.session.user:null;
+    if(!user||!canCreateCattle(user)||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens=>this.api.dairyDryOff(tokens,this.language,id,farm,input));
+  }
+  dairyGoals(signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyGoals(tokens,this.language,signal));}
+  saveDairyGoals(values:Record<string,string>){
+    const user=this.state.status==='signedIn'?this.state.session.user:null;
+    if(!user||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens=>this.api.saveDairyGoals(tokens,this.language,values));
+  }
+  dairyExit(id:string,farm:string,input:Parameters<AuthApi['dairyExit']>[4]){
+    const user=this.state.status==='signedIn'?this.state.session.user:null;
+    if(!user||!canCreateCattle(user)||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
+    return this.cattleRead(tokens=>this.api.dairyExit(tokens,this.language,id,farm,input));
+  }
+  dairyBatches(farm:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyBatches(tokens,this.language,farm,signal));}
+  dairyMedicationLots(signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyMedicationLots(tokens,this.language,signal));}
   dairyReproductionStockAlerts(signal?:AbortSignal) {
     return this.inventoryRead(tokens=>this.api.dairyReproductionStockAlerts(tokens,this.language,signal));
   }

@@ -3,6 +3,7 @@ import { cropSalesMessages } from "./cropSalesMessages";
 import { segmentFeatureMessages } from "./segmentFeatureMessages";
 import { settingsMessages } from "./settingsMessages";
 import { onboardingMessages } from "./onboardingMessages";
+import { dairyReproductionMessages } from "./dairyReproductionMessages";
 
 export const messages = {
   "pt-BR": {
@@ -11,6 +12,9 @@ export const messages = {
     ...segmentFeatureMessages["pt-BR"],
     ...settingsMessages["pt-BR"],
     ...onboardingMessages["pt-BR"],
+    ...dairyReproductionMessages["pt-BR"],
+    "table.selectRow": "Selecionar a linha {row}",
+    "table.selectAll": "Selecionar todas as linhas da página",
     "dairy.worksheet.groupTitle": "Lançar ração por grupos",
     "dairy.worksheet.groupDescription": "Selecione animais por categoria, organize grupos e confira o consumo total do período.",
     "dairy.worksheet.groupName": "Nome do grupo",
@@ -4872,6 +4876,9 @@ export const messages = {
     ...segmentFeatureMessages["en"],
     ...settingsMessages["en"],
     ...onboardingMessages["en"],
+    ...dairyReproductionMessages["en"],
+    "table.selectRow": "Select row {row}",
+    "table.selectAll": "Select all rows on this page",
     "dairy.worksheet.groupTitle": "Feed groups",
     "dairy.worksheet.groupDescription": "Select animals by category, create groups and review period consumption.",
     "dairy.worksheet.groupName": "Group name",
@@ -9686,6 +9693,9 @@ export const messages = {
     ...segmentFeatureMessages["es"],
     ...settingsMessages["es"],
     ...onboardingMessages["es"],
+    ...dairyReproductionMessages["es"],
+    "table.selectRow": "Seleccionar la fila {row}",
+    "table.selectAll": "Seleccionar todas las filas de la página",
     "dairy.worksheet.groupTitle": "Alimentar por grupos",
     "dairy.worksheet.groupDescription": "Seleccione animales por categoría, cree grupos y revise el consumo del período.",
     "dairy.worksheet.groupName": "Nombre del grupo",
@@ -14494,6 +14504,9 @@ export const messages = {
     ...segmentFeatureMessages["pt-PT"],
     ...settingsMessages["pt-PT"],
     ...onboardingMessages["pt-PT"],
+    ...dairyReproductionMessages["pt-PT"],
+    "table.selectRow": "Selecionar a linha {row}",
+    "table.selectAll": "Selecionar todas as linhas da página",
     "dairy.worksheet.groupTitle": "Fornecer ração por grupos",
     "dairy.worksheet.groupDescription": "Selecione animais por categoria, crie grupos e confira o consumo do período.",
     "dairy.worksheet.groupName": "Nome do grupo",

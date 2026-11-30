@@ -32,6 +32,7 @@ export type CattleManagement = {
 };
 export type CattleFeed = { id: string; lote_codigo?: string; animais_identificadores: string[]; item_nome: string; data_inicio: string; data_fim: string; quantidade: string; custo_total?: string };
 export type CattleStockItem = { id: string; nome: string; estoque_atual: string; categoria: string; especie_animal: string; segmento?: string; unidade_medida: string };
+export type DairyStockAlert = Pick<CattleStockItem, "id" | "nome" | "estoque_atual"> & { estoque_minimo: string; unidade_display: string };
 export type CattleHistory = { type: string; date: string | null; title: string; subtitle: string; details?: { weight_kg?: number } };
 export type CattleOverview = {
   total_head: number; identified_animals: number; active_batches: number; pregnant_females: number;
@@ -44,19 +45,44 @@ export type Page<T> = { count: number; next: string | null; previous: string | n
 export type CattleResource = "animals" | "batches" | "pastures" | "grazings" | "milk" | "feed" | "managements";
 export type CattleFilters = Record<string, string | number>;
 
-export type CattleAgendaEvent = { id: string; source_id: string; date: string; title: string; kind: "birth" | "diagnosis" | "sanitary"; animal: string | null; farm: string; farm_name: string; period: string };
+export type CattleAgendaEvent = { id: string; source_id: string; date: string; title: string; kind: "birth" | "diagnosis" | "sanitary" | "dry_off" | "protocol"; animal: string | null; farm: string; farm_name: string; period: string; protocol_run?: string };
 export type CattleTroughReading = { id: string; batch: string; batch_code: string; farm_name: string; formula: string | null; formula_name: string; date: string; session: string; score: number; remaining_kg: string | null; head_count: number; notes: string; recorded_by: string };
 export type CattleGenealogy = { ancestors: { id: string; identifier: string; relation: string; level: number; repeated: boolean }[]; children: { id: string; identifier: string; birth_date: string | null; current_weight_kg: string | null; status: string }[]; children_count: number; depth: number; notice: string };
 
 const base = "/livestock/cattle";
 export const cattleService = {
+  registerDairyStockMating: async (id: string, farm: string, values: Record<string, string>) => {
+    const scope = { production: "dairy", farm };
+    const url = `${base}/animals/${id}`;
+    const { data: context } = await apiClient.get<{animal:{version:string}}>(`${url}/mobile-mating/`, { params: scope });
+    const { data: review } = await apiClient.post<{preview_token:string}>(`${url}/register-mating/`, {
+      expected_farm: farm, animal_version: context.animal.version, mating_date: values.mating_date,
+      mating_type: values.mating_type, expected_diagnosis_date: values.expected_diagnosis_date || null,
+      semen_lot: values.semen_lot, semen_quantity: values.semen_quantity, notes: values.notes || "",
+    }, { params: {...scope, view:"mobile-preview"} });
+    return (await apiClient.post(`${url}/register-mating/`, {preview_token:review.preview_token},
+      { params: {...scope, view:"mobile-confirm"} })).data;
+  },
+  reviewDairyGroupEvent: async (data: {farm:string; animals:string[]; operation:string; date:string; sire_info:string; notes:string;
+    semen_lot?:string;semen_quantity?:string;
+    calvings?:{animal:string;outcome:string;calf_identifier:string;calf_gender:string|null}[]}) =>
+    (await apiClient.post<{preview_token:string; animals:{id:string;identifier:string}[]}>(`${base}/animals/dairy-group-events/`, data)).data,
+  confirmDairyGroupEvent: async (preview_token:string) =>
+    (await apiClient.post<{count:number}>(`${base}/animals/dairy-group-events/`, {preview_token})).data,
+  dairyStockAlerts: async (signal?: AbortSignal) => (await apiClient.get<Page<DairyStockAlert>>("/inventory/items/", {
+    params: { view: "operational", scope: "dairy-reproduction", status: "baixo", page_size: 5 }, signal,
+  })).data,
+  reviewDairyDiagnosis: async (data: { farm: string; animals: string[]; diagnosis_date: string; result: string }) =>
+    (await apiClient.post<{ preview_token: string; animals: { id: string; identifier: string }[] }>(`${base}/animals/dairy-group-diagnosis/`, data)).data,
+  confirmDairyDiagnosis: async (preview_token: string) =>
+    (await apiClient.post<{ count: number }>(`${base}/animals/dairy-group-diagnosis/`, { preview_token })).data,
   batchResult: async (id: string, yieldPercent?: string) => (await apiClient.get<CattleBatchResult>(`${base}/batches/${id}/economic-result/`, { params: yieldPercent ? { yield_percent: yieldPercent } : {} })).data,
   reproductionSummary: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Record<string, number>>(`${base}/animals/reproduction-summary/`, { params, signal })).data,
   troughReadings: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Page<CattleTroughReading>>(`${base}/trough-readings/`, { params: { page_size: 10, ...params }, signal })).data,
   recordTroughReading: async (data: Record<string, unknown>) => (await apiClient.post<CattleTroughReading>(`${base}/trough-readings/`, data)).data,
   agenda: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Page<CattleAgendaEvent>>(`${base}/agenda/`, { params, signal })).data,
   categoryCounts: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Record<"all" | "cows" | "heifers" | "calves" | "bulls", number>>(`${base}/animals/category-counts/`, { params, signal })).data,
-  animal: async (id: string) => (await apiClient.get<CattleAnimal>(`${base}/animals/${id}/`)).data,
+  animal: async (id: string, params?: CattleFilters) => (await apiClient.get<CattleAnimal>(`${base}/animals/${id}/`, { params })).data,
   genealogy: async (id: string, signal?: AbortSignal) => (await apiClient.get<CattleGenealogy>(`${base}/animals/${id}/genealogy/`, { signal })).data,
 
   stockItems: async () => {
@@ -92,8 +118,8 @@ export const cattleService = {
   },
   create: async (resource: CattleResource, data: Record<string, unknown>) => (await apiClient.post(`${base}/${resource}/`, data)).data,
   update: async (resource: CattleResource, id: string, data: Record<string, unknown>) => (await apiClient.patch(`${base}/${resource}/${id}/`, data)).data,
-  action: async (resource: "animals" | "batches" | "grazings" | "managements", id: string, action: string, data: Record<string, unknown>) =>
-    (await apiClient.post(`${base}/${resource}/${id}/${action}/`, data)).data,
+  action: async (resource: "animals" | "batches" | "grazings" | "managements", id: string, action: string, data: Record<string, unknown>, params?: CattleFilters) =>
+    (await apiClient.post(`${base}/${resource}/${id}/${action}/`, data, { params })).data,
   history: async (id: string, signal?: AbortSignal) => (await apiClient.get<CattleHistory[]>(`${base}/animals/${id}/full-history/`, { signal })).data,
   sales: async (signal?: AbortSignal, farm?: string, production?: string) => (await apiClient.get<{ id: string; date: string; batch_code: string; quantity: number; amount: string; buyer: string }[]>(`${base}/batches/sales/`, { signal, params: { ...(farm ? { farm } : {}), ...(production ? { production } : {}) } })).data,
 };

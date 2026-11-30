@@ -19,7 +19,8 @@ async function fixture(actor=user){let hold:(()=>Promise<void>)|undefined;const 
 }
 test('reproduction validates segment, farm UUID, group, page and search before requests',()=>{
  for(const change of [{production:'swine'},{farm:'Farm'},{group:'invented'},{page:0},{search:'x'.repeat(101)}])assert.equal(reproductionQuerySchema.safeParse({...query,...change}).success,false);
- assert.equal(ensureReproductionScope({...row,cattle_purpose:'dual'},query).id,id);assert.throws(()=>ensureReproductionScope({...row,cattle_purpose:'beef'},query));assert.throws(()=>ensureReproductionScope({...row,farm:id},query));
+ assert.equal(ensureReproductionScope(row,query).id,id);assert.throws(()=>ensureReproductionScope({...row,cattle_purpose:'dual'},query));assert.throws(()=>ensureReproductionScope({...row,cattle_purpose:'beef'},query));
+ assert.equal(reproductionQuerySchema.parse({...query,pending:true}).pending,true);assert.throws(()=>ensureReproductionScope({...row,farm:id},query));
 });
 test('reproduction endpoints use fixed pagination, preserve server dates/counts and remain cost free',async()=>{
  const f=await fixture(),page=await f.controller.reproductionPage(query);assert.equal(page.summary.pregnant,9);assert.equal(page.results[0]?.expected_birth_date,'2027-06-10');assert.equal(f.calls.at(-1)?.params.page_size,20);await f.controller.reproductionPage({...query,page:2});assert.equal(f.calls.at(-1)?.path,'livestock/cattle/animals/mobile-reproduction/');assert.equal(f.calls.at(-1)?.params.page,2);

@@ -31,6 +31,46 @@ def cattle_reproduction_groups():
     }
 
 
+def dairy_reproduction_composition(groups):
+    cows = groups["cows"]
+    lactating = cows & groups["lactating"]
+    dry = groups["dry"]
+    return {
+        "dairy_lactating_cows": Count("pk", filter=lactating),
+        "dairy_other_cows": Count("pk", filter=cows & ~lactating & ~dry),
+        "dairy_active_calves": Count("pk", filter=Q(category="Bezerro")),
+    }
+
+
+def dairy_reproduction_indicators(organization_id):
+    from datetime import timedelta
+    from django.db.models import Subquery
+    from .cattle_operations import dairy_dry_off_pregnancies, pending_dairy_protocol_steps
+    from .models import Mating
+
+    today = timezone.localdate()
+    horizon = today + timedelta(days=30)
+    scope = {"female__farm__organization_id": organization_id, "female__species__code": "bovinos"}
+    ongoing = Pregnancy.objects.filter(**scope, status=Pregnancy.Status.ONGOING, birth__isnull=True)
+    pending_diagnosis = Mating.objects.filter(**scope, status=Mating.Status.PENDING_DG)
+    reproduction_female = Q(gender="F", category__in=["Vaca", "Matriz", "Novilha"])
+    dry_off = dairy_dry_off_pregnancies().filter(
+        female__farm__organization_id=organization_id,
+        expected_birth_date__range=(today + timedelta(days=60), horizon + timedelta(days=60)),
+    )
+    def participants(query, field="female_id"):
+        return Q(pk__in=Subquery(query.order_by().values(field)))
+
+    return {
+        "dairy_ready_to_breed": Count("pk", filter=reproduction_female &
+            Q(reproductive_status__in=["vazia", "pronta", "aguardando_cobertura"]) & ~participants(ongoing) & ~participants(pending_diagnosis)),
+        "dairy_in_protocol": Count("pk", filter=participants(
+            pending_dairy_protocol_steps().filter(run__animal__farm__organization_id=organization_id), "run__animal_id")),
+        "dairy_births_30_days": Count("pk", filter=participants(ongoing.filter(expected_birth_date__range=(today, horizon)))),
+        "dairy_dry_offs_30_days": Count("pk", filter=participants(dry_off)),
+    }
+
+
 def with_cattle_reproduction(queryset):
     from django.db.models import OuterRef, Subquery, Exists
     from .models import Mating, HistoricoEvento

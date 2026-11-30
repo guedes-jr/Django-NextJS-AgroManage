@@ -1,5 +1,6 @@
 """Native diagnosis bound to an explicit pending mating, preserving cattle transitions."""
 from django.conf import settings
+from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers, exceptions
@@ -7,7 +8,7 @@ from .models import Animal, Mating, Pregnancy, HistoricoEvento
 from .mobile_clinic import authorize
 from .mobile_vaccination import Strict
 from .mobile_reproduction import Query
-from .cattle_improvements import filter_purpose
+from .cattle_improvements import filter_segment
 
 
 class Conflict(exceptions.APIException):
@@ -32,7 +33,7 @@ def context(user, animal_id, params, lock=False, command=None):
         raise exceptions.PermissionDenied()
     query = Query(data=params); query.is_valid(raise_exception=True)
     values = query.validated_data
-    qs = filter_purpose(Animal.objects.filter(pk=animal_id, farm__organization_id=user.organization_id,
+    qs = filter_segment(Animal.objects.filter(pk=animal_id, farm__organization_id=user.organization_id,
         species__code='bovinos', status='active'), values['production']).select_related('farm').only(
         'id', 'identifier', 'farm__id', 'farm__name', 'cattle_purpose', 'gender', 'reproductive_status', 'updated_at')
     if values.get('farm'):
@@ -93,3 +94,55 @@ def record(user, animal_id, params, command):
         descricao=description, data_evento=day, matriz=animal, metadata=metadata)
     mating.save(update_fields=['status', 'updated_at'])
     return {'animal': str(animal.pk), 'mating': str(mating.pk), 'result': result, 'status': animal.reproductive_status}
+
+
+class DairyGroupInput(Strict):
+    farm = serializers.UUIDField()
+    animals = serializers.ListField(child=serializers.UUIDField(), min_length=2, max_length=20)
+    diagnosis_date = serializers.DateField()
+    result = serializers.ChoiceField(choices=['positive', 'negative'])
+
+    def validate_animals(self, animals):
+        if len(set(animals)) != len(animals):
+            raise serializers.ValidationError('Selecione cada animal apenas uma vez.')
+        return animals
+
+
+GROUP_SALT = 'livestock.dairy-group-diagnosis.v1'
+
+
+def review_dairy_group(user, values):
+    farm = str(values['farm'])
+    scope = {'production': 'dairy', 'farm': farm}
+    date = values['diagnosis_date']
+    result = values['result']
+    entries = []
+    for animal_id in sorted(values['animals']):
+        _, _, options = context(user, animal_id, scope)
+        if result not in options['allowed_results'] or not options['mating']['date'] <= str(date) <= options['today']:
+            raise serializers.ValidationError('A data ou o resultado não é válido para todos os animais selecionados.')
+        entries.append({
+            'id': str(animal_id), 'identifier': options['animal']['identifier'],
+            'expected_farm': farm, 'expected_mating': options['mating']['id'],
+            'animal_version': options['animal']['version'], 'mating_version': options['mating']['version'],
+            'diagnosis_date': str(date), 'result': result,
+        })
+    token = signing.dumps({'user': str(user.pk), 'org': str(user.organization_id), 'farm': farm, 'entries': entries},
+                          salt=GROUP_SALT, compress=True)
+    return {'preview_token': token, 'animals': [{'id': entry['id'], 'identifier': entry['identifier']} for entry in entries]}
+
+
+@transaction.atomic
+def confirm_dairy_group(user, token):
+    try:
+        intent = signing.loads(token, salt=GROUP_SALT, max_age=900)
+    except signing.BadSignature as error:
+        raise Conflict() from error
+    if intent['user'] != str(user.pk) or intent['org'] != str(user.organization_id):
+        raise exceptions.PermissionDenied()
+    scope = {'production': 'dairy', 'farm': intent['farm']}
+    for entry in intent['entries']:
+        command = Input(data={key: entry[key] for key in Input().fields})
+        command.is_valid(raise_exception=True)
+        record(user, entry['id'], scope, command.validated_data)
+    return {'count': len(intent['entries'])}

@@ -59,6 +59,8 @@ def evaluate(user,v,lock=False):
     mating=get_object_or_404(qs.only('id','mating_date','mating_type','updated_at'),pk=v['mating'])
     lot=None;stock=None;versions={}
     if v['inventory_lot']:
+        from .cattle_improvements import validate_protocol_semen_consumption
+        validate_protocol_semen_consumption(mating)
         raw=get_object_or_404(LoteEstoque.objects.filter(item__organization=user.organization).only('item_id'),pk=v['inventory_lot'])
         items=ItemEstoque.objects.filter(pk=raw.item_id,organization=user.organization)
         if lock:items=items.select_for_update()

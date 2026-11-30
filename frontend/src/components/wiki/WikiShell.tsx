@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, Home, LayoutDashboard, Lightbulb, LogIn, Menu, PanelLeftClose, PanelLeftOpen, Star, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Home, LayoutDashboard, Lightbulb, LogIn, Menu, Star, X } from "lucide-react";
 import { useWikiSession } from "./wikiEngagement";
 import { WikiBookIcon } from "./wikiBookIcon";
 import { publicWikiNavigation, type WikiNavigation } from "@/services/wikiService";
@@ -66,12 +66,7 @@ export function WikiShell({ children }: { children: React.ReactNode }) {
       </div> : <Link href={`/login?next=${encodeURIComponent(pathname || "/ajuda")}`} className="wiki-login"><LogIn size={16}/><span>Entrar</span></Link>)}
     </header>
     <aside className="wiki-sidebar" aria-label="Navegação da documentação">
-      <div className="wiki-sidebar-head">
-        <span>Conteúdo</span>
-        <button type="button" className="wiki-icon-button wiki-collapse" onClick={toggleCollapsed} aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} aria-expanded={!collapsed}>
-          {collapsed ? <PanelLeftOpen size={17}/> : <PanelLeftClose size={17}/>}
-        </button>
-      </div>
+      <div className="wiki-sidebar-head"><span>Conteúdo</span></div>
       <nav className="wiki-nav">
         <Link href="/ajuda" className={`wiki-nav-home${pathname === "/ajuda" ? " is-active" : ""}`} aria-current={pathname === "/ajuda" ? "page" : undefined} title="Início"><Home size={16}/><span>Início</span></Link>
         {failed && <p className="wiki-nav-note" role="alert">Não foi possível carregar o menu.</p>}
@@ -92,6 +87,9 @@ export function WikiShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
     </aside>
+    <button type="button" className="wiki-edge-toggle" onClick={toggleCollapsed} aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} aria-expanded={!collapsed} title={collapsed ? "Expandir menu" : "Recolher menu"}>
+      {collapsed ? <ChevronRight size={15}/> : <ChevronLeft size={15}/>}
+    </button>
     {drawer && <button type="button" className="wiki-scrim" aria-label="Fechar menu" onClick={() => setDrawer(false)}/>}
     <div className="wiki-content">
       <main id="marketing-main" className="wiki-main">{children}</main>

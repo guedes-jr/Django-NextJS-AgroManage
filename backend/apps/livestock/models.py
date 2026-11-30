@@ -1304,3 +1304,23 @@ class MilkClosingAdjustment(BaseModel):
     justification = models.CharField(max_length=500)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     removed_at = models.DateTimeField(null=True, blank=True)
+
+
+class DairyReproductionGoal(BaseModel):
+    """Goal an organization sets for one 12-month dairy reproduction index (defaults in dairy_reproduction.GOALS)."""
+
+    class Key(models.TextChoices):
+        FIRST_SERVICE = "first_service_conception", "Prenhez na 1ª IA"
+        SERVICES = "services_per_conception", "Serviços por concepção"
+        DAYS_OPEN = "days_open", "Dias em aberto"
+        CALVING_INTERVAL = "calving_interval", "Intervalo entre partos"
+        HEAT_DETECTION = "heat_detection", "Detecção de cio"
+        PREGNANCY_LOSS = "pregnancy_loss", "Perdas gestacionais"
+
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="dairy_reproduction_goals")
+    key = models.CharField(max_length=40, choices=Key.choices)
+    value = models.DecimalField(max_digits=7, decimal_places=2)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+
+    class Meta(BaseModel.Meta):
+        constraints = [models.UniqueConstraint(fields=["organization", "key"], name="unique_dairy_reproduction_goal")]

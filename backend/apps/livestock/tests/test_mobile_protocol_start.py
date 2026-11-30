@@ -28,7 +28,7 @@ class MobileProtocolStartTests(APITestCase):
         self.animal('Dual',cattle_purpose='dual')
         query={'view':'mobile','farm':str(self.farm.pk),'production':'dairy'}
         with CaptureQueriesContext(connection) as captured:response=self.client.get(self.base+'protocol-start-animals/',query)
-        self.assertEqual({r['identifier'] for r in response.data['results']},{'C1','Dual'})
+        self.assertEqual({r['identifier'] for r in response.data['results']},{'C1'})
         self.assertNotIn('purchase_value',' '.join(q['sql'] for q in captured))
         self.assertEqual(self.client.get(self.base+'protocol-start-animals/',{**query,'search':'none'}).data['count'],0)
         self.assertEqual(self.client.get(self.base+'protocol-start-options/',{**query,'farm':str(self.foreign.pk)}).status_code,404)

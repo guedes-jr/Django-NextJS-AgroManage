@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function load(file) {
+function load(file, modules = {}) {
   const state = [];
   let cursor = 0;
   const exports = {};
@@ -14,6 +14,7 @@ function load(file) {
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, {
     exports, console,
     require(name) {
+      if (Object.hasOwn(modules, name)) return modules[name];
       if (name === '@/lib/locale') return locale;
       if (name === 'react') return {
         useState(initial) { const i = cursor++; if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial; return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; }]; },
@@ -104,4 +105,35 @@ test('every cattle phase shares list and details actions even for read-only user
     table.props.actions[0].onClick({ animal });
     assert.equal(opened, animal);
   }
+});
+
+test('dairy group diagnosis displays a separate confirmation before committing', async () => {
+  const confirmed = [];
+  let changes = 0, closed = 0;
+  const app = load('cattle/dairy/DairyGroupProcedure.tsx', {
+    './dairyLabels': { day: value => value },
+    '@/services/cattleService': { cattleService: {
+      reviewDairyDiagnosis: async values => {
+        assert.deepEqual([...values.animals], ['a', 'b']);
+        assert.equal(values.farm, 'farm-1');
+        return { preview_token: 'review-1', animals: [{ id: 'a', identifier: 'A' }, { id: 'b', identifier: 'B' }] };
+      },
+      confirmDairyDiagnosis: async token => confirmed.push(token),
+    } },
+  });
+  const animals = ['a', 'b'].map(id => ({ id, identifier: id.toUpperCase(), farm: 'farm-1' }));
+  const props = { mode: 'diagnosis', animals, canUseSemenStock: false, onDone: () => changes++, onClose: () => closed++ };
+  const render = () => app.render('DairyGroupProcedure', props);
+  const prepare = render();
+  assert.equal(prepare.type, 'ReproducaoModal');
+  assert.equal(prepare.props.closeOnConfirm, false);
+  await prepare.props.onConfirm({ diagnosis_date: '2026-11-29', result: 'positive' });
+  assert.equal(confirmed.length, 0);
+  const review = render();
+  assert.match(review.props.subtitle, /A · B/);
+  assert.equal(review.props.fields.length, 0);
+  await review.props.onConfirm({});
+  assert.deepEqual(confirmed, ['review-1']);
+  assert.equal(changes, 1);
+  assert.equal(closed, 0);
 });

@@ -12,7 +12,7 @@ from .mobile_clinic import authorize
 from .mobile_vaccination import Strict, fingerprint
 from .mobile_mating import animal_data, canonical
 from .mobile_reproduction import Query
-from .cattle_improvements import filter_purpose
+from .cattle_improvements import filter_segment
 from .cattle_services import record_cattle_birth
 
 SALT = 'livestock.mobile-birth.v1'
@@ -52,7 +52,7 @@ def context(user, animal_id, params, lock=False):
     writable(user)
     values = Query(data=params); values.is_valid(raise_exception=True)
     scope = values.validated_data
-    qs = filter_purpose(Animal.objects.filter(pk=animal_id, farm__organization_id=user.organization_id,
+    qs = filter_segment(Animal.objects.filter(pk=animal_id, farm__organization_id=user.organization_id,
         species__code='bovinos', status='active'), scope['production']).select_related('farm').only(
         'id','identifier','farm__id','farm__name','gender','reproductive_status','updated_at','cattle_purpose','birth_date','entry_date','birth_count')
     if scope.get('farm'):

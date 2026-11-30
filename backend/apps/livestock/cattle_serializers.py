@@ -949,8 +949,9 @@ class CattleManagementSerializer(serializers.ModelSerializer):
 
 class CattleAgendaQuery(serializers.Serializer):
     farm = serializers.UUIDField(required=False)
-    period = serializers.ChoiceField(choices=["all", "overdue", "today", "upcoming", "current"], default="all")
-    kind = serializers.ChoiceField(choices=["all", "birth", "diagnosis", "sanitary"], default="all")
+    production = serializers.ChoiceField(choices=["beef", "dairy"], required=False)
+    period = serializers.ChoiceField(choices=["all", "overdue", "today", "upcoming", "current", "next_45_days"], default="all")
+    kind = serializers.ChoiceField(choices=["all", "reproduction", "birth", "diagnosis", "sanitary"], default="all")
 
 
 class CattleFollowUpInput(serializers.Serializer):

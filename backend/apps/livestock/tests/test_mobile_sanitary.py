@@ -8,7 +8,7 @@ from apps.inventory.models import MovimentacaoEstoque
 class SanitaryDraftTests(APITestCase):
     base='/api/v1/livestock/cattle/managements/'
     def setUp(self):
-        fixtures.MobileReproductionTests.setUp(self)
+        fixtures.MobileReproductionTests.base_setup(self)
         self.query={'farm':str(self.farm.pk),'production':'dairy'}
     def values(self):
         response=self.client.get(self.base+'mobile-sanitary-animals/',self.query)

@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase, APIClient, APITransactionTestCase
 from apps.livestock.tests import test_mobile_protocol_execution as fixture
 from apps.livestock.tests import test_cattle_improvements as original
-from apps.livestock.models import Mating, CattleProtocolStep
+from apps.livestock.models import Mating, CattleProtocolStep, HistoricoEvento
 from apps.livestock.cattle_improvements import start_protocol
 from apps.inventory.models import MovimentacaoEstoque
 from apps.tasks.models import Task
@@ -41,6 +41,14 @@ class MobileProtocolSemenTests(APITestCase):
     def test_link_without_stock_does_not_create_mating_or_movement(self):
         review=self.preview({**self.values(),'inventory_lot':None,'inventory_quantity':None});self.assertIsNone(review['stock'])
         self.assertEqual(self.confirm(review).status_code,200);self.assertEqual(Mating.objects.count(),1);self.assertEqual(MovimentacaoEstoque.objects.count(),0)
+    def test_coverage_with_stock_consumption_can_only_be_linked_without_another_debit(self):
+        HistoricoEvento.objects.create(farm=self.farm, matriz=self.cow, tipo_evento="Cobertura",
+            data_evento=self.today, descricao="Inseminação com estoque",
+            metadata={"mating_id": str(self.mating.pk), "semen_stock": {"lot": str(self.semen.pk)}})
+        self.assertEqual(self.post("protocol-semen-preview", self.values()).status_code, 400)
+        review = self.preview({**self.values(), "inventory_lot": None, "inventory_quantity": None})
+        self.assertEqual(self.confirm(review).status_code, 200)
+        self.assertFalse(MovimentacaoEstoque.objects.exists())
     def test_catalog_scope_date_balance_and_expiry_without_prices(self):
         query={**self.values(),'view':'mobile'}
         r=self.client.get(self.base+'protocol-semen-matings/',query);self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['count'],1)

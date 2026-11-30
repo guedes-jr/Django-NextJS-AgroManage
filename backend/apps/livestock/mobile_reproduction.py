@@ -5,8 +5,8 @@ from django.utils import timezone
 from rest_framework import serializers, exceptions
 from .models import Animal
 from .mobile_clinic import authorize
-from .cattle_selectors import cattle_reproduction_groups, with_cattle_reproduction
-from .cattle_improvements import filter_purpose
+from .cattle_selectors import cattle_reproduction_groups, dairy_reproduction_composition, dairy_reproduction_indicators, with_cattle_reproduction
+from .cattle_improvements import filter_segment
 
 
 class Query(serializers.Serializer):
@@ -14,6 +14,7 @@ class Query(serializers.Serializer):
     farm = serializers.UUIDField(required=False)
     group = serializers.ChoiceField(choices=['all', *cattle_reproduction_groups()], default='all')
     search = serializers.CharField(max_length=100, allow_blank=True, default='')
+    pending = serializers.BooleanField(default=False)
 
 
 def rows(user, query):
@@ -21,7 +22,7 @@ def rows(user, query):
     if user.role == 'operator' and not user.allowed_livestock.filter(code='bovinos').exists():
         raise exceptions.PermissionDenied()
     qs = Animal.objects.filter(farm__organization_id=user.organization_id, species__code='bovinos', status='active')
-    qs = with_cattle_reproduction(filter_purpose(qs, query['production']))
+    qs = with_cattle_reproduction(filter_segment(qs, query['production']))
     if query.get('farm'):
         qs = qs.filter(farm_id=query['farm'])
     if query.get('search'):
@@ -32,11 +33,13 @@ def rows(user, query):
     ).order_by('identifier', 'id')
 
 
-def metadata(qs):
+def metadata(qs, production=None, organization_id=None):
     groups = cattle_reproduction_groups()
+    dairy = {**dairy_reproduction_composition(groups), **dairy_reproduction_indicators(organization_id)} if production == 'dairy' else {}
     return {'today': str(timezone.localdate()), 'timezone': settings.TIME_ZONE, 'groups': list(groups),
             'summary': qs.aggregate(females=Count('pk', filter=Q(gender='F')),
-                **{key: Count('pk', filter=query) for key, query in groups.items()})}
+                dairy_eligible_pregnant=Count('pk', filter=Q(gender='F', category__in=['Vaca', 'Matriz', 'Novilha'], reproductive_status='gestante')),
+                **{key: Count('pk', filter=query) for key, query in groups.items()}, **dairy)}
 
 
 def data(animal, detail=False):
@@ -52,3 +55,20 @@ def data(animal, detail=False):
         result.update(notes=animal.notes, birth_date=str(animal.birth_date) if animal.birth_date else None,
                       entry_date=str(animal.entry_date) if animal.entry_date else None)
     return result
+
+
+def dairy_steps(animals):
+    """Situation and next step of dairy rows (same rules as the web reproduction page)."""
+    from .dairy_reproduction import derive
+    today = timezone.localdate()
+    result = {}
+    ids = [animal.pk for animal in animals]
+    full = Animal.objects.filter(pk__in=ids).select_related('cattle_profile')  # one query; the list itself loads only a few fields
+    for row in derive(full, today):
+        step = dict(row.next_step) if row.next_step else None
+        if step:
+            step['overdue'] = step['date'] < today
+            step['date'] = step['date'].isoformat()
+        result[row.animal.pk] = {'situation': row.situation, 'next_step': step}
+    return result
+

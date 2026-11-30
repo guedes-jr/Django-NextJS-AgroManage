@@ -30,7 +30,7 @@ def rows(user, kind, params):
         (Q(inventory_lot__isnull=True) | Q(inventory_lot__item__organization=user.organization)) &
         (Q(mating__isnull=True) | Q(mating__female_id=F('run__animal_id'))))
     result = CattleProtocolRun.objects.filter(animal__farm__organization=user.organization, protocol__organization=user.organization,
-        animal__species__code='bovinos', animal__cattle_purpose__in=[q['production'], 'dual']).alias(invalid=Exists(invalid)).filter(invalid=False)
+        animal__species__code='bovinos', animal__cattle_purpose=q['production']).alias(invalid=Exists(invalid)).filter(invalid=False)
     if q.get('farm'): result = result.filter(animal__farm_id=q['farm'])
     if q['search']: result = result.filter(Q(animal__identifier__icontains=q['search']) | Q(protocol__name__icontains=q['search']))
     return result.select_related('animal__farm', 'protocol').only('id', 'start_date', 'steps_snapshot', 'created_by_id', 'animal__id', 'animal__identifier',

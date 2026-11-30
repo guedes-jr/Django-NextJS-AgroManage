@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useOptionalOrganizationLocale } from "@/lib/locale";
+import { translateMessage } from "@/lib/localeMessages";
 import { Search, ChevronUp, ChevronDown, Eye, Edit2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CheckSquare, Square, X } from "lucide-react";
 
 export interface Column<T> {
@@ -106,6 +108,8 @@ export function DataTable<T extends Record<string, unknown>>({
   onSelectionChange,
   pagination,
 }: DataTableProps<T>) {
+  const locale = useOptionalOrganizationLocale();
+  const tableText = (key: "table.selectRow" | "table.selectAll", values?: Record<string, string>) => locale ? locale.t(key, values) : translateMessage("pt-BR", key, values);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(0);
@@ -365,7 +369,7 @@ export function DataTable<T extends Record<string, unknown>>({
                       <button
                         className="btn btn-sm p-0 border-0 bg-transparent d-flex align-items-center"
                         onClick={toggleSelectAll}
-                        type="button"
+                        type="button" aria-label={tableText("table.selectAll")} aria-pressed={allPageSelected}
                       >
                         {allPageSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} className="text-muted-foreground" />}
                       </button>
@@ -409,7 +413,7 @@ export function DataTable<T extends Record<string, unknown>>({
                           <button
                             className="btn btn-sm p-0 border-0 bg-transparent d-flex align-items-center"
                             onClick={() => toggleSelect(row, globalIdx)}
-                            type="button"
+                            type="button" aria-label={tableText("table.selectRow", { row: String(row.identifier ?? row.name ?? globalIdx + 1) })} aria-pressed={isSelected}
                           >
                             {isSelected ? <CheckSquare size={18} className="text-primary" /> : <Square size={18} className="text-muted-foreground" />}
                           </button>
