@@ -216,30 +216,33 @@ test('guided scrolling honors reduced motion and keeps the next field within vie
   ]);
 });
 
-test('starting dairy IATF offers both cycle options before showing the catalog', async () => {
+test('starting dairy IATF offers the two standard durations and posts the selected schedule', async () => {
   const commands = [];
   const app = load('cattle/dairy/DairyProtocolStart.tsx', {
-    './dairyLabels': { localToday: () => '2026-11-30' },
+    './dairyLabels': { localToday: () => '2026-11-30', day: date => date },
     '@/services/cattleOperationsService': { cattleOperations: { command: async (...args) => commands.push(args) } },
   }, { crypto: { randomUUID: () => 'request-1' } });
   const props = { animal: { id: 'cow-1', identifier: '001' }, inline: true, onClose() {}, onSaved() {} };
   const render = () => app.render('DairyProtocolStart', props);
+  const buttons = tree => all(tree, node => node.type === 'button' && 'aria-pressed' in node.props);
 
-  const initial = render();
-  assert.equal(all(initial, node => node.type === 'CattleReproductionForm').length, 0);
-  const buttons = all(initial, node => node.type === 'button' && node.props['aria-pressed'] === false);
-  assert.deepEqual(buttons.map(node => node.props.children), ['Ciclando', 'Não ciclando']);
-  buttons[1].props.onClick();
-  assert.equal(all(render(), node => node.type === 'button' && node.props['aria-pressed'] === true)[0].props.children, 'Não ciclando');
-
-  app.seed(['not_cycling', { protocols: [{ id: 'template-1', name: 'Modelo', version: 1 }], members: [] }, 0, 'request-1']);
-  const form = render();
-  assert.equal(form.type, 'CattleReproductionForm');
-  assert.equal(form.props.spec.fields[0].choices, true);
-  assert.equal(form.props.spec.fields[0].options[0].label, 'Modelo · v1');
-  await form.props.spec.save({ protocol: 'template-1' });
+  const initial = buttons(render());
+  assert.deepEqual(initial.map(node => node.props.children), ['Ciclando', 'Não ciclando']);
+  initial[1].props.onClick();
+  assert.deepEqual(buttons(render()).map(node => node.props.children), ['Ciclando', 'Não ciclando', '10 dias', '11 dias']);
+  const standards = [10, 11].map(days => ({
+    management_days: days, steps: [0, days - 2, days].map(day => ({ day, name: 'Etapa' })),
+  }));
+  app.seed(['not_cycling', 11, '2026-11-30', 'member-1', { standards, members: [{ id: 'member-1', full_name: 'Responsável' }] },
+    0, false, '', 'request-1']);
+  const tree = render();
+  assert.equal(all(tree, node => node.type === 'li').length, 3);
+  const form = all(tree, node => node.type === 'form')[0];
+  await form.props.onSubmit({ preventDefault() {} });
   assert.equal(commands[0][0], 'start-protocol');
   assert.equal(commands[0][1].cycle_status, 'not_cycling');
+  assert.equal(commands[0][1].management_days, 11);
+  assert.equal('protocol' in commands[0][1], false);
 });
 
 test('guided launch allows switching procedures on the same animal until a request is in flight', () => {
@@ -294,4 +297,49 @@ test('collective drafting can switch to another shared procedure for the same an
   assert.equal(other.props.disabled, false);
   other.props.onClick();
   assert.deepEqual(choices, [['dry_off', 'a', 'b']]);
+});
+
+test('dairy launch tabs and farm selector remain usable with an open draft', () => {
+  const app = load('cattle/dairy/DairyReproduction.tsx');
+  const calls = [];
+  const props = {
+    farm: 'one', farms: [], initialTab: 'launch', initialPhase: 'all', preparing: false, submitting: false, launchForm: 'draft',
+    onDiscardLaunch: () => calls.push('discard'),
+    onNavigate: tab => calls.push(tab),
+    onFarm: farm => calls.push(farm),
+  };
+  const render = extra => app.render('DairyReproduction', { ...props, ...extra });
+  const browse = tree => all(tree, node => node.props?.role === 'tab' && node.props.children.includes('Consultar animais'))[0];
+  const farm = tree => all(tree, node => node.type === 'select')[0];
+
+  const editing = render();
+  assert.equal(browse(editing).props.disabled, false);
+  assert.equal(farm(editing).props.disabled, false);
+  farm(editing).props.onChange({ target: { value: 'two' } });
+  assert.deepEqual(calls, ['discard', 'two']);
+
+  const sending = render({ submitting: true });
+  assert.equal(browse(sending).props.disabled, true);
+  browse(sending).props.onClick();
+  assert.deepEqual(calls, ['discard', 'two']);
+
+  browse(render()).props.onClick();
+  assert.deepEqual(calls, ['discard', 'two', 'discard', 'herd']);
+  assert.equal(all(render(), node => node.type === 'DairyLaunch').length, 0);
+});
+
+test('leaving a collective dairy launch closes the group draft', () => {
+  const app = load('cattle/dairy/DairyReproduction.tsx');
+  const render = () => app.render('DairyReproduction', {
+    initialTab: 'launch', initialPhase: 'all', farm: 'one', farms: [],
+    onNavigate() {}, onDiscardLaunch() {},
+  });
+  const find = (tree, name) => all(tree, node => node.type === name);
+  const launch = find(render(), 'DairyLaunch')[0];
+  launch.props.onGroup('mating', [{ id: 'a', identifier: 'A', farm: 'one' }, { id: 'b', identifier: 'B', farm: 'one' }]);
+  assert.equal(find(render(), 'DairyLaunch')[0].props.procedureForm.type, 'DairyGroupProcedure');
+
+  const summary = all(render(), node => node.props?.role === 'tab' && node.props.children.includes('Resumo'))[0];
+  summary.props.onClick();
+  assert.equal(find(render(), 'DairyGroupProcedure').length, 0);
 });

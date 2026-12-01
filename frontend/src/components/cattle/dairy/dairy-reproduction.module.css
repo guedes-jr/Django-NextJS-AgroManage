@@ -168,3 +168,5 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 .protocolChoice { border-color: var(--primary); }
 @media (max-width: 575px) { .protocolChoice button { min-height: 44px; } }
 .action[data-procedure="start_protocol"][data-active="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+.protocolSchedule { padding: 8px 12px; border-radius: 8px; background: var(--muted); }

@@ -2216,7 +2216,8 @@ GET `members` returns only active organization IDs/names (operators see themselv
 | `import-confirm` | POST | All-or-nothing revalidation/import, max 500 animals |
 | `protocols` | GET/POST | Immutable template versions with relative-day steps |
 | `protocol-runs` | GET | Animal execution and step history |
-| `start-protocol` | POST | Snapshot selected version and generate agenda tasks. Dairy runs can also record `cycle_status`. |
+| `dairy-standard-protocols` | GET | Built-in dairy IATF schedules for 10 and 11 days. |
+| `start-protocol` | POST | Snapshot the selected template and generate Agenda tasks. Guided dairy starts send `management_days` and `cycle_status`. |
 | `execute-step` | POST | Real execution date, note, optional semen origin/mating |
 | `matings` | GET | Authorized bovine mating choices, optionally by animal |
 | `stock-lots` | GET | Product/lot/unit/balance options; `category=semen` for reproduction |
@@ -3559,25 +3560,25 @@ legacy creation and execution contracts are unchanged. Native start is described
 
 Writable admin/manager/bovine operator only; operator assigns self only.
 GET `cattle/operations/protocol-start-options/?view=mobile&farm=UUID&production=beef|dairy`
-returns farm, production, today/timezone, actor. GET `protocol-start-animals/`
-with same scope and optional search/page lists active bovine females in route purpose
-or dual: id/identifier/farm/purpose/entry_date/version. Existing organization-wide
-protocol catalog and scoped occurrence-members catalog supply template/assignee choices.
+returns farm, production, today/timezone, and actor. Dairy options include
+`standard_protocols`. The built-in 10-day and 11-day schedules use D0, D8, D10
+and D0, D9, D11 respectively. GET `protocol-start-animals/` lists active bovine
+females in the selected farm and segment. The members catalog supplies assignees.
 
-POST `protocol-start-preview/?view=mobile` accepts exactly farm, production,
-animal, animal_version, protocol, protocol_version, start_date, assigned_to,
-request_key (UUID; scoped per animal), and optional `cycle_status` for dairy
-(`cycling` or `not_cycling`). The selection records the animal's starting
-condition. The selected template still defines the scheduled steps. Start cannot
-precede entry; future starts are permitted as in web. Review: farm/production/animal/protocol/assigned_to,
-start_date, ordered steps(number/name/day/due_date), command, preview_token.
-Signed 15-minute review binds actor/org and full context, including matrix version,
-model state, active assignee version and the selected cycle status if supplied. No tasks are created by preview.
+POST `protocol-start-preview/?view=mobile` accepts farm, production, animal,
+animal_version, start_date, assigned_to, and request_key (UUID scoped per animal).
+The guided dairy flow also sends `management_days` (10 or 11) and `cycle_status`
+(`cycling` or `not_cycling`). Catalog-based starts send `protocol` and
+`protocol_version`. The API requires exactly one way to select a template.
+Start cannot precede entry. The response includes the signed command, template
+identity, and each step's relative day and scheduled date. The 15-minute review
+binds the user, organization, animal version, template, and assignee version.
+Preview creates no templates, runs, or tasks.
 
 POST `protocol-start-confirm/?view=mobile` accepts only preview_token. Locks farm
 NO KEY UPDATE, assignee NO KEY UPDATE, animal, then model; revalidates context and
 calls existing atomic start service with operational projections. Run/snapshot/
-all Agenda tasks commit together. Existing compatible per-animal request_key
+all Agenda tasks commit together. Confirmation creates the organization’s internal copy of a built-in template on first use. Existing compatible per-animal request_key
 returns the same run; changed command/actor/snapshot/assignee conflicts. Receipt
 (201): id/farm/animal/protocol/start_date/steps/request_key. Stale scope/version
 returns 409; foreign preview target 404, assignment/role denial 403. Legacy default

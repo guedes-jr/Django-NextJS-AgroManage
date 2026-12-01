@@ -75,6 +75,9 @@ class CattleOperationsView(APIView):
         return member
 
     def get(self, request, kind):
+        if kind == "dairy-standard-protocols":
+            from .dairy_iatf_protocols import standard_catalog
+            return Response(standard_catalog())
         if request.query_params.get('view') == 'mobile':
             from . import mobile_cattle_costs as costs
             if kind == 'cost-options':return Response(costs.options(request.user,request.query_params))
@@ -139,7 +142,7 @@ class CattleOperationsView(APIView):
                 rows = rows.filter(resolved_at__isnull=False)
             return self.page(request, rows, lambda row: {"id": row.pk, "date": row.date, "kind": row.kind, "description": row.description, "target": row.animal.identifier if row.animal_id else row.batch.batch_code if row.batch_id else "Área da fazenda", "due_date": row.task.due_date, "assigned_to": row.task.assigned_to.full_name if row.task.assigned_to_id else "—", "status": row.task.status, "resolution": row.resolution, "resolved_at": row.resolved_at})
         if kind == "protocols":
-            rows = CattleProtocol.objects.filter(organization=org).order_by("name", "-version")
+            rows = CattleProtocol.objects.filter(organization=org, standard_dairy_days__isnull=True).order_by("name", "-version")
             return self.page(request, rows, lambda row: {"id": row.pk, "name": row.name, "version": row.version, "steps": row.steps})
         if kind == "protocol-runs":
             rows = CattleProtocolRun.objects.filter(animal__farm__organization=org).select_related("animal", "protocol").prefetch_related("executions__task").order_by("-created_at")
@@ -319,9 +322,23 @@ class CattleOperationsView(APIView):
             row = commands.create_protocol(user, name, clean)
             return Response({"id": row.pk, "version": row.version},status=201)
         if kind == "start-protocol":
+            from .dairy_iatf_protocols import MANAGEMENT_DAYS, standard_template
+
             animal = Animal.objects.filter(pk=serializers.UUIDField().run_validation(data.get("animal")), farm__organization=org, species__code="bovinos").first()
-            protocol = CattleProtocol.objects.filter(pk=serializers.UUIDField().run_validation(data.get("protocol")), organization=org).first()
-            if not animal or not protocol: raise serializers.ValidationError("Animal ou protocolo não autorizado.")
+            if not animal:
+                raise serializers.ValidationError("Animal ou protocolo não autorizado.")
+            if "management_days" in data:
+                if "protocol" in data:
+                    raise serializers.ValidationError({"protocol": "Informe o manejo padrão ou um modelo do catálogo."})
+                days = serializers.ChoiceField(choices=MANAGEMENT_DAYS).run_validation(data["management_days"])
+                protocol = standard_template(user, days)
+            else:
+                protocol = CattleProtocol.objects.filter(
+                    pk=serializers.UUIDField().run_validation(data.get("protocol")),
+                    organization=org, standard_dairy_days__isnull=True,
+                ).first()
+                if not protocol:
+                    raise serializers.ValidationError("Animal ou protocolo não autorizado.")
             start = serializers.DateField().run_validation(data.get("start_date"))
             if animal.entry_date and start < animal.entry_date: raise serializers.ValidationError("O protocolo não pode anteceder a entrada do animal.")
             assigned = self.member(request, data.get("assigned_to"))

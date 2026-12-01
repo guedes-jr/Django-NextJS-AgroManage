@@ -1125,10 +1125,26 @@ class CattleProtocol(BaseModel):
     name = models.CharField(max_length=100)
     version = models.PositiveIntegerField(default=1)
     steps = models.JSONField(default=list)
+    standard_dairy_days = models.PositiveSmallIntegerField(null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
     class Meta(BaseModel.Meta):
-        constraints = [models.UniqueConstraint(fields=["organization", "name", "version"], name="unique_cattle_protocol_version")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "name", "version"],
+                condition=models.Q(standard_dairy_days__isnull=True),
+                name="unique_cattle_protocol_version",
+            ),
+            models.UniqueConstraint(
+                fields=["organization", "standard_dairy_days", "version"],
+                condition=models.Q(standard_dairy_days__isnull=False),
+                name="unique_standard_dairy_protocol_version",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(standard_dairy_days__isnull=True) | models.Q(standard_dairy_days__in=(10, 11)),
+                name="valid_standard_dairy_management_days",
+            ),
+        ]
 
 
 class CattleProtocolRun(BaseModel):

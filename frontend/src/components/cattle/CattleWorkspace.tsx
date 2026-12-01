@@ -580,10 +580,10 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     { icon: Milk, tone: "cyan" }, { icon: Milk, tone: "emerald" }, { icon: MapPin, tone: "emerald" },
   ];
   const animalsTable = ["animals", "weights", "health"].includes(view);
-  const savedForm = () => { setForm(null); setProtocolAnimal(null); setSuccess(t("workspace.recordSavedSuccessfully")); setRefresh(value => value + 1); };
+  const discardDairyLaunch = () => { setForm(null); setProtocolAnimal(null); setDairyProcedure(undefined); };
+  const savedForm = () => { discardDairyLaunch(); setSuccess(t("workspace.recordSavedSuccessfully")); setRefresh(value => value + 1); };
   const inlineProtocol = dairyReproductionPage && dairyInitial.tab === "launch";
   const protocolStart = protocolAnimal && <DairyProtocolStart key={protocolAnimal.id} animal={protocolAnimal} inline={inlineProtocol}
-    catalogHref={access && ["admin", "manager"].includes(access.role) ? cattleHref(`${root}/operacoes?tab=protocols`, "dairy") : undefined}
     onClose={() => setProtocolAnimal(null)} onSaved={savedForm} onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;
   const inlineReproductionForm = inlineProtocol && form
     ? <CattleReproductionForm key={dairyProcedure} inline spec={form} onBusyChange={setSubmittingDairyProcedure} onClose={() => setForm(null)} onSaved={savedForm}/>
@@ -632,6 +632,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
         onFarm={value => setFarm(value)} canWrite={canWrite} preparing={preparing} submitting={submittingDairyProcedure} onSubmitStateChange={setSubmittingDairyProcedure} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
         launchForm={inlineReproductionForm || (inlineProtocol ? protocolStart : null)} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
+        onDiscardLaunch={discardDairyLaunch}
         onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
         classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
       {view === "reproduction" && !dairyReproductionPage && <CattleReproduction key={farm} production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}

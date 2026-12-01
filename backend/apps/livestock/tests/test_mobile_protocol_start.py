@@ -66,6 +66,53 @@ class MobileProtocolStartTests(APITestCase):
         self.assertEqual(web.status_code, 201, web.data)
         self.assertEqual(CattleProtocolRun.objects.get(pk=web.data['id']).cycle_status, 'cycling')
 
+    def test_standard_dairy_schedules_need_no_catalog_or_admin_setup(self):
+        self.protocol.delete()
+        query = {'view': 'mobile', 'farm': str(self.farm.pk), 'production': 'dairy'}
+        standards = self.client.get(self.base + 'protocol-start-options/', query).data['standard_protocols']
+        self.assertEqual(standards, self.client.get(self.base + 'dairy-standard-protocols/').data)
+        self.assertEqual([(item['management_days'], [step['day'] for step in item['steps']]) for item in standards],
+                         [(10, [0, 8, 10]), (11, [0, 9, 11])])
+
+        values = self.values()
+        values.pop('protocol')
+        values.pop('protocol_version')
+        values.update(management_days=11, cycle_status='not_cycling')
+        review = self.preview(values)
+        self.assertEqual(review['management_days'], 11)
+        self.assertEqual([step['due_date'] for step in review['steps']],
+                         [str(self.today + timedelta(days=day)) for day in (0, 9, 11)])
+        self.assertFalse(CattleProtocol.objects.exists())
+        self.assertFalse(Task.objects.exists())
+        response = self.confirm(review)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.confirm(review).data['id'], response.data['id'])
+        self.assertEqual(CattleProtocol.objects.count(), 1)
+
+        web_values = {key: values[key] for key in ('animal', 'assigned_to', 'start_date', 'cycle_status')}
+        web_values.update(request_key=str(uuid4()), management_days=10)
+        web = self.client.post(self.base + 'start-protocol/', web_values, format='json')
+        self.assertEqual(web.status_code, 201, web.data)
+        run = CattleProtocolRun.objects.get(pk=web.data['id'])
+        self.assertEqual(run.protocol.standard_dairy_days, 10)
+        self.assertEqual([step['day'] for step in run.steps_snapshot], [0, 8, 10])
+        self.assertEqual(Task.objects.count(), 6)
+        self.assertEqual(self.client.get(self.base + 'protocols/').data['count'], 0)
+
+    def test_standard_duration_and_ciclagem_are_validated(self):
+        base = self.values()
+        base.pop('protocol')
+        base.pop('protocol_version')
+        for values in (
+            {**base, 'management_days': 12, 'cycle_status': 'cycling'},
+            {**base, 'management_days': 10},
+            {**base, 'management_days': 10, 'cycle_status': 'cycling', 'production': 'beef'},
+            {**self.values(), 'management_days': 10, 'cycle_status': 'cycling'},
+        ):
+            self.assertEqual(self.post('protocol-start-preview', values).status_code, 400)
+        self.assertFalse(CattleProtocolRun.objects.exists())
+        self.assertFalse(Task.objects.exists())
+
     def test_strict_versions_dates_and_foreign_targets(self):
         self.assertEqual(self.post('protocol-start-preview',{**self.values(),'inventory_quantity':1}).status_code,400)
         self.assertEqual(self.post('protocol-start-preview',{**self.values(),'protocol_version':2}).status_code,409)

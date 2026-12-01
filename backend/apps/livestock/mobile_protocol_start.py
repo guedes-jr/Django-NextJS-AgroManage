@@ -8,12 +8,20 @@ from rest_framework import serializers, exceptions
 from apps.accounts.models import User
 from apps.farms.models import Farm
 from .models import Animal, CattleProtocol, CattleProtocolRun
-from .mobile_cattle_occurrence import writable, scope, options
+from .mobile_cattle_occurrence import writable, scope, options as occurrence_options
 from .mobile_vaccination import Strict, fingerprint
 from .mobile_weighing import Conflict
 from .cattle_improvements import start_protocol
+from .dairy_iatf_protocols import MANAGEMENT_DAYS, standard_catalog, standard_template
 
 SALT='livestock.mobile-protocol-start.v1'
+
+def options(user, params):
+    result = occurrence_options(user, params)
+    if result['production'] == 'dairy':
+        result['standard_protocols'] = standard_catalog()
+    return result
+
 
 def animals(user,params):
     farm,q=scope(user,params)
@@ -30,12 +38,24 @@ class Input(Strict):
     production=serializers.ChoiceField(choices=['beef','dairy'])
     animal=serializers.UUIDField()
     animal_version=serializers.DateTimeField()
-    protocol=serializers.UUIDField()
-    protocol_version=serializers.IntegerField(min_value=1)
+    protocol=serializers.UUIDField(required=False)
+    protocol_version=serializers.IntegerField(min_value=1, required=False)
+    management_days=serializers.ChoiceField(choices=MANAGEMENT_DAYS, required=False)
     start_date=serializers.DateField()
     assigned_to=serializers.UUIDField()
     request_key=serializers.UUIDField()
     cycle_status=serializers.ChoiceField(choices=CattleProtocolRun.CycleStatus.choices, required=False)
+
+    def validate(self, values):
+        if 'management_days' in values:
+            if values['production'] != 'dairy' or not values.get('cycle_status'):
+                raise serializers.ValidationError({'management_days': 'Informe a ciclagem de uma fêmea do segmento leiteiro.'})
+            if 'protocol' in values or 'protocol_version' in values:
+                raise serializers.ValidationError({'protocol': 'Informe o manejo padrão ou um modelo do catálogo.'})
+        elif 'protocol' not in values or 'protocol_version' not in values:
+            raise serializers.ValidationError({'protocol': 'Informe o modelo e a versão.'})
+        return values
+
 
 def context(user,v,lock=False):
     writable(user)
@@ -51,10 +71,15 @@ def context(user,v,lock=False):
     qs=Animal.objects.filter(farm=farm,species__code='bovinos',gender='F',status='active',cattle_purpose=v['production'])
     if lock:qs=qs.select_for_update(of=('self',))
     animal=get_object_or_404(qs.only('id','identifier','farm_id','cattle_purpose','entry_date','updated_at'),pk=v['animal'])
-    protocols=CattleProtocol.objects.filter(organization=user.organization)
-    if lock:protocols=protocols.select_for_update()
-    protocol=get_object_or_404(protocols.only('id','name','version','steps','updated_at'),pk=v['protocol'])
-    if animal.updated_at!=v['animal_version'] or protocol.version!=v['protocol_version']:raise Conflict()
+    if 'management_days' in v:
+        protocol = standard_template(user, v['management_days'])
+    else:
+        protocols = CattleProtocol.objects.filter(organization=user.organization, standard_dairy_days__isnull=True)
+        if lock:
+            protocols = protocols.select_for_update()
+        protocol = get_object_or_404(protocols.only('id', 'name', 'version', 'steps', 'updated_at', 'standard_dairy_days'), pk=v['protocol'])
+    if animal.updated_at != v['animal_version'] or ('protocol_version' in v and protocol.version != v['protocol_version']):
+        raise Conflict()
     if animal.entry_date and v['start_date']<animal.entry_date:raise serializers.ValidationError({'start_date':'O início não pode anteceder a entrada da matriz.'})
     if not isinstance(protocol.steps,list) or not 1<=len(protocol.steps)<=30:raise serializers.ValidationError({'protocol':'Modelo sem etapas válidas.'})
     stages=[]
@@ -70,6 +95,8 @@ def context(user,v,lock=False):
         'protocol':{'id':str(protocol.pk),'name':protocol.name,'version':protocol.version},'assigned_to':{'id':str(person.pk),'full_name':person.full_name},'start_date':str(v['start_date']),'steps':stages}
     if v.get('cycle_status'):
         public['cycle_status'] = v['cycle_status']
+    if 'management_days' in v:
+        public['management_days'] = v['management_days']
     return public,fingerprint({'review':public,'protocol_version':str(protocol.updated_at),'assignee_version':str(person.updated_at)}),animal,protocol,person
 
 def preview(user,v):

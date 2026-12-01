@@ -4,7 +4,7 @@ import {create,AxiosError,type AxiosAdapter} from 'axios';
 import {createAuthApi,ProtocolStartChanged,ProtocolStartUnconfirmed} from '../src/services/authApi';
 import {SessionController} from '../src/features/auth/sessionController';
 import {userSchema} from '../src/features/auth/contracts';
-import {protocolStartInputSchema,protocolStartReviewSchema,validateProtocolStart,type ProtocolStartInput} from '../src/features/cattle/protocolStartContracts';
+import {protocolStartInputSchema,protocolStartOptionsSchema,protocolStartReviewSchema,validateProtocolStart,type ProtocolStartInput} from '../src/features/cattle/protocolStartContracts';
 import {protocolStartMessages} from '../src/features/cattle/protocolStartMessages';
 const uuid=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,id=uuid(1),farm=uuid(2),animal=uuid(3),protocol=uuid(4),request_key=uuid(5),version='2026-11-09T08:00:00+00:00';
 const user=userSchema.parse({id,full_name:'Manager',email:'test@example.com',force_password_change:false,is_platform_staff:false,affiliate_portal_only:false,access:{role:'manager',can_manage_users:false,can_view_financial:false,can_operate_crops:false,livestock_species:[],read_only:false}});
@@ -32,4 +32,15 @@ test('dairy protocol review binds the selected cycle status',()=>{
  validateProtocolStart(reviewed,chosen);
  assert.throws(()=>validateProtocolStart({...reviewed,cycle_status:'cycling'},chosen));
  assert.equal(protocolStartInputSchema.safeParse({...chosen,cycle_status:'unknown'}).success,false);
+});
+
+test('the guided protocol start accepts only the two built-in schedules and keeps their dates in review',()=>{
+ const chosen=protocolStartInputSchema.parse({...input,protocol:undefined,protocol_version:undefined,management_days:11,cycle_status:'cycling'});
+ const steps=[{number:0,name:'Iniciar',day:0,due_date:'2026-11-09'},{number:1,name:'Retirada',day:9,due_date:'2026-11-18'},{number:2,name:'Inseminação',day:11,due_date:'2026-11-20'}];
+ const reviewed=protocolStartReviewSchema.parse({...review(),steps,cycle_status:'cycling',management_days:11,command:chosen});
+ validateProtocolStart(reviewed,chosen);
+ assert.throws(()=>validateProtocolStart({...reviewed,management_days:10},chosen));
+ assert.equal(protocolStartInputSchema.safeParse({...chosen,management_days:12}).success,false);
+ assert.equal(protocolStartInputSchema.safeParse({...chosen,protocol}).success,false);
+ assert.equal(protocolStartOptionsSchema.safeParse({farm:{id:farm,name:'Farm'},production:'dairy',today:'2026-11-09',timezone:'UTC',actor:{id,full_name:'Manager'},standard_protocols:[{management_days:11,steps}]}).success,true);
 });

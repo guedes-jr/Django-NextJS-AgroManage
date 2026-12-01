@@ -344,10 +344,10 @@ const pt = {
   "dairyRepro.groupTitle": "{procedure} · {count} animais",
   "dairyRepro.form.protocolTitle": "Iniciar IATF · {animal}",
   "dairyRepro.form.cycleQuestion": "A vaca está ciclando?",
+  "dairyRepro.form.managementDays": "Quantos dias de manejo?",
+  "dairyRepro.form.plannedStages": "3 manejos previstos",
   "dairyRepro.form.cycling": "Ciclando",
   "dairyRepro.form.notCycling": "Não ciclando",
-  "dairyRepro.form.protocolDetails": "Dados do protocolo de IATF",
-  "dairyRepro.form.protocolCatalogEmpty": "Nenhum modelo de protocolo está cadastrado nesta organização. Um gerente ou administrador pode criar um em Protocolos de IATF → Novo modelo / versão.",
 };
 type DairyReproductionMessages = Record<keyof typeof pt, string>;
 
@@ -696,10 +696,10 @@ const en: DairyReproductionMessages = {
   "dairyRepro.groupTitle": "{procedure} · {count} animals",
   "dairyRepro.form.protocolTitle": "Start TAI · {animal}",
   "dairyRepro.form.cycleQuestion": "Is the cow cycling?",
+  "dairyRepro.form.managementDays": "How many days?",
+  "dairyRepro.form.plannedStages": "3 scheduled steps",
   "dairyRepro.form.cycling": "Cycling",
   "dairyRepro.form.notCycling": "Not cycling",
-  "dairyRepro.form.protocolDetails": "TAI protocol details",
-  "dairyRepro.form.protocolCatalogEmpty": "This organization has no protocol templates. A manager or administrator can create one in TAI protocols → New template / version.",
 };
 
 const es: DairyReproductionMessages = {
@@ -1045,10 +1045,10 @@ const es: DairyReproductionMessages = {
   "dairyRepro.groupTitle": "{procedure} · {count} animales",
   "dairyRepro.form.protocolTitle": "Iniciar IATF · {animal}",
   "dairyRepro.form.cycleQuestion": "¿La vaca está ciclando?",
+  "dairyRepro.form.managementDays": "¿Cuántos días de manejo?",
+  "dairyRepro.form.plannedStages": "3 manejos previstos",
   "dairyRepro.form.cycling": "Ciclando",
   "dairyRepro.form.notCycling": "No ciclando",
-  "dairyRepro.form.protocolDetails": "Datos del protocolo de IATF",
-  "dairyRepro.form.protocolCatalogEmpty": "Esta organización no tiene modelos de protocolo. Un gerente o administrador puede crear uno en Protocolos de IATF → Nuevo modelo / versión.",
 };
 
 const ptPT: DairyReproductionMessages = {

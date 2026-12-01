@@ -20,7 +20,7 @@ def rows(user, kind, params):
     kind = serializers.ChoiceField(choices=KINDS).run_validation(kind)
     query = Query(data=params); query.is_valid(raise_exception=True); q = query.validated_data
     if kind == 'protocols':
-        result = CattleProtocol.objects.filter(organization=user.organization).only('id', 'name', 'version', 'steps')
+        result = CattleProtocol.objects.filter(organization=user.organization, standard_dairy_days__isnull=True).only('id', 'name', 'version', 'steps')
         if q['search']: result = result.filter(name__icontains=q['search'])
         return result.order_by('name', '-version', 'id')
     invalid = CattleProtocolStep.objects.filter(run_id=OuterRef('pk')).exclude(
