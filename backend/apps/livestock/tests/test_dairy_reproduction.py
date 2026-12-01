@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -8,7 +9,7 @@ from rest_framework.test import APITestCase
 from apps.farms.models import Farm
 from apps.inventory.models import ItemEstoque, LoteEstoque, MovimentacaoEstoque
 from apps.livestock.models import (Animal, CattleAnimalProfile, CattleManagement, CattleMilkRecord, HealthRecord,
-                                   HistoricoEvento, Mating, Pregnancy, Species)
+                                   HistoricoEvento, Mating, Pregnancy, Species, VaccinationRecord, CattleProtocolRun)
 from apps.organizations.models import Organization
 
 API = "/api/v1/livestock/cattle/"
@@ -105,6 +106,157 @@ class DairyReproductionTests(APITestCase):
         response = self.client.post(url + "breeding-exam/", {"date": str(self.today), "result": "fit"}, format="json", QUERY_STRING=scope)
         self.assertEqual(response.status_code, 201, response.data)
         cow.refresh_from_db(); self.assertEqual(cow.reproductive_status, "pronta")
+
+    def test_breeding_exam_three_outcomes_and_service_cost(self):
+        for result, expected in (("wait", None), ("release_iatf", "start_protocol"), ("release_insemination", "mating")):
+            cow = self.animal(result)
+            response = self.client.post(f"{API}animals/{cow.pk}/breeding-exam/?production=dairy&farm={self.farm.pk}", {
+                "date": str(self.today), "result": result, "cost_per_animal": "25.50" if result == "release_iatf" else "0",
+            }, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+            context = self.get(f"context/{cow.pk}")
+            self.assertEqual(context["actions"]["primary"], expected)
+            self.assertEqual(HistoricoEvento.objects.filter(matriz=cow, metadata__result=result).count(), 1)
+        management = CattleManagement.objects.get(treatment_type="exam")
+        self.assertEqual(management.status, "confirmed")
+        self.assertEqual(management.cost_per_animal, Decimal("25.50"))
+        self.assertEqual(HealthRecord.objects.get(cattle_management=management).cost, Decimal("25.50"))
+        self.assertFalse(Mating.objects.exists())
+        self.assertFalse(CattleProtocolRun.objects.exists())
+
+    def test_guided_iatf_stage_reschedules_pending_tasks_and_records_completion_cost(self):
+        from apps.livestock.cattle_analytics import cattle_cost_report
+        from apps.livestock.cattle_improvements import start_protocol
+        from apps.livestock.dairy_iatf_protocols import standard_template
+
+        cow = self.animal("IATF")
+        start = self.today - timedelta(days=9)
+        run = start_protocol(self.user, animal=cow, protocol=standard_template(self.user, 11), start_date=start,
+            request_key=uuid4(), assigned_to=self.user, cycle_status="cycling")
+        first, removal, insemination = run.executions.select_related("task").order_by("number")
+        url = f"{API}animals/{cow.pk}/dairy-protocol-stage/?production=dairy&farm={self.farm.pk}"
+        response = self.client.post(url, {
+            "step": str(first.pk), "expected_date": str(start), "outcome": "done", "date": str(start),
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        context = self.get(f"context/{cow.pk}")
+        self.assertEqual(context["next_step"]["step"], str(removal.pk))
+        self.assertEqual(context["next_step"]["title"], "Retirada do dispositivo (D9)")
+
+        new_day = self.today + timedelta(days=1)
+        body = {"step": str(removal.pk), "expected_date": str(self.today), "outcome": "rescheduled",
+                "date": str(new_day), "notes": "Equipe indisponível"}
+        response = self.client.post(url, body, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 409)
+        removal.refresh_from_db()
+        self.assertIsNone(removal.executed_at)
+        first.task.refresh_from_db()
+        removal.task.refresh_from_db()
+        insemination.task.refresh_from_db()
+        self.assertEqual(first.task.due_date, start)
+        self.assertEqual(removal.task.due_date, new_day)
+        self.assertEqual(insemination.task.due_date, new_day + timedelta(days=2))
+        history = HistoricoEvento.objects.get(matriz=cow, metadata__outcome="rescheduled")
+        self.assertIn("Equipe indisponível", history.descricao)
+
+        response = self.client.post(url, {
+            "step": str(removal.pk), "expected_date": str(new_day), "outcome": "done",
+            "date": str(self.today), "cost": "20.50",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        context = self.get(f"context/{cow.pk}")
+        self.assertEqual(context["next_step"]["step"], str(insemination.pk))
+        self.assertEqual(context["actions"]["primary"], "mating")
+        report = cattle_cost_report(self.org, start=self.today, end=self.today, purpose="dairy")
+        self.assertEqual(report["totals"]["semen"], "20.50")
+        self.assertFalse(Mating.objects.exists())
+        self.assertFalse(MovimentacaoEstoque.objects.exists())
+        scope = f"production=dairy&farm={self.farm.pk}"
+        options = self.client.get(f"{API}animals/{cow.pk}/mobile-mating/?{scope}").data
+        mating_url = f"{API}animals/{cow.pk}/register-mating/?{scope}"
+        preview = self.client.post(mating_url + "&view=mobile-preview", {
+            "expected_farm": str(self.farm.pk), "animal_version": options["animal"]["version"],
+            "mating_date": str(self.today), "mating_type": "ai", "resolve_iatf": True, "sire_info": "Sêmen externo",
+        }, format="json")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        response = self.client.post(mating_url + "&view=mobile-confirm", {"preview_token": preview.data["preview_token"]}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        insemination.refresh_from_db()
+        self.assertEqual(str(insemination.mating_id), response.data["id"])
+        self.assertEqual(self.get(f"context/{cow.pk}")["next_step"]["kind"], "diagnosis")
+
+    def test_guided_iatf_stage_rejects_wrong_farm_and_unassigned_operator(self):
+        from apps.livestock.cattle_improvements import start_protocol
+        from apps.livestock.dairy_iatf_protocols import standard_template
+
+        cow = self.animal("Restrita")
+        run = start_protocol(self.user, animal=cow, protocol=standard_template(self.user, 10), start_date=self.today,
+            request_key=uuid4(), assigned_to=self.user, cycle_status="cycling")
+        step = run.executions.get(number=0)
+        path = f"{API}animals/{cow.pk}/dairy-protocol-stage/?production=dairy&farm="
+        body = {"step": str(step.pk), "expected_date": str(self.today), "outcome": "done", "date": str(self.today)}
+        self.assertEqual(self.client.post(path + str(uuid4()), body, format="json").status_code, 404)
+        operator = get_user_model().objects.create_user(email="stage-operator@example.invalid",
+            password="x", organization=self.org, role="operator")
+        operator.allowed_livestock.add(self.species)
+        self.client.force_authenticate(operator)
+        self.assertEqual(self.client.post(path + str(self.farm.pk), body, format="json").status_code, 403)
+        step.refresh_from_db()
+        self.assertIsNone(step.executed_at)
+
+    def test_multi_vaccine_stock_is_atomic_and_retries_return_same_records(self):
+        cow = self.animal("VACINAS")
+        items = [
+            ItemEstoque.objects.create(organization=self.org, nome=name, categoria="vacina", unidade_medida="ml", especie_animal="bovino")
+            for name in ("Vacina A", "Vacina B")
+        ]
+        lots = [
+            LoteEstoque.objects.create(item=item, numero_lote="L1", quantidade_inicial=10, quantidade_atual=10,
+                                      data_entrada=self.today, custo_unitario=Decimal("1.00"))
+            for item in items
+        ]
+        url = f"{API}animals/{cow.pk}/dairy-vaccinations/?production=dairy&farm={self.farm.pk}"
+        options = self.client.get(url)
+        self.assertEqual(options.status_code, 200, options.data)
+        self.assertEqual({row["id"] for row in options.data["results"]}, {str(item.pk) for item in items})
+        payload = {"request_key": str(uuid4()), "application_date": str(self.today), "doses": [
+            {"vaccine_item": str(items[0].pk), "dosage_ml": "2.50", "dose_type": "reforco"},
+            {"vaccine_item": str(items[1].pk), "dosage_ml": "25", "dose_type": "unica"},
+        ]}
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+        self.assertFalse(VaccinationRecord.objects.exists())
+        self.assertFalse(MovimentacaoEstoque.objects.exists())
+        self.assertFalse(HistoricoEvento.objects.filter(matriz=cow, tipo_evento="Vacinação").exists())
+
+        payload["doses"][1]["dosage_ml"] = "3"
+        payload["doses"].append({"vaccine_name": "Vacina externa", "dosage_ml": None, "dose_type": "unica"})
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.client.post(url, payload, format="json").data, response.data)
+        self.assertEqual(len(response.data["ids"]), 3)
+        self.assertEqual(VaccinationRecord.objects.filter(animal=cow).count(), 3)
+        self.assertEqual(MovimentacaoEstoque.objects.count(), 2)
+        for lot, expected in zip(lots, (Decimal("7.50"), Decimal("7.00"))):
+            lot.refresh_from_db()
+            self.assertEqual(lot.quantidade_atual, expected)
+        payload["doses"][0]["dosage_ml"] = "3"
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 409)
+        self.assertEqual(VaccinationRecord.objects.filter(animal=cow).count(), 3)
+
+    def test_multi_vaccine_keeps_stock_and_animals_in_dairy_scope(self):
+        cow = self.animal("LEITE")
+        beef = self.animal("CORTE", cattle_purpose="beef")
+        vaccine = ItemEstoque.objects.create(organization=self.org, nome="Vacina corte", categoria="vacina", unidade_medida="ml",
+                                           especie_animal="bovino", segmento="gado-de-corte")
+        query = f"?production=dairy&farm={self.farm.pk}"
+        url = f"{API}animals/{cow.pk}/dairy-vaccinations/{query}"
+        self.assertEqual(self.client.get(url).data["count"], 0)
+        self.assertEqual(self.client.get(f"{API}animals/{beef.pk}/dairy-vaccinations/{query}").status_code, 404)
+        payload = {"request_key": str(uuid4()), "application_date": str(self.today),
+                   "doses": [{"vaccine_item": str(vaccine.pk), "dosage_ml": "2", "dose_type": "unica"}]}
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+        self.assertFalse(VaccinationRecord.objects.exists())
 
     def test_dry_off_with_medication_uses_sanitary_management_and_stock(self):
         cow = self.animal("L1", reproductive_status="lactante")

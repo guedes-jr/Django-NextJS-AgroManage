@@ -198,7 +198,7 @@ class CattleAnimalViewSet(AnimalViewSet):
     search_fields = ["identifier", "cattle_profile__name", "batch__batch_code", "batch__name"]
     action_operations = {**AnimalViewSet.action_operations, "record_event": "edit", "dairy_group_diagnosis": "create",
                          "record_heat": "create", "cancel_heat": "create", "breeding_exam": "create", "dairy_dry_off": "edit",
-                         "sell_animal": "edit", "cull": "edit", "move_batch": "edit"}
+                         "sell_animal": "edit", "cull": "edit", "move_batch": "edit", "dairy_vaccinations": "create"}
     REPRODUCTION_ACTIONS = {"reproduction_summary", "register_mating", "diagnose_pregnancy", "record_birth", "record_event", "record_heat", "breeding_exam", "cancel_heat", "dairy_dry_off", "sell_animal", "cull", "move_batch"}
 
     def get_serializer(self, *args, **kwargs):
@@ -471,8 +471,32 @@ class CattleAnimalViewSet(AnimalViewSet):
     def breeding_exam(self, request, pk=None):
         from . import dairy_reproduction_commands as commands
         values = commands.ExamInput(data=request.data); values.is_valid(raise_exception=True)
-        animal = commands.breeding_exam(self.get_object(), values.validated_data)
+        animal = commands.breeding_exam(self.get_object(), values.validated_data, request.user)
         return Response({"detail": "Exame registrado.", "reproductive_status": animal.reproductive_status}, status=201)
+
+    @action(detail=True, methods=["get", "post"], url_path="dairy-vaccinations")
+    def dairy_vaccinations(self, request, pk=None):
+        from . import dairy_vaccinations as vaccines
+
+        farm = serializers.UUIDField().run_validation(request.query_params.get("farm"))
+        if request.method == "POST":
+            values = vaccines.Input(data=request.data)
+            values.is_valid(raise_exception=True)
+            return Response(vaccines.register(request.user, pk, farm, values.validated_data), status=201)
+
+        vaccines.patient(request.user, pk, farm)
+        search = serializers.CharField(max_length=100, allow_blank=True).run_validation(request.query_params.get("search", ""))
+        page = self.paginate_queryset(vaccines.catalog(request.user, search))
+        return self.get_paginated_response([vaccines.vaccination.vaccine_data(item) for item in page])
+
+    @action(detail=True, methods=["post"], url_path="dairy-protocol-stage")
+    def dairy_protocol_stage(self, request, pk=None):
+        from . import dairy_protocol_stage as stage
+
+        farm = serializers.UUIDField().run_validation(request.query_params.get("farm"))
+        values = stage.Input(data=request.data)
+        values.is_valid(raise_exception=True)
+        return Response(stage.save(request.user, pk, farm, values.validated_data), status=201)
 
     @action(detail=True, methods=["post"], url_path="dairy-dry-off")
     def dairy_dry_off(self, request, pk=None):

@@ -10,6 +10,7 @@ import { actionHint, actionLabel, day, situationLabel, stepLabel, stepWhen, loca
 import { eligibleFor } from "./DairyHerd";
 import { DairyAnimalSelect } from "./DairyAnimalSelect";
 import type { GroupMode } from "./DairyGroupProcedure";
+import type { DairyAnimalRef } from "./DairyReproduction";
 import styles from "./dairy-reproduction.module.css";
 
 export const actionIcons: Record<DairyAction, ReactNode> = {
@@ -18,12 +19,12 @@ export const actionIcons: Record<DairyAction, ReactNode> = {
   abortion: <HeartCrack size={18}/>, dry_off: <Droplet size={18}/>, weaning: <BadgeCheck size={18}/>, vaccination: <Syringe size={18}/>,
   health: <Stethoscope size={18}/>, weighing: <Scale size={18}/>, move_batch: <ArrowRightLeft size={18}/>, sale: <BadgeDollarSign size={18}/>, cull: <LogOut size={18}/>, death: <Skull size={18}/>,
 };
-const REPRODUCTIVE: DairyAction[] = ["protocol_step", "start_protocol", "mating", "heat", "cancel_heat", "breeding_exam", "diagnosis", "birth", "abortion", "dry_off", "weaning"];
+const REPRODUCTIVE: DairyAction[] = ["protocol_step", "start_protocol", "mating", "heat", "cancel_heat", "diagnosis", "birth", "abortion", "dry_off", "weaning"];
 const GROUP_MODES: GroupMode[] = ["mating", "diagnosis", "dry_off", "birth"];
 
 export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onRecord, onGroup, procedureForm, locked = !!procedureForm, proceduresLocked = false }: {
   farm: string; refresh: number; canWrite: boolean; manager: boolean;
-  onAction: (action: DairyAction, animal: { id: string; farm: string; identifier: string; run?: string }) => void;
+  onAction: (action: DairyAction, animal: DairyAnimalRef) => void;
   onRecord: (animal: { id: string }) => void; onGroup: (mode: GroupMode, rows: DairyAnimalRow[]) => void; procedureForm?: ReactNode; locked?: boolean; proceduresLocked?: boolean;
 }) {
   const { language, t } = useOrganizationLocale();
@@ -70,19 +71,27 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
   const items = currentContext?.actions.items ?? [];
   const reproductive = items.filter(item => REPRODUCTIVE.includes(item));
   const others = items.filter(item => !REPRODUCTIVE.includes(item));
-  const protocolStep = currentContext && active === "start_protocol" && reproductive.includes("start_protocol") ? procedureForm : null;
-  const visibleProcedures = protocolStep ? reproductive.filter(action => action !== "start_protocol") : reproductive;
+  const activeProtocol = (active === "start_protocol" || active === "protocol_step") && reproductive.includes(active) ? active : null;
+  const protocolStep = currentContext && activeProtocol ? procedureForm : null;
+  const matingStep = currentContext && active === "mating" && reproductive.includes("mating") ? procedureForm : null;
+  const activeSecondary = currentContext && procedureForm && (active === "breeding_exam" || active === "vaccination") && others.includes(active) ? active : null;
+  const visibleOthers = activeSecondary ? others.filter(action => action !== activeSecondary) : others;
+  const visibleProcedures = reproductive.filter(action => !(protocolStep && action === activeProtocol) && !(matingStep && action === "mating"));
   const tile = (action: DairyAction) => {
     const primary = currentContext?.actions.primary === action;
+    const next = currentContext?.next_step;
+    const stage = action === "protocol_step" || (action === "mating" && next?.is_insemination) ? next : null;
+    const label = action === "protocol_step" && stage?.title ? stage.title : actionLabel(action, t);
     return <button key={action} type="button" className={`${styles.action}${primary ? ` ${styles.primary}` : ""}`} disabled={!canWrite || proceduresLocked} aria-pressed={!!procedureForm && active === action} data-procedure={action} data-active={!!procedureForm && active === action}
       onClick={() => {
         if (!currentContext || proceduresLocked || (procedureForm && active === action)) return;
         setActive(action);
-        onAction(action, { id: currentContext.id, farm: currentContext.farm, identifier: currentContext.identifier, run: currentContext.next_step?.run });
+        onAction(action, { id: currentContext.id, farm: currentContext.farm, identifier: currentContext.identifier, nextStep: currentContext.next_step });
       }}>
       {primary && <em>{t("dairyRepro.nextStepBadge")}</em>}
       <span className={styles.actionIcon} aria-hidden="true">{actionIcons[action]}</span>
-      <span><strong>{actionLabel(action, t)}</strong><span>{actionHint(action, t)}</span></span>
+      <span><strong>{label}</strong><span>{stage
+        ? t("dairyRepro.stage.scheduled", { date: day(stage.date, language) }) : actionHint(action, t)}</span></span>
     </button>;
   };
   return <div className={styles.launch}>
@@ -115,12 +124,23 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
     {currentContext && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-2">
       <h2 id="dairy-launch-2" className={styles.stepTitle}><b>2</b>{t("dairyRepro.launch.step2")}</h2>
       <p className={styles.muted}>{canWrite ? t("dairyRepro.launch.step2Hint") : t("dairyRepro.launch.noActions")}</p>
-      {protocolStep && <>
-        <div className={`${styles.actions} mt-2 mb-3`}>{tile("start_protocol")}</div>
+      {protocolStep && activeProtocol && <>
+        <div className={`${styles.actions} mt-2 mb-3`}>{tile(activeProtocol)}</div>
         {protocolStep}
       </>}
+      {matingStep && <>
+        <div className={`${styles.actions} mt-2 mb-3`}>{tile("mating")}</div>
+        {matingStep}
+      </>}
       {visibleProcedures.length > 0 && <div className={`${styles.actions} mt-2`}>{visibleProcedures.map(tile)}</div>}
-      {others.length > 0 && <><p className={styles.subhead}>{t("dairyRepro.others")}</p><div className={styles.actions}>{others.map(tile)}</div></>}
+      {others.length > 0 && <>
+        <p className={styles.subhead}>{t("dairyRepro.others")}</p>
+        {activeSecondary && <>
+          <div className={`${styles.actions} mb-3`}>{tile(activeSecondary)}</div>
+          {procedureForm}
+        </>}
+        {visibleOthers.length > 0 && <div className={`${styles.actions} ${activeSecondary ? "mt-2" : ""}`}>{visibleOthers.map(tile)}</div>}
+      </>}
     </section>}
     {selected.length > 1 && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-group">
       <h2 id="dairy-launch-group" className={styles.stepTitle}><b>2</b>{t("dairyRepro.launch.step2")}</h2>
@@ -140,6 +160,6 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
             </button>)}</div>}
         </>}
     </section>}
-    {!protocolStep && procedureForm}
+    {!protocolStep && !matingStep && !activeSecondary && procedureForm}
   </div>;
 }

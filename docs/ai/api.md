@@ -2724,16 +2724,39 @@ diagnosis at the expected date or mating + 21 days; dry-off 60 days before calvi
 lactating cows; pre-calving 21 days before; calving; weaning at 60 days; otherwise
 breeding after 45 days postpartum or 13 months of age.
 `mobile-reproduction` adds `situation` and `next_step` to dairy rows and accepts `pending`.
+Pending protocol steps include their `step` UUID, planned date, stage title,
+instructions, start date and whether the stage is the standard IATF insemination.
 
 Commands on `livestock/cattle/animals/{id}/` with `production=dairy&farm=`:
-`record-heat` (`date`, `notes`) and `breeding-exam` (`date`, `result=fit|unfit`, `notes`;
-fit moves an open female to `pronta`) are history events available to writers;
+`record-heat` (`date`, `notes`) and `breeding-exam` are available to writers.
+`POST dairy-protocol-stage/` takes the current `step`, `expected_date`,
+`outcome` (`done` or `rescheduled`), and `date`. Completion closes its
+agenda task and records an optional `cost` in dairy reproductive costs.
+Rescheduling takes optional `notes` and shifts the remaining pending tasks
+in the same run by the same number of days. Changed steps or dates return
+409. At the final standard stage, guided IATF insemination links the coverage
+and closes its task when the prior stages are complete and the writer is
+authorized to execute the stage.
+The exam accepts `date`, `notes`, optional `cost_per_animal`, and `result` set to
+`wait`, `release_iatf`, or `release_insemination`. Legacy clients can still send
+`fit` or `unfit`. A release marks an eligible female as ready and prioritizes
+the corresponding action. It does not start IATF or register mating. A positive
+cost creates a confirmed sanitary exam and its cost entry.
 `cancel-heat` removes a heat recorded in the last 2 days that has no later mating;
 `dairy-dry-off` (manager/admin: `date`, `notes`, optional `inventory_lot` +
 `inventory_quantity`, `milk_withdrawal_until`, `meat_withdrawal_until`) records the
 dry-off and, with a lot, confirms a sanitary medication management through
 `confirm_cattle_management`, so stock, withdrawal and cost follow the existing sanitary
 path. `stock-lots` rows include the product `withdrawal_days`.
+
+`GET dairy-vaccinations/` lists active vaccines usable by the dairy segment, including
+configuration status and optional search/pagination. `POST dairy-vaccinations/`
+takes `request_key`, `application_date`, optional `notes`, and 1–20 distinct
+`doses`. Each row contains a `vaccine_item` or external `vaccine_name`, its
+`dosage_ml` (required for stock), and `dose_type`. The command records all rows
+and eligible stock deductions in one transaction. Identical retries return the
+same `ids`; reuse of a key with different data returns 409.
+
 
 Goals: `GET/PUT livestock/cattle/dairy-reproduction/goals/?production=dairy` lists or saves
 the organization's goal for each index (`{key: value}`; manager/admin; bounds returned as
@@ -2799,7 +2822,13 @@ mobile-confirm. Preview input whitelists expected_farm, animal_version,
 mating_date/type, sire/expected_sire_farm/sire_version (nullable), sire_info,
 expected_diagnosis_date (nullable) and notes. Natural mating requires the active
 male UUID/context and blank sire_info; AI/IATF requires reported origin text
-and no male fields. Date must respect female and selected male birth/entry,
+or a dairy stock lot and quantity, with no male fields. Dairy insemination
+accepts an optional inseminator. An external dairy service may also provide a
+nonnegative semen_dose_cost, stored in coverage history and included in
+operational costs. Omitting the expected diagnosis date applies the existing
+21-day schedule in dairy reproduction and the agenda. The guided flow sends
+`resolve_iatf=true` so an AI selection records IATF if the animal has a pending
+protocol started on or before the insemination date. Date must respect female and selected male birth/entry,
 not be future, and be strictly after previous coverages. Planned diagnosis
 cannot precede mating. Pending coverage/ongoing pregnancy is rejected.
 
@@ -2811,9 +2840,10 @@ checks review, freezes lactation through the existing cattle profile helper,
 saves previous phase and covered state, creates pending-diagnosis Mating,
 operator ownership and history with session author. All writes roll back on
 failure. Concurrent confirmations create one mating/event and one conflicts.
-Returns id, animal, status=coberta and expected_birth_date. No semen/medicine/
-vaccine stock movement, pregnancy before diagnosis or financial posting occurs.
-The legacy web action remains unchanged.
+Returns id, animal, status=coberta and expected_birth_date. Selecting a dairy
+stock lot consumes the confirmed quantity in the same transaction. External
+service does not consume stock or post a financial transaction. The individual
+dairy web launch also uses this review contract for artificial insemination.
 
 The native form clears hidden origin fields on type changes, requires a bound
 controller review, revalidates fresh session/organization/permissions and blocks

@@ -1,4 +1,4 @@
-import {useCallback,useRef,useState} from 'react';
+import {Fragment,useCallback,useRef,useState} from 'react';
 import {Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -8,9 +8,11 @@ import {AgendaButton,styles as agendaStyles} from '../agenda/ui';
 import {calendarDay} from '../agenda/contracts';
 import {ActionGroup,ActionRow,EmptyState,ErrorState,InfoList,MetricGrid,SectionLabel,SkeletonList} from '../../components/mobile';
 import {colors} from '../../theme/tokens';
+import {DairyVaccinationForm} from './DairyVaccinationForm';
+import {DairyProtocolStageForm} from './DairyProtocolStageForm';
 import {DairyIcon} from './DairyIcon';
 import {canCreateCattle} from './contracts';
-import {addDays,cullReasons,dairyIndexKeys,type DairyAction,type DairyPhase,type DairyStep,type MedicationLot} from './dairyReproductionContracts';
+import {addDays,cullReasons,dairyIndexKeys,dairyBreedingExamResults,dairyProtocolStageSchema,type DairyProtocolStage,type DairyBreedingExamResult,type DairyAction,type DairyPhase,type DairyStep,type MedicationLot} from './dairyReproductionContracts';
 import {dairyReproductionMessages,fill} from './dairyReproductionMessages';
 import type {ReproductionQuery} from './reproductionContracts';
 
@@ -102,18 +104,20 @@ function GoalsForm({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
   </View>;
 }
 
-type Form='heat'|'cancel_heat'|'breeding_exam'|'dry_off'|'sale'|'cull'|'move_batch'|null;
+type Form='heat'|'cancel_heat'|'breeding_exam'|'dry_off'|'sale'|'cull'|'move_batch'|'vaccination'|'protocol_step'|null;
 /** Ficha and guided actions of one dairy animal. Mating, diagnosis and calving open their own reviewed screens. */
 export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;farm:string;guided?:boolean;onChanged:()=>void}){
   const {state,controller,language}=useAuth(),router=useRouter(),t=dairyReproductionMessages[language],{n,date}=useFormat();
   const q=useQuery({queryKey:['dairy-record',id],queryFn:({signal})=>controller.dairyRecord(id,signal)});
   const {refetch}=q;
   const [form,setForm]=useState<Form>(null);
+  const [stageDraft,setStageDraft]=useState<DairyProtocolStage|null>(null);
   const [savingProcedure,setSavingProcedure]=useState(false);
   const writer=state.status==='signedIn'&&canCreateCattle(state.session.user);
   if(q.isPending)return <SkeletonList rows={3}/>;
   if(q.isError)return <ErrorState message={t.error} language={language} onRetry={()=>void refetch()}/>;
   const r=q.data,today=calendarDay();
+  const stage=r.next_step?.kind==='protocol_step'?dairyProtocolStageSchema.safeParse(r.next_step).data:undefined;
   const done=(kind?:Form)=>{setForm(null);if(kind==='sale'||kind==='cull'){if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]/reproduction',params:{production:'dairy',farm}});return;}void refetch();onChanged();};
   const go=(action:DairyAction)=>{
     if(savingProcedure||action===form)return;
@@ -122,22 +126,28 @@ export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;far
     if(action==='mating')router.push({pathname:'/cattle/[production]/mating',params});
     else if(action==='diagnosis')router.push({pathname:'/cattle/[production]/diagnosis',params});
     else if(action==='birth')router.push({pathname:'/cattle/[production]/birth',params});
-    else if(action==='protocol_step'&&r.next_step?.run)router.push({pathname:'/cattle/[production]/protocol-detail',params:{production:'dairy',kind:'protocol-runs',id:r.next_step.run,farm:r.farm}});
+    else if(action==='protocol_step'){if(stage){setStageDraft(stage);setForm(action);}}
     else if(action==='start_protocol')router.push({pathname:'/cattle/[production]/protocol-start',params:{production:'dairy',farm:r.farm,fromReproduction:'1'}});
-    else if(action==='heat'||action==='cancel_heat'||action==='breeding_exam'||action==='dry_off'||action==='sale'||action==='cull'||action==='move_batch')setForm(action);
+    else if(action==='heat'||action==='cancel_heat'||action==='breeding_exam'||action==='dry_off'||action==='sale'||action==='cull'||action==='move_batch'||action==='vaccination')setForm(action);
     else router.push({pathname:'/cattle/[production]/[id]',params:{production:'dairy',kind:'animals',id:r.id,farm:r.farm}});
   };
-  const reproductive=r.actions.items.filter(item=>!['vaccination','health','weighing','death'].includes(item));
+  const reproductive=r.actions.items.filter(item=>!['health','weighing','death'].includes(item));
   return <View style={{gap:12}}>
     <InfoList rows={[
       [t.situationLabel,t.situation[r.situation]],
       [t.last,r.last_procedure?`${r.last_procedure.title} · ${date(r.last_procedure.date)}`:'—'],
       [t.next,stepText(r.next_step,today,language,date)??'—'],
     ]}/>
-    {writer&&reproductive.length>0&&<><SectionLabel title={guided?t.chooseProcedure:t.record}/><ActionGroup>{reproductive.map(action=><ActionRow key={action}
-      label={action===r.actions.primary?`${t.action[action]} · ${t.nextBadge}`:t.action[action]} tone={action===r.actions.primary?'brand':'neutral'}
-      icon={<DairyIcon name="reproduction" size={20}/>} disabled={savingProcedure} onPress={()=>go(action)}/>)}</ActionGroup></>}
-    {form&&<DairyForm key={form} kind={form} animal={r.id} farm={farm} batch={r.batch} onClose={()=>setForm(null)} onDone={done} onBusyChange={setSavingProcedure}/>}
+    {writer&&reproductive.length>0&&<><SectionLabel title={guided?t.chooseProcedure:t.record}/><ActionGroup>{reproductive.map(action=><Fragment key={action}>
+      <ActionRow label={action==='protocol_step'&&stage?stage.title:action===r.actions.primary?`${t.action[action]} · ${t.nextBadge}`:t.action[action]} tone={action===r.actions.primary?'brand':'neutral'}
+        description={stage&&(action==='protocol_step'||(action==='mating'&&r.next_step?.is_insemination))?fill(t.stage.scheduled,{date:date(stage.date)}):undefined}
+        icon={<DairyIcon name="reproduction" size={20}/>} disabled={savingProcedure||(action==='protocol_step'&&!stage)} onPress={()=>go(action)}/>
+      {action==='protocol_step'&&form==='protocol_step'&&stageDraft&&<DairyProtocolStageForm animal={r.id} farm={r.farm} stage={stageDraft}
+        onClose={()=>setForm(null)} onSaved={()=>done()} onBusyChange={setSavingProcedure}/>}
+    </Fragment>)}</ActionGroup></>}
+    {form==='vaccination'?<DairyVaccinationForm animal={r.id} farm={r.farm}
+      onClose={()=>setForm(null)} onSaved={()=>done()} onBusyChange={setSavingProcedure}/>
+      :form&&form!=='protocol_step'&&<DairyForm key={form} kind={form} animal={r.id} farm={farm} batch={r.batch} onClose={()=>setForm(null)} onDone={done} onBusyChange={setSavingProcedure}/>}
     <MetricGrid columns={2} items={[
       {label:t.weight,value:r.weights.current?fill(t.kg,{value:n(r.weights.current)}):'—'},{label:t.lactations,value:n(r.lactation_number,0)},
       {label:t.births,value:n(r.births,0)},{label:t.calves,value:n(r.calves,0)},
@@ -153,7 +163,7 @@ export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;far
   </View>;
 }
 
-function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Exclude<Form,null>;animal:string;farm:string;batch:string|null;onClose:()=>void;onDone:(kind:Exclude<Form,null>)=>void;onBusyChange:(busy:boolean)=>void}){
+function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Exclude<Form,'vaccination'|'protocol_step'|null>;animal:string;farm:string;batch:string|null;onClose:()=>void;onDone:(kind:Exclude<Form,null>)=>void;onBusyChange:(busy:boolean)=>void}){
   const {controller,language}=useAuth(),t=dairyReproductionMessages[language];
   const client=useQueryClient();
   const [buyer,setBuyer]=useState(''),[amount,setAmount]=useState(''),[weight,setWeight]=useState(''),[price,setPrice]=useState(''),[due,setDue]=useState('');
@@ -162,16 +172,18 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Ex
   const source=batches.data?.find(item=>item.id===batch);
   const targets=(batches.data??[]).filter(item=>source&&item.id!==source.id&&item.category===source.category&&item.gender===source.gender&&item.cattle_purpose===source.cattle_purpose);
   const money=(value:string)=>value.replace(',','.');
-  const [day,setDay]=useState(calendarDay),[notes,setNotes]=useState(''),[fit,setFit]=useState(true),[review,setReview]=useState(false);
+  const [day,setDay]=useState(calendarDay),[notes,setNotes]=useState(''),[exam,setExam]=useState<DairyBreedingExamResult>(),[examCost,setExamCost]=useState(''),[review,setReview]=useState(false);
   const [lot,setLot]=useState<MedicationLot|null>(null),[quantity,setQuantity]=useState(''),[milk,setMilk]=useState(''),[picking,setPicking]=useState(false);
   const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const lock=useRef(false);
   const lots=useQuery({queryKey:['dairy-medication-lots'],enabled:kind==='dry_off'&&picking,queryFn:({signal})=>controller.dairyMedicationLots(signal)});
   const title=kind==='heat'?t.heatTitle:kind==='cancel_heat'?t.cancelHeatTitle:kind==='breeding_exam'?t.examTitle:kind==='dry_off'?t.dryOffTitle:t.action[kind];
   const hint=kind==='heat'?t.heatHint:kind==='cancel_heat'?t.cancelHeatHint:kind==='dry_off'?t.dryOffHint:kind==='sale'?t.saleHint:kind==='cull'?t.cullHint:kind==='move_batch'?t.moveHint:null;
+  const examLabels={wait:t.examWait,release_iatf:t.examIatf,release_insemination:t.examInsemination};
   const validDay=z.iso.date().safeParse(day).success&&day<=calendarDay();
   const decimal=/^\d{1,10}([.,]\d{1,2})?$/;
   const ready=kind==='cancel_heat'?true:kind==='move_batch'?!!destination&&!!moveReason.trim():validDay&&(
+    kind==='breeding_exam'?!!exam&&(!examCost||/^\d{1,8}([.,]\d{1,2})?$/.test(examCost)):
     kind==='sale'?!!buyer.trim()&&(decimal.test(amount)||decimal.test(weight)&&decimal.test(price))&&(!due||z.iso.date().safeParse(due).success&&due>=day):
     kind!=='dry_off'||!!notes.trim()&&(!lot||/^\d{1,8}([.,]\d{1,2})?$/.test(quantity)));
   const save=async()=>{
@@ -180,7 +192,7 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Ex
     try{
       if(kind==='heat')await controller.dairyCommand(animal,farm,'record-heat',{date:day,notes:notes.trim()});
       else if(kind==='cancel_heat')await controller.dairyCommand(animal,farm,'cancel-heat',{});
-      else if(kind==='breeding_exam')await controller.dairyCommand(animal,farm,'breeding-exam',{date:day,result:fit?'fit':'unfit',notes:notes.trim()});
+      else if(kind==='breeding_exam'&&exam)await controller.dairyCommand(animal,farm,'breeding-exam',{date:day,result:exam,notes:notes.trim(),...(examCost?{cost_per_animal:money(examCost)}:{})});
       else if(kind==='sale')await controller.dairyExit(animal,farm,{kind:'sale',values:{date:day,buyer:buyer.trim(),amount:amount?money(amount):null,
         weight_kg:weight?money(weight):null,price_per_kg:price?money(price):null,due_date:due||null,notes:notes.trim()}});
       else if(kind==='cull')await controller.dairyExit(animal,farm,{kind:'cull',values:{date:day,reason,notes:notes.trim()}});
@@ -197,7 +209,7 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Ex
   return <View style={agendaStyles.card}>
     <SectionLabel title={title}/>
     {hint&&<Text style={agendaStyles.muted}>{hint}</Text>}
-    {review?<Text style={agendaStyles.body}>{[kind!=='cancel_heat'&&kind!=='move_batch'&&day,kind==='breeding_exam'&&(fit?t.fit:t.unfit),lot?`${lot.label} × ${quantity}`:null,
+    {review?<Text style={agendaStyles.body}>{[kind!=='cancel_heat'&&kind!=='move_batch'&&day,kind==='breeding_exam'&&exam&&examLabels[exam],kind==='breeding_exam'&&examCost?`${t.examCost}: ${examCost}`:null,lot?`${lot.label} × ${quantity}`:null,
       kind==='sale'?[buyer.trim(),amount?`${t.amount}: ${amount}`:`${weight} kg × ${price}`].join(' · '):null,kind==='cull'?(t.cull[reason]??reason):null,
       kind==='move_batch'?[targets.find(item=>item.id===destination)?.batch_code,moveReason.trim()].join(' · '):null,notes.trim()||null].filter(Boolean).join(' · ')||title}</Text>:<>
       {kind==='sale'&&<>
@@ -212,7 +224,13 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Ex
           <Text style={agendaStyles.label}>{t.reason}</Text><TextInput style={agendaStyles.input} accessibilityLabel={t.reason} value={moveReason} onChangeText={setMoveReason} maxLength={300} editable={!busy}/></>
         :<EmptyState title={t.noDestination}/>)}
       {kind!=='cancel_heat'&&kind!=='move_batch'&&<><Text style={agendaStyles.label}>{t.date}</Text><TextInput style={agendaStyles.input} accessibilityLabel={t.date} value={day} onChangeText={setDay} maxLength={10} editable={!busy}/></>}
-      {kind==='breeding_exam'&&<View style={agendaStyles.row}><AgendaButton label={t.fit} selected={fit} onPress={()=>setFit(true)}/><AgendaButton label={t.unfit} selected={!fit} onPress={()=>setFit(false)}/></View>}
+      {kind==='breeding_exam'&&<>
+        <Text style={agendaStyles.label}>{t.examCost}</Text>
+        <TextInput style={agendaStyles.input} accessibilityLabel={t.examCost} value={examCost} onChangeText={setExamCost}
+          keyboardType="decimal-pad" maxLength={11} editable={!busy}/>
+        <View style={agendaStyles.row}>{dairyBreedingExamResults.map(value=><AgendaButton key={value} label={examLabels[value]}
+          disabled={busy} selected={exam===value} onPress={()=>setExam(value)}/>)}</View>
+      </>}
       {kind==='dry_off'&&<>
         {lot?<><Text style={agendaStyles.body}>{lot.label}</Text>
           <Text style={agendaStyles.label}>{t.quantity} ({lot.unit})</Text><TextInput style={agendaStyles.input} accessibilityLabel={t.quantity} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" maxLength={11}/>

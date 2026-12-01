@@ -2,8 +2,11 @@ import type {Language} from '../../i18n/messages';
 import type {DairyAction,DairySituation,DairyStepKind} from './dairyReproductionContracts';
 
 const pt={
+  stage:{outcome:'A etapa foi realizada?',done:'Feito',notDone:'Não feito',performedOn:'Data em que foi feito',cost:'Custo da etapa (opcional)',reschedule:'Remarcar para',reason:'Motivo (opcional)',scheduled:'Prevista para {date}',rescheduleHint:'As próximas etapas pendentes acompanham a nova data.'},
+  vaccineHint:'Adicione as vacinas e informe a dose de cada uma. As aplicações usam a mesma data.',vaccineRow:'Vacina {value}',vaccineExternal:'Aplicação externa',vaccineName:'Nome da vacina externa',vaccineRemove:'Remover vacina {value}',vaccineAdd:'Adicionar vacina',examWait:'Apta, aguardar',examIatf:'Liberar IATF',examInsemination:'Liberar inseminação',examCost:'Custo por animal (R$)',
   selectAnimals:'Selecionar animais', animalSearch:'Brinco ou nome do animal', finishSelection:'Concluir seleção',
   externalSemen:'Serviço terceirizado',stockSemen:'Sêmen do meu estoque',semenSource:'Origem do sêmen',
+  matingMethod:'Como foi a cobertura?',semenName:'Nome do sêmen',doseCost:'Custo da dose (opcional)',inseminator:'Inseminador (opcional)',semenDoses:'Doses',searchSemen:'Buscar por sêmen ou lote',noSemenLots:'Sem lotes disponíveis',
   summary:'Resumo',launch:'Lançar procedimentos',browse:'Consultar animais',
   pickAnimal:'1. Animal',chooseProcedure:'2. O que você vai fazer?',showProcedures:'Ver procedimentos',
   pickHint:'Busque pelo brinco ou nome e selecione um ou mais animais do segmento leiteiro.',
@@ -36,8 +39,11 @@ const pt={
 };
 type Copy=typeof pt;
 const en:Copy={...pt,
+  stage:{outcome:'Was this stage completed?',done:'Done',notDone:'Not done',performedOn:'Completion date',cost:'Stage cost (optional)',reschedule:'Reschedule to',reason:'Reason (optional)',scheduled:'Scheduled for {date}',rescheduleHint:'Remaining pending stages move with the new date.'},
+  vaccineHint:'Add vaccines and enter each dose. All applications use the same date.',vaccineRow:'Vaccine {value}',vaccineExternal:'External administration',vaccineName:'External vaccine name',vaccineRemove:'Remove vaccine {value}',vaccineAdd:'Add vaccine',examWait:'Fit, wait',examIatf:'Clear for TAI',examInsemination:'Clear for insemination',examCost:'Cost per animal (BRL)',
   selectAnimals:'Select animals', animalSearch:'Ear tag or animal name', finishSelection:'Finish selection',
   externalSemen:'External service',stockSemen:'Semen from my stock',semenSource:'Semen source',
+  matingMethod:'How was breeding performed?',semenName:'Semen name',doseCost:'Dose cost (optional)',inseminator:'Inseminator (optional)',semenDoses:'Doses',searchSemen:'Search by semen name or lot',noSemenLots:'No available lots',
   summary:'Summary',launch:'Record procedures',browse:'Browse animals',
   pickAnimal:'1. Animal',chooseProcedure:'2. What will you do?',showProcedures:'View procedures',
   pickHint:'Search by ear tag or name and select one or more animals from the dairy segment.',
@@ -69,8 +75,11 @@ const en:Copy={...pt,
   review:'Review',confirm:'Confirm',back:'Back',saved:'Record saved.',failed:'Could not save. Check the data and try again.',loading:'Loading…',error:'Could not load.',
 };
 const es:Copy={...en,
+  stage:{outcome:'¿Se completó la etapa?',done:'Hecho',notDone:'No hecho',performedOn:'Fecha de realización',cost:'Costo de la etapa (opcional)',reschedule:'Reprogramar para',reason:'Motivo (opcional)',scheduled:'Prevista para el {date}',rescheduleHint:'Las etapas pendientes se ajustan a la nueva fecha.'},
+  vaccineHint:'Agregue las vacunas e indique cada dosis. Las aplicaciones usan la misma fecha.',vaccineRow:'Vacuna {value}',vaccineExternal:'Aplicación externa',vaccineName:'Nombre de la vacuna externa',vaccineRemove:'Quitar vacuna {value}',vaccineAdd:'Agregar vacuna',examWait:'Apta, esperar',examIatf:'Autorizar IATF',examInsemination:'Autorizar inseminación',examCost:'Costo por animal (R$)',
   selectAnimals:'Seleccionar animales', animalSearch:'Arete o nombre del animal', finishSelection:'Finalizar selección',
   externalSemen:'Servicio externo',stockSemen:'Semen de mi inventario',semenSource:'Origen del semen',
+  matingMethod:'¿Cómo se realizó el servicio?',semenName:'Nombre del semen',doseCost:'Costo de la dosis (opcional)',inseminator:'Inseminador (opcional)',semenDoses:'Dosis',searchSemen:'Buscar por semen o lote',noSemenLots:'Sin lotes disponibles',
   summary:'Resumen',launch:'Registrar procedimientos',browse:'Consultar animales',
   pickAnimal:'1. Animal',chooseProcedure:'2. ¿Qué vas a hacer?',showProcedures:'Ver procedimientos',
   pickHint:'Busca por arete o nombre y selecciona uno o más animales del segmento lechero.',
@@ -102,6 +111,7 @@ const es:Copy={...en,
   review:'Revisar',confirm:'Confirmar',back:'Volver',saved:'Registro guardado.',failed:'No se pudo guardar. Revisa los datos e inténtalo de nuevo.',loading:'Cargando…',error:'No se pudo cargar.',
 };
 const ptPT:Copy={...pt,
+  stage:{outcome:'A etapa foi realizada?',done:'Feito',notDone:'Não feito',performedOn:'Data de realização',cost:'Custo da etapa (opcional)',reschedule:'Reagendar para',reason:'Motivo (opcional)',scheduled:'Prevista para {date}',rescheduleHint:'As próximas etapas pendentes acompanham a nova data.'},
   scope:'Só animais com finalidade leite. Carne e dupla aptidão não entram na reprodução leiteira.',
   ready:'Vazias para cobrição',calves:'Nº de vitelos',lastMating:'Última cobrição',
   situation:{...pt.situation,calf:'Vitelo(a)',ready:'Pronta para cobrição',inseminated:'Inseminada, a aguardar diagnóstico'},

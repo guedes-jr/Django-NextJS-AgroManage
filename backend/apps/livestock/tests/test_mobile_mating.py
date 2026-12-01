@@ -1,5 +1,6 @@
 from datetime import timedelta
 from unittest.mock import patch
+from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -53,12 +54,46 @@ class MobileMatingTests(APITestCase):
         self.assertEqual(self.confirm(self.preview(values)).status_code, 201)
         self.assertEqual(Mating.objects.get().sire, self.sire)
 
+    def test_external_dairy_insemination_records_cost_inseminator_and_automatic_diagnosis(self):
+        from apps.livestock.cattle_analytics import cattle_cost_report
+        from apps.livestock.operational_alerts import pending_diagnoses
+
+        review = self.preview(self.values(expected_diagnosis_date=None, semen_dose_cost="40.25", inseminator="Ana"))
+        self.assertEqual(review["command"]["semen_dose_cost"], "40.25")
+        response = self.confirm(review)
+        self.assertEqual(response.status_code, 201, response.data)
+        event = HistoricoEvento.objects.get(tipo_evento="Cobertura")
+        self.assertEqual(event.metadata["inseminator"], "Ana")
+        self.assertEqual(event.metadata["semen_dose_cost"], "40.25")
+        self.assertEqual(pending_diagnoses(self.org, "bovinos").get().diagnosis_due_date, self.today + timedelta(days=21))
+        report = cattle_cost_report(self.org, start=self.today, end=self.today, farm=self.farm.pk, purpose="dairy")
+        self.assertEqual(report["totals"]["semen"], "40.25")
+        self.assertFalse(MovimentacaoEstoque.objects.exists())
+
+    def test_guided_insemination_records_iatf_when_the_animal_has_a_pending_protocol(self):
+        from apps.livestock.cattle_improvements import start_protocol
+        from apps.livestock.dairy_iatf_protocols import standard_template
+
+        start_protocol(self.user, animal=self.animal, protocol=standard_template(self.user, 10),
+            start_date=self.today - timedelta(days=10), request_key=uuid4(), assigned_to=self.user, cycle_status="cycling")
+        self.assertEqual(self.preview(self.values())["mating_type"], "ai")
+        review = self.preview(self.values(resolve_iatf=True))
+        self.assertEqual(review["command"]["mating_type"], "ai")
+        self.assertEqual(review["mating_type"], "iatf")
+        self.assertEqual(self.confirm(review).status_code, 201)
+        self.assertEqual(Mating.objects.get().mating_type, "iatf")
+
     def test_dairy_stock_insemination_reviews_and_debits_once(self):
         item = ItemEstoque.objects.create(organization=self.org, nome="Sêmen leiteiro", categoria="semen",
             segmento="pecuaria-leiteira", unidade_medida="dose")
         lot = LoteEstoque.objects.create(item=item, numero_lote="IA-1", data_entrada=self.today,
             quantidade_inicial=3, quantidade_atual=3, custo_unitario=2)
-        command = self.values(sire_info="", semen_lot=str(lot.pk), semen_quantity="1.50")
+        lots = self.client.get("/api/v1/livestock/cattle/operations/stock-lots/", {
+            "production": "dairy", "category": "semen", "search": "IA-1",
+        })
+        self.assertEqual(lots.status_code, 200, lots.data)
+        self.assertEqual([str(row["id"]) for row in lots.data["results"]], [str(lot.pk)])
+        command = self.values(sire_info="", semen_lot=str(lot.pk), semen_quantity="1.50", inseminator="Ana")
         review = self.preview(command)
         self.assertEqual(review["semen_stock"]["lot"], str(lot.pk))
         self.assertFalse(MovimentacaoEstoque.objects.exists())
@@ -77,6 +112,7 @@ class MobileMatingTests(APITestCase):
         self.assertEqual(movement.farm_id, self.farm.pk)
         event = HistoricoEvento.objects.get(tipo_evento="Cobertura")
         self.assertEqual(event.metadata["semen_stock"]["movement"], str(movement.pk))
+        self.assertEqual(event.metadata["inseminator"], "Ana")
         self.assertEqual(self.client.delete(f"/api/v1/inventory/movimentacoes/{movement.pk}/").status_code, 400)
     def test_strict_fields_dates_and_origin_requirements(self):
         for changes in [{'sire_info': ''}, {'mating_type': 'natural'}, {'mating_date': str(self.today+timedelta(days=1))}, {'expected_diagnosis_date': str(self.today-timedelta(days=1))}, {'status':'confirmed'}, {'semen_quantity': '1'}]:

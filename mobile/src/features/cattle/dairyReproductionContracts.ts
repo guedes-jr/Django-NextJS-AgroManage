@@ -12,8 +12,16 @@ export type DairySituation=typeof dairySituations[number];
 export type DairyAction=typeof dairyActions[number];
 export type DairyPhase=typeof dairyPhases[number];
 
-export const dairyStepSchema=z.object({kind:z.enum(dairyStepKinds),date:z.iso.date(),overdue:z.boolean(),title:z.string().optional(),run:z.uuid().optional()}).nullable();
+export const dairyStepSchema=z.object({kind:z.enum(dairyStepKinds),date:z.iso.date(),overdue:z.boolean(),title:z.string().optional(),run:z.uuid().optional(),
+ step:z.uuid().optional(),instructions:z.string().optional(),start_date:z.iso.date().optional(),is_insemination:z.boolean().optional()}).nullable();
 export type DairyStep=z.infer<typeof dairyStepSchema>;
+export const dairyProtocolStageSchema=z.object({step:z.uuid(),date:z.iso.date(),title:z.string(),instructions:z.string().optional(),start_date:z.iso.date()});
+export type DairyProtocolStage=z.infer<typeof dairyProtocolStageSchema>;
+const stageInput=z.object({step:z.uuid(),expected_date:z.iso.date(),date:z.iso.date()});
+export const dairyProtocolStageInputSchema=z.discriminatedUnion('outcome',[
+ stageInput.extend({outcome:z.literal('done'),cost:z.string().regex(/^\d{1,8}(\.\d{1,2})?$/).optional()}).strict(),
+ stageInput.extend({outcome:z.literal('rescheduled'),notes:z.string().trim().max(1000)}).strict(),
+]).refine(value=>value.outcome==='done'||value.date!==value.expected_date);
 const nullableNumber=z.union([z.number(),z.string()]).nullable();
 const indexSchema=z.object({value:z.string().nullable(),goal:z.string(),direction:z.enum(['min','max']),status:z.enum(['met','near','off','no_data']),sample:z.number().int().nonnegative()});
 export const dairySummarySchema=z.object({
@@ -39,6 +47,18 @@ export const dairyRecordSchema=z.object({
   weights:z.object({current:z.string().nullable(),last_date:z.iso.date().nullable(),gain:z.object({kg:z.string(),per_day:z.string()}).nullable()}),
   health:z.array(z.object({date:z.iso.date().nullable(),title:z.string(),kind:z.string()})),
 });
+export const dairyVaccineDoseTypes=['unica','primeira','segunda','terceira','reforco'] as const;
+const dairyVaccineDoseSchema=z.object({
+ vaccine_item:z.uuid().nullable(),vaccine_name:z.string().trim().max(100),
+ dosage_ml:z.string().regex(/^\d{1,4}(?:\.\d{1,2})?$/).refine(value=>Number(value)>0).nullable(),
+ dose_type:z.enum(dairyVaccineDoseTypes),
+}).refine(row=>row.vaccine_item?!!row.dosage_ml&&!row.vaccine_name:!!row.vaccine_name);
+export const dairyVaccinationInputSchema=z.object({
+ request_key:z.uuid(),application_date:z.iso.date(),notes:z.string().trim().max(2000),doses:z.array(dairyVaccineDoseSchema).min(1).max(20),
+}).refine(({doses})=>new Set(doses.map(row=>row.vaccine_item??row.vaccine_name.toLowerCase())).size===doses.length);
+export type DairyVaccinationInput=z.infer<typeof dairyVaccinationInputSchema>;
+export const dairyBreedingExamResults=['wait','release_iatf','release_insemination'] as const;
+export type DairyBreedingExamResult=typeof dairyBreedingExamResults[number];
 export type DairyRecord=z.infer<typeof dairyRecordSchema>;
 export const medicationLotSchema=z.object({id:z.uuid(),label:z.string(),unit:z.string(),expiry:z.iso.date().nullable(),balance:z.coerce.number(),withdrawal_days:z.number().int().nonnegative()});
 export type MedicationLot=z.infer<typeof medicationLotSchema>;

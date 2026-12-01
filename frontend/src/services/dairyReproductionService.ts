@@ -8,7 +8,13 @@ export type DairySituation = "calf" | "male" | "in_heat" | "inseminated" | "lact
   | "in_protocol" | "postpartum" | "lactating_open" | "dry_open" | "ready" | "heifer" | "open";
 export type DairyAction = "protocol_step" | "start_protocol" | "mating" | "heat" | "cancel_heat" | "breeding_exam" | "diagnosis" | "birth"
   | "abortion" | "dry_off" | "weaning" | "vaccination" | "health" | "weighing" | "move_batch" | "sale" | "cull" | "death";
-export type DairyNextStep = { kind: DairyStepKind; date: string; overdue: boolean; title?: string; run?: string } | null;
+export type DairyNextStep = { kind: DairyStepKind; date: string; overdue: boolean; title?: string; run?: string; step?: string; instructions?: string; start_date?: string; is_insemination?: boolean } | null;
+export type DairyProtocolStage = { step: string; date: string; title: string; instructions: string; start_date: string };
+export type DairyProtocolStageInput = { step: string; expected_date: string; outcome: "done" | "rescheduled"; date: string; cost?: string; notes?: string };
+export const protocolStage = (step: DairyNextStep): DairyProtocolStage | undefined =>
+  step?.kind === "protocol_step" && step.step && step.title && step.start_date
+    ? { step: step.step, date: step.date, title: step.title, start_date: step.start_date, instructions: step.instructions ?? "" }
+    : undefined;
 export type DairyAnimalRow = {
   id: string; identifier: string; name: string; farm: string; farm_name: string; batch: string | null; batch_code: string;
   category: string; gender: "F" | "M"; reproductive_status: string; is_lactating: boolean; situation: DairySituation;
@@ -43,6 +49,14 @@ export type DairyGoal = { key: DairyIndexKey; value: string; default: string; di
 export type DairyCullReason = "low_production" | "reproductive" | "health" | "age" | "behavior" | "other";
 export type MedicationLot = StockLotOption & { withdrawal_days: number };
 
+export const dairyVaccineDoseTypes = ["unica", "primeira", "segunda", "terceira", "reforco"] as const;
+export type DairyVaccineDoseType = typeof dairyVaccineDoseTypes[number];
+export type DairyVaccineOption = { id: string; name: string; configured: boolean };
+export type DairyVaccinationInput = {
+  request_key: string; application_date: string; notes: string;
+  doses: { vaccine_item: string | null; vaccine_name: string; dosage_ml: string | null; dose_type: DairyVaccineDoseType }[];
+};
+
 const base = "/livestock/cattle";
 const scope = (farm?: string) => ({ production: "dairy", ...(farm ? { farm } : {}) });
 const clean = (query: DairyAnimalsQuery) => Object.fromEntries(Object.entries(query).filter(([, value]) => value !== "" && value !== undefined && value !== false));
@@ -62,8 +76,21 @@ export const dairyReproduction = {
     (await apiClient.post(`${base}/animals/${id}/record-heat/`, values, { params: scope(farm) })).data,
   cancelHeat: async (id: string, farm: string) =>
     (await apiClient.post(`${base}/animals/${id}/cancel-heat/`, {}, { params: scope(farm) })).data,
-  exam: async (id: string, farm: string, values: { date: string; result: string; notes?: string }) =>
+  exam: async (id: string, farm: string, values: { date: string; result: string; notes?: string; cost_per_animal?: string }) =>
     (await apiClient.post(`${base}/animals/${id}/breeding-exam/`, values, { params: scope(farm) })).data,
+  protocolStage: async (id: string, farm: string, input: DairyProtocolStageInput) =>
+    (await apiClient.post(`${base}/animals/${id}/dairy-protocol-stage/`, input, { params: scope(farm) })).data,
+  vaccines: async (id: string, farm: string, signal?: AbortSignal) => {
+    const vaccines: DairyVaccineOption[] = [];
+    for (let page = 1; ; page++) {
+      const { data } = await apiClient.get<{ next: string | null; results: DairyVaccineOption[] }>(`${base}/animals/${id}/dairy-vaccinations/`,
+        { params: { ...scope(farm), page, page_size: 100 }, signal });
+      vaccines.push(...data.results);
+      if (!data.next) return vaccines;
+    }
+  },
+  vaccinate: async (id: string, farm: string, input: DairyVaccinationInput) =>
+    (await apiClient.post<{ ids: string[] }>(`${base}/animals/${id}/dairy-vaccinations/`, input, { params: scope(farm) })).data,
   dryOff: async (id: string, farm: string, values: Record<string, string | null>) =>
     (await apiClient.post<{ management: string | null }>(`${base}/animals/${id}/dairy-dry-off/`, values, { params: scope(farm) })).data,
   goals: async (signal?: AbortSignal) => (await apiClient.get<DairyGoal[]>(`${base}/dairy-reproduction/goals/`, { params: scope(), signal })).data,

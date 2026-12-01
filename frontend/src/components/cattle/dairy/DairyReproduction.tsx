@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChartNoAxesColumnIncreasing, ClipboardPlus, RefreshCw, Users } from "lucide-react";
 import { useOrganizationLocale } from "@/lib/locale";
 import { cattleError } from "@/services/cattleService";
-import { dairyReproduction, type DairyAction, type DairyAnimalRow, type DairyPhase, type DairySummary } from "@/services/dairyReproductionService";
+import { dairyReproduction, type DairyAction, type DairyAnimalRow, type DairyPhase, type DairySummary, type DairyNextStep } from "@/services/dairyReproductionService";
 import { DairySummaryView } from "./DairySummaryView";
 import { DairyHerd, HERD_PHASES } from "./DairyHerd";
 import { DairyLaunch } from "./DairyLaunch";
@@ -14,7 +14,7 @@ import { DairyGroupProcedure, type GroupAnimal, type GroupMode } from "./DairyGr
 import styles from "./dairy-reproduction.module.css";
 
 export type DairyTab = "dashboard" | "launch" | "herd";
-export type DairyAnimalRef = { id: string; farm: string; identifier: string; run?: string };
+export type DairyAnimalRef = { id: string; farm: string; identifier: string; nextStep?: DairyNextStep };
 
 /** Reproduction of the dairy segment only (cattle_purpose="dairy"): summary, guided launch, herd by phase and animal record. */
 export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, canWrite, preparing, submitting, onSubmitStateChange, manager, canUseSemenStock, initialTab, initialPhase, onNavigate, onDiscardLaunch, onAction, launchForm, onEditGoals, classificationHref, protocolsHref }: {

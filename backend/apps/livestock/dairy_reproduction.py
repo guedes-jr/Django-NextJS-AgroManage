@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from rest_framework import exceptions, serializers
 
@@ -149,10 +149,22 @@ def derive(animals, today=None):
     events = defaultdict(list)
     for female, kind, day in HistoricoEvento.objects.filter(matriz_id__in=ids, tipo_evento__in=[HEAT_EVENT, DRY_EVENT, LOSS_EVENT]).values_list("matriz_id", "tipo_evento", "data_evento"):
         events[female].append((kind, day))
+    exams = {}
+    for animal_id, day, metadata in HistoricoEvento.objects.filter(
+        matriz_id__in=ids, tipo_evento=EXAM_EVENT,
+    ).order_by("matriz_id", "-data_evento", "-created_at").values_list("matriz_id", "data_evento", "metadata"):
+        exams.setdefault(animal_id, (day, (metadata or {}).get("result")))
     steps = {}
-    for step in pending_dairy_protocol_steps().filter(run__animal_id__in=ids).select_related("task").order_by("run__animal_id", "task__due_date", "number"):
-        steps.setdefault(step.run.animal_id, {"date": step.task.due_date, "title": step.task.title, "run": str(step.run_id)})
-    protocol_counts = dict(CattleProtocolRun.objects.filter(animal_id__in=ids).values("animal_id").annotate(n=Count("pk")).values_list("animal_id", "n"))
+    from .dairy_protocol_stage import stage_details
+
+    for step in pending_dairy_protocol_steps().filter(run__animal_id__in=ids).select_related("task", "run__protocol").order_by("run__animal_id", "task__due_date", "number", "pk"):
+        if step.run.animal_id not in steps:
+            steps[step.run.animal_id] = {
+                **stage_details(step), "assignee_id": step.task.assigned_to_id, "creator_id": step.run.created_by_id,
+            }
+    protocols = {animal_id: (count, latest) for animal_id, count, latest in CattleProtocolRun.objects.filter(
+        animal_id__in=ids,
+    ).values("animal_id").annotate(n=Count("pk"), latest=Max("start_date")).values_list("animal_id", "n", "latest")}
     milk = dict(CattleMilkRecord.objects.filter(animal_id__in=ids, date=today).values("animal_id").annotate(total=Sum("liters")).values_list("animal_id", "total"))
     rows = []
     for animal in animals:
@@ -182,8 +194,12 @@ def derive(animals, today=None):
             row.heat_date = heats[-1]
             served = row.last_mating and row.last_mating.mating_date >= row.heat_date
             row.in_heat = not served and (today - row.heat_date).days <= HEAT_DAYS and animal.reproductive_status not in ("coberta", "gestante")
+        exam = exams.get(animal.pk)
+        row.protocols, protocol_started = protocols.get(animal.pk, (0, None))
+        if exam and (not row.last_mating or row.last_mating.mating_date < exam[0]) and (not row.last_calving or row.last_calving <= exam[0]):
+            if not protocol_started or protocol_started < exam[0] or exam[1] != "release_iatf":
+                row.extra["exam_result"] = exam[1]
         row.protocol = steps.get(animal.pk)
-        row.protocols = protocol_counts.get(animal.pk, 0)
         row.milk_today = milk.get(animal.pk)
         row.situation = situation(row)
         row.next_step = next_step(row, today)
@@ -227,7 +243,7 @@ def next_step(row, today):
     if animal.gender != "F":
         return None
     if row.protocol:
-        return {"kind": "protocol_step", "date": row.protocol["date"], "title": row.protocol["title"], "run": row.protocol["run"]}
+        return {"kind": "protocol_step", **{key: row.protocol[key] for key in ("date", "title", "run", "step", "instructions", "start_date", "is_insemination")}}
     if row.in_heat:
         return {"kind": "inseminate", "date": row.heat_date}
     if animal.reproductive_status == "coberta" and row.last_mating and row.last_mating.status == Mating.Status.PENDING_DG:
@@ -475,7 +491,9 @@ def actions(row, user):
     reproductive = animal.gender == "F" and animal.category in ("Vaca", "Matriz", "Novilha")
     found = []
     if reproductive:
-        if row.protocol:
+        from .dairy_protocol_stage import can_execute
+
+        if row.protocol and can_execute(user, row.protocol["assignee_id"], row.protocol["creator_id"]):
             found.append("protocol_step")
         if status not in ("coberta", "gestante"):
             if row.in_heat:
@@ -494,6 +512,14 @@ def actions(row, user):
     if manager:
         found += (["move_batch"] if animal.batch_id else []) + ["sale", "cull", "death"]
     primary = {"protocol_step": "protocol_step", "inseminate": "mating", "diagnosis": "diagnosis", "dry_off": "dry_off", "birth": "birth", "prepartum": "birth", "weaning": "weaning", "breed": "mating"}.get((row.next_step or {}).get("kind"))
+    if row.protocol and row.protocol["is_insemination"] and "mating" in found:
+        primary = "mating"
+    if not row.protocol and not row.in_heat:
+        suggested = {"release_iatf": "start_protocol", "release_insemination": "mating"}.get(row.extra.get("exam_result"))
+        if suggested in found:
+            primary = suggested
+        elif row.extra.get("exam_result") == "wait" and (row.next_step or {}).get("kind") == "breed":
+            primary = None
     if primary in found:
         found.remove(primary)
         found.insert(0, primary)
@@ -519,10 +545,10 @@ def record(user, animal_id):
     health += [{"date": _iso(item.application_date), "title": item.vaccine_name, "kind": "vaccine"} for item in VaccinationRecord.objects.filter(animal=animal).order_by("-application_date")[:5]]
     health.sort(key=lambda item: item["date"] or "", reverse=True)
     born_here = bool(animal.dam_ref_id) or (animal.birth_date and animal.entry_date and animal.birth_date == animal.entry_date)
-    last_event = HistoricoEvento.objects.filter(matriz=animal).order_by("-data_evento", "-created_at").values("tipo_evento", "data_evento").first()
+    last_event = HistoricoEvento.objects.filter(matriz=animal).order_by("-data_evento", "-created_at").values("tipo_evento", "data_evento", "metadata").first()
     last_procedure = None
     if last_event:
-        last_procedure = {"title": last_event["tipo_evento"], "date": _iso(last_event["data_evento"])}
+        last_procedure = {"title": (last_event["metadata"] or {}).get("stage_title") or last_event["tipo_evento"], "date": _iso(last_event["data_evento"])}
     if mating and (not last_procedure or mating.mating_date.isoformat() > last_procedure["date"]):
         last_procedure = {"title": mating.get_mating_type_display(), "date": _iso(mating.mating_date)}
     return {

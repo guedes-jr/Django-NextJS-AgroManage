@@ -23,9 +23,12 @@ import { CattleNutrition } from "./CattleNutrition";
 import { CattleGenealogy } from "./CattleGenealogy";
 import { CattleReproductionForm } from "./CattleReproductionForm";
 import { CattleReproduction } from "./CattleReproduction";
+import { DairyProtocolStage } from "./dairy/DairyProtocolStage";
+import { DairyMating } from "./dairy/DairyMating";
+import { DairyVaccination } from "./dairy/DairyVaccination";
 import { DairyProtocolStart } from "./dairy/DairyProtocolStart";
 import { DairyReproduction, type DairyAnimalRef, type DairyTab } from "./dairy/DairyReproduction";
-import { dairyReproduction, type DairyAction, type DairyPhase } from "@/services/dairyReproductionService";
+import { dairyReproduction, protocolStage, type DairyAction, type DairyPhase } from "@/services/dairyReproductionService";
 import { cattleOperations, type StockLotOption } from "@/services/cattleOperationsService";
 import { CattleManagementWorkspace } from "./CattleManagementWorkspace";
 
@@ -142,7 +145,10 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [submittingDairyProcedure, setSubmittingDairyProcedure] = useState(false);
   const [success, setSuccess] = useState("");
   const [form, setForm] = useState<CattleFormSpec | null>(null);
+  const [stageAnimal, setStageAnimal] = useState<DairyAnimalRef | null>(null);
+  const [matingAnimal, setMatingAnimal] = useState<DairyAnimalRef | null>(null);
   const [dairyProcedure, setDairyProcedure] = useState<DairyAction>();
+  const [vaccinationAnimal, setVaccinationAnimal] = useState<DairyAnimalRef | null>(null);
   const [protocolAnimal, setProtocolAnimal] = useState<DairyAnimalRef | null>(null);
   const [historyAnimal, setHistoryAnimal] = useState<CattleAnimal | null>(null);
   const dairyReproductionPage = view === "reproduction" && production === "dairy";
@@ -268,46 +274,17 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   function reproductionScope(animal: CattleAnimal) {
     return view === "reproduction" && production === "dairy" ? { production, farm: animal.farm } : undefined;
   }
-  async function mating(animal: CattleAnimal) {
-    const scope = reproductionScope(animal);
-    const stockAllowed = scope && access && ["admin", "manager"].includes(access.role);
-    let semenLots: StockLotOption[] = [];
-    if (stockAllowed) {
-      setPreparing(true);
-      try {
-        semenLots = await cattleOperations.dairySemenLots();
-      } catch (error) {
-        setError(cattleError(error, language));
-      } finally {
-        setPreparing(false);
-      }
-    }
+  function mating(animal: CattleAnimal) {
     setForm({
-      title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: scope ? "ai" : "natural", ...(scope ? { semen_origin: "external", semen_quantity: "1" } : {}) },
+      title: `Cobertura · ${animal.identifier}`, initial: { mating_date: today(), mating_type: "natural" },
       fields: [
         { name: "mating_date", label: t("swineReproduction.coverageDate"), type: "date", required: true, max: today() },
-        { name: "mating_type", label: t("workspace.method"), type: "select", choices: !!scope, required: true,
+        { name: "mating_type", label: t("workspace.method"), type: "select", required: true,
           options: options({ natural: t("swineReproduction.naturalMating"), ai: t("swineReproduction.artificialInsemination"), iatf: "IATF" }) },
-        ...(stockAllowed ? [
-          { name: "semen_origin", label: t("dairyRepro.form.semenOrigin"), type: "select" as const, choices: true, required: true,
-            showIf: (values: Record<string, string>) => values.mating_type !== "natural",
-            options: options({ external: t("dairyRepro.form.externalSemen"), stock: t("dairyRepro.form.stockSemen") }) },
-          { name: "semen_lot", label: t("dairyRepro.form.semenLot"), type: "select" as const, required: true,
-            showIf: (values: Record<string, string>) => values.mating_type !== "natural" && values.semen_origin === "stock",
-            options: semenLots.map(lot => ({ value: lot.id, label: lot.label })) },
-          { ...positive("semen_quantity", t("workspace.quantityInStockUnits"), true),
-            showIf: (values: Record<string, string>) => values.mating_type !== "natural" && values.semen_origin === "stock" },
-        ] : []),
-        { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: true,
-          showIf: values => !stockAllowed || values.mating_type === "natural" || values.semen_origin !== "stock" },
+        { name: "sire_info", label: t("workspace.bullSemenIdentification"), required: true },
         { name: "expected_diagnosis_date", label: t("workspace.expectedDiagnosisDateSetByThePersonResponsible"), type: "date" }, notes,
       ],
-      save: values => {
-        if (scope && values.semen_origin === "stock") return cattleService.registerDairyStockMating(animal.id, scope.farm, values);
-        const fields = { ...values };
-        delete fields.semen_origin;
-        return cattleService.action("animals", animal.id, "register-mating", payload(fields), scope);
-      },
+      save: values => cattleService.action("animals", animal.id, "register-mating", payload(values), reproductionScope(animal)),
     });
   }
   async function dairyGoals() {
@@ -324,16 +301,29 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     setDairyProcedure(action);
     setForm(null);
     setProtocolAnimal(null);
+    setVaccinationAnimal(null);
+    setMatingAnimal(null);
+    setStageAnimal(null);
     const title = (key: TranslationKey) => t(key, { animal: ref.identifier });
     const dateField: CattleField = { name: "date", label: t("dairyRepro.form.date"), type: "date", required: true, max: today() };
     const noteField: CattleField = { name: "notes", label: t("dairyRepro.form.notes"), type: "textarea", maxLength: 2000 };
-    if (action === "protocol_step") { router.push(cattleHref(`${root}/operacoes?tab=protocols${ref.run ? `&run=${ref.run}` : ""}`, "dairy")); return; }
+    if (action === "protocol_step") { setStageAnimal(ref); return; }
+    if (action === "mating") { setMatingAnimal(ref); return; }
+    if (action === "vaccination") { setVaccinationAnimal(ref); return; }
     if (action === "start_protocol") { setProtocolAnimal(ref); return; }
     if (action === "heat") { setForm({ title: title("dairyRepro.form.heatTitle"), description: t("dairyRepro.form.heatHint"), initial: { date: today() }, fields: [dateField, noteField], save: values => dairyReproduction.heat(ref.id, ref.farm, { date: values.date, notes: values.notes || "" }) }); return; }
     if (action === "cancel_heat") { setForm({ title: title("dairyRepro.form.cancelHeatTitle"), description: t("dairyRepro.form.cancelHeatHint"), fields: [], submitLabel: t("dairyRepro.form.cancelHeatConfirm"), save: () => dairyReproduction.cancelHeat(ref.id, ref.farm) }); return; }
-    if (action === "breeding_exam") { setForm({ title: title("dairyRepro.form.examTitle"), description: t("dairyRepro.form.examHint"), initial: { date: today(), result: "fit" },
-      fields: [dateField, { name: "result", label: t("dairyRepro.form.examResult"), type: "select", required: true, options: options({ fit: t("dairyRepro.form.exam.fit"), unfit: t("dairyRepro.form.exam.unfit") }) }, noteField],
-      save: values => dairyReproduction.exam(ref.id, ref.farm, { date: values.date, result: values.result, notes: values.notes || "" }) }); return; }
+    if (action === "breeding_exam") {
+      setForm({ title: title("dairyRepro.form.examTitle"), initial: { date: today() },
+        fields: [dateField, { name: "cost_per_animal", label: t("workspace.costPerAnimalR"), type: "number", min: "0", max: "99999999.99", step: "0.01" },
+          { name: "result", label: t("dairyRepro.form.examResult"), type: "select", choices: true, required: true, options: options({
+            wait: t("dairyRepro.form.exam.wait"), release_iatf: t("dairyRepro.form.exam.releaseIatf"),
+            release_insemination: t("dairyRepro.form.exam.releaseInsemination"),
+          }) }, noteField],
+        save: values => dairyReproduction.exam(ref.id, ref.farm, { date: values.date, result: values.result, notes: values.notes || "",
+          ...(values.cost_per_animal ? { cost_per_animal: values.cost_per_animal } : {}) }) });
+      return;
+    }
     setPreparing(true); setError("");
     try {
       if (action === "dry_off") {
@@ -380,11 +370,9 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
           save: values => dairyReproduction.moveBatch(ref.id, ref.farm, { destination: values.destination, reason: values.reason }) });
         return;
       }
-      if (action === "mating") await mating(animal);
-      else if (action === "diagnosis") diagnosis(animal);
+      if (action === "diagnosis") diagnosis(animal);
       else if (action === "birth") birth(animal);
       else if (action === "abortion" || action === "death" || action === "weaning") event(animal, action);
-      else if (action === "vaccination") await vaccination(animal);
       else if (action === "health") health(animal);
       else if (action === "weighing") weighing(animal);
     } catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
@@ -580,11 +568,19 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     { icon: Milk, tone: "cyan" }, { icon: Milk, tone: "emerald" }, { icon: MapPin, tone: "emerald" },
   ];
   const animalsTable = ["animals", "weights", "health"].includes(view);
-  const discardDairyLaunch = () => { setForm(null); setProtocolAnimal(null); setDairyProcedure(undefined); };
+  const discardDairyLaunch = () => { setForm(null); setVaccinationAnimal(null); setProtocolAnimal(null); setMatingAnimal(null); setStageAnimal(null); setDairyProcedure(undefined); };
   const savedForm = () => { discardDairyLaunch(); setSuccess(t("workspace.recordSavedSuccessfully")); setRefresh(value => value + 1); };
   const inlineProtocol = dairyReproductionPage && dairyInitial.tab === "launch";
   const protocolStart = protocolAnimal && <DairyProtocolStart key={protocolAnimal.id} animal={protocolAnimal} inline={inlineProtocol}
     onClose={() => setProtocolAnimal(null)} onSaved={savedForm} onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;
+  const pendingStage = protocolStage(stageAnimal?.nextStep ?? null);
+  const stageForm = stageAnimal && pendingStage && <DairyProtocolStage key={pendingStage.step} animal={stageAnimal} stage={pendingStage}
+    inline={inlineProtocol} onClose={() => setStageAnimal(null)} onSaved={savedForm} onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;
+  const matingForm = matingAnimal && <DairyMating key={matingAnimal.id} animal={matingAnimal} inline={inlineProtocol} canUseStock={!!access && ["admin", "manager"].includes(access.role)}
+    onClose={() => setMatingAnimal(null)} onSaved={savedForm} onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;
+  const vaccinationForm = vaccinationAnimal && <DairyVaccination key={vaccinationAnimal.id} animal={vaccinationAnimal} inline={inlineProtocol}
+    onClose={() => setVaccinationAnimal(null)} onSaved={savedForm}
+    onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;
   const inlineReproductionForm = inlineProtocol && form
     ? <CattleReproductionForm key={dairyProcedure} inline spec={form} onBusyChange={setSubmittingDairyProcedure} onClose={() => setForm(null)} onSaved={savedForm}/>
     : null;
@@ -631,7 +627,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       {view === "feeding" && manager && <CattleNutrition key={farm || "all"} farm={farm} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} />}
       {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
         onFarm={value => setFarm(value)} canWrite={canWrite} preparing={preparing} submitting={submittingDairyProcedure} onSubmitStateChange={setSubmittingDairyProcedure} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
-        launchForm={inlineReproductionForm || (inlineProtocol ? protocolStart : null)} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
+        launchForm={inlineReproductionForm || (inlineProtocol ? protocolStart || stageForm || matingForm || vaccinationForm : null)} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
         onDiscardLaunch={discardDairyLaunch}
         onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
         classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
@@ -816,7 +812,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         <h3 className="h6 mt-3">{t("workspace.allocatedOperationalCosts")}</h3><Table columns={[t("lotReport.date"), t("lotReport.description"), t("workspace.amountR")]}>{batchResult.entries.map(row => <tr key={row.id}><td>{date(row.date, language)}</td><td>{row.description}</td><td>{number(row.amount, language)}</td></tr>)}</Table>
         <h3 className="h6 mt-3">{t("workspace.gainBetweenWeighingsKgAnimalDay")}</h3><Table columns={[t("workspace.start"), t("workspace.end"), t("poultryReproduction.days"), "GMD"]}>{batchResult.weight_intervals.map(row => <tr key={`${row.start}-${row.end}`}><td>{date(row.start, language)}</td><td>{date(row.end, language)}</td><td>{row.days}</td><td>{Number(row.gmd).toLocaleString(language, { maximumFractionDigits: 3 })}</td></tr>)}</Table>
       </div></Modal>}
-      {!inlineProtocol && protocolStart}
+      {!inlineProtocol && (protocolStart || stageForm || matingForm || vaccinationForm)}
       {form && !inlineReproductionForm && (view === "reproduction" ? <CattleReproductionForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/> : <CattleForm spec={form} onClose={() => setForm(null)} onSaved={savedForm}/>)}
     {historyAnimal && <Modal variant={view === "reproduction" ? "reproduction" : "default"} isOpen onClose={() => setHistoryAnimal(null)} maxWidth={styles.formDialog} title={t("workspace.bovineSheetValue", { value: historyAnimal.identifier })} description={`${historyAnimal.category || t("inventory.form.species.bovino")} · ${historyAnimal.farm_name}`}><div className={styles.form}>
       <div className={styles.metrics}><article className={styles.metric}><span>{t("workspace.currentWeight")}</span><strong>{number(historyAnimal.current_weight_kg, language)} kg</strong></article><article className={styles.metric}><span>{t("poultryReproduction.birth")}</span><strong style={{ fontSize: "1rem" }}>{date(historyAnimal.birth_date, language)}</strong></article></div>

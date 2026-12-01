@@ -25,7 +25,8 @@ class HeatInput(serializers.Serializer):
 
 
 class ExamInput(HeatInput):
-    result = serializers.ChoiceField(choices=["fit", "unfit"])
+    result = serializers.ChoiceField(choices=["fit", "unfit", "wait", "release_iatf", "release_insemination"])
+    cost_per_animal = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False, default=Decimal("0.00"))
 
 
 class DryOffInput(serializers.Serializer):
@@ -81,12 +82,24 @@ def cancel_heat(animal):
 
 
 @transaction.atomic
-def breeding_exam(animal, values):
+def breeding_exam(animal, values, user):
     animal = _female(animal, values["date"])
-    fit = values["result"] == "fit"
+    result = values["result"]
+    cost = values.get("cost_per_animal", Decimal("0.00"))
+    metadata = {"result": result, "cost_per_animal": str(cost)}
+    if cost:
+        from .cattle_services import confirm_cattle_management
+
+        management = CattleManagement.objects.create(
+            farm=animal.farm, kind="sanitary", date=values["date"], description=f"Ultrassom antes de cobrir · {animal.identifier}",
+            treatment_type="exam", cost_per_animal=cost, notes=values.get("notes", ""), created_by=user,
+        )
+        CattleManagementEntry.objects.create(management=management, animal=animal)
+        confirm_cattle_management(management, user)
+        metadata["management_id"] = str(management.pk)
     HistoricoEvento.objects.create(farm=animal.farm, matriz=animal, tipo_evento=EXAM_EVENT, data_evento=values["date"],
-                                   descricao=values.get("notes", ""), metadata={"result": values["result"]})
-    if fit and animal.reproductive_status in READY_FROM:
+                                   descricao=values.get("notes", ""), metadata=metadata)
+    if result in ("fit", "release_iatf", "release_insemination") and animal.reproductive_status in READY_FROM:
         animal.reproductive_status = "pronta"
     animal.save(update_fields=["reproductive_status", "updated_at"])
     return animal

@@ -51,14 +51,17 @@ export type CattleGenealogy = { ancestors: { id: string; identifier: string; rel
 
 const base = "/livestock/cattle";
 export const cattleService = {
-  registerDairyStockMating: async (id: string, farm: string, values: Record<string, string>) => {
+  registerDairyInsemination: async (id: string, farm: string, values: Record<string, string>) => {
     const scope = { production: "dairy", farm };
     const url = `${base}/animals/${id}`;
     const { data: context } = await apiClient.get<{animal:{version:string}}>(`${url}/mobile-mating/`, { params: scope });
     const { data: review } = await apiClient.post<{preview_token:string}>(`${url}/register-mating/`, {
       expected_farm: farm, animal_version: context.animal.version, mating_date: values.mating_date,
-      mating_type: values.mating_type, expected_diagnosis_date: values.expected_diagnosis_date || null,
-      semen_lot: values.semen_lot, semen_quantity: values.semen_quantity, notes: values.notes || "",
+      mating_type: values.mating_type, resolve_iatf: true,
+      ...(values.semen_lot
+        ? { semen_lot: values.semen_lot, semen_quantity: values.semen_quantity }
+        : { sire_info: values.sire_info, ...(values.semen_dose_cost ? { semen_dose_cost: values.semen_dose_cost } : {}) }),
+      ...(values.inseminator?.trim() ? { inseminator: values.inseminator.trim() } : {}),
     }, { params: {...scope, view:"mobile-preview"} });
     return (await apiClient.post(`${url}/register-mating/`, {preview_token:review.preview_token},
       { params: {...scope, view:"mobile-confirm"} })).data;

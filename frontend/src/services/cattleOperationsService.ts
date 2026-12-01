@@ -6,12 +6,12 @@ export type MilkTrend = { series: { date: string; produced: string; discarded: s
 export type CostReport = { expenses: (OperationRow & { date: string; description: string; amount: string; status: string; reference: string })[]; entries: (OperationRow & { source: string; date: string; description: string; amount: string | null; reference: string | null })[]; totals: Record<string,string>; operational_total: string; expenses_by_due_date: string; missing_cost_count: number; note: string };
 const base = "/livestock/cattle/operations";
 export const cattleOperations = {
-  dairySemenLots: async () => {
+  dairySemenLots: async (date?: string, signal?: AbortSignal) => {
     const lots = new Map<string, StockLotOption>();
     let page = 1;
     for (;;) {
       const { data } = await api.get<Page<StockLotOption>>(`${base}/stock-lots/`, {
-        params: { category: "semen", production: "dairy", page_size: 100, page },
+        params: { category: "semen", production: "dairy", page_size: 100, page, date }, signal,
       });
       for (const lot of data.results) lots.set(lot.id, lot);
       if (!data.next) return [...lots.values()];

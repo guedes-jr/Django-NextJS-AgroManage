@@ -127,22 +127,31 @@ def vaccine_data(item):
             'doses_per_package':item.doses_por_embalagem,'configured':configured}
 
 
-def evaluate(user,command,lock=False):
-    writable(user)
-    kind=command['target_kind']
-    patient=targets(user,{'kind':kind,'target':command['target']},lock).first()
-    if not patient:
-        raise exceptions.NotFound()
-    if patient.farm_id!=command['expected_farm']:
-        raise serializers.ValidationError({'expected_farm':'O animal/lote mudou de fazenda. Atualize a seleção.'})
+def validate_application_date(patient, command):
     day=command['application_date'];today=timezone.localdate()
-    if day>today or kind=='batch' and day!=today:
+    if day>today or command['target_kind']=='batch' and day!=today:
         raise serializers.ValidationError({'application_date':'Lotes usam o efetivo de hoje; animais não aceitam data futura.'})
     if patient.entry_date and day<patient.entry_date or patient.birth_date and day<patient.birth_date:
         raise serializers.ValidationError({'application_date':'A aplicação antecede a entrada ou nascimento do animal/lote.'})
     if command['next_dose_date'] and command['next_dose_date']<day:
         raise serializers.ValidationError({'next_dose_date':'A próxima dose não pode anteceder a aplicação.'})
+    return today
+
+
+def evaluate(user,command,lock=False,*,patient=None,item_scope=None):
+    writable(user)
+    kind=command['target_kind']
+    if patient is None:
+        patient=targets(user,{'kind':kind,'target':command['target']},lock).first()
+    if not patient:
+        raise exceptions.NotFound()
+    if patient.farm_id!=command['expected_farm']:
+        raise serializers.ValidationError({'expected_farm':'O animal/lote mudou de fazenda. Atualize a seleção.'})
+    today=validate_application_date(patient,command)
+    day=command['application_date']
     qs=ItemEstoque.objects.filter(vaccine_category_q(),organization_id=user.organization_id,ativo=True,pk=command['vaccine_item'])
+    if item_scope is not None:
+        qs=qs.filter(item_scope)
     if lock:
         qs=qs.select_for_update()
     item=qs.first()
@@ -216,8 +225,14 @@ def confirm(user,token):
         raise Conflict() from error
     if fingerprint(internal)!=intent['digest']:
         raise Conflict()
+    return record_application(user,command,public,patient,item,taken,cost)
+
+
+def record_application(user,command,public,patient,item,taken,cost,*,metadata=None):
+    vaccine_name=item.nome if item else command['vaccine_name']
+    inventory_unit=item.unidade_medida if item else None
     record=VaccinationRecord.objects.create(farm=patient.farm,species=patient.species,animal=patient if command['target_kind']=='animal' else None,
-        batch=patient if command['target_kind']=='batch' else None,vaccine_name=item.nome[:100],vaccine_item=item,
+        batch=patient if command['target_kind']=='batch' else None,vaccine_name=vaccine_name[:100],vaccine_item=item,
         application_date=command['application_date'],next_dose_date=command['next_dose_date'],dose_type=command['dose_type'],dosage_ml=command['dosage_ml'],
         batch_number=taken[0][0].numero_lote if len(taken)==1 and len(taken[0][0].numero_lote)<=50 else '',applicator=command['applicator'],notes=command['notes'],inventory_cost_snapshot=cost)
     movements=[]
@@ -229,7 +244,7 @@ def confirm(user,token):
     remember_operator_record(user,record)
     HistoricoEvento.objects.create(farm=patient.farm,matriz=patient if command['target_kind']=='animal' else None,lote=patient if command['target_kind']=='batch' else None,
         tipo_evento='Vacinação' if command['target_kind']=='animal' else 'Vacinação de Lote',data_evento=command['application_date'],
-        descricao=f'{item.nome}: {public["target"]["label"]}',metadata={'vaccination_record_id':str(record.pk),'vaccine_item_id':str(item.pk),
+        descricao=f'{vaccine_name}: {public["target"]["label"]}',metadata={'vaccination_record_id':str(record.pk),'vaccine_item_id':str(item.pk) if item else None,
             'responsible_id':str(user.pk),'animal_count':public['target']['head_count'],'dosage_ml':public['dosage_ml'],
-            'inventory_quantity':public['inventory_quantity'],'inventory_unit':item.unidade_medida,'lots':public['lots'],'movements':movements})
-    return {'id':str(record.pk),'inventory_quantity':public['inventory_quantity'],'inventory_unit':item.unidade_medida}
+            'inventory_quantity':public['inventory_quantity'],'inventory_unit':inventory_unit,'lots':public['lots'],'movements':movements,**(metadata or {})})
+    return {'id':str(record.pk),'inventory_quantity':public['inventory_quantity'],'inventory_unit':inventory_unit}

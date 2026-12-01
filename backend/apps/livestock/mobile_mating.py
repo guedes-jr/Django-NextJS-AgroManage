@@ -34,10 +34,17 @@ class Input(Strict):
     notes = serializers.CharField(max_length=2000, allow_blank=True, default='')
     semen_lot = serializers.UUIDField(required=False)
     semen_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"), required=False)
+    semen_dose_cost = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"), required=False)
+    inseminator = serializers.CharField(max_length=100, required=False)
+    resolve_iatf = serializers.BooleanField(required=False)
 
     def validate(self, attrs):
         natural = attrs['mating_type'] == 'natural'
         lot = attrs.get("semen_lot")
+        if "semen_dose_cost" in attrs and (natural or lot):
+            raise serializers.ValidationError({"semen_dose_cost": "O custo da dose é informado para serviço terceirizado."})
+        if natural and "inseminator" in attrs:
+            raise serializers.ValidationError({"inseminator": "Informe o inseminador apenas para IA ou IATF."})
         if bool(lot) != bool(attrs.get("semen_quantity")) or natural and lot:
             raise serializers.ValidationError({"semen_lot": "Informe lote e quantidade somente para IA ou IATF."})
         if natural and (not attrs['sire'] or not attrs['expected_sire_farm'] or not attrs['sire_version'] or attrs['sire_info']):
@@ -97,6 +104,8 @@ def sires(user, search='', production=None):
 
 def evaluate(user, animal_id, params, command, lock=False):
     animal = target(user, animal_id, params, lock)
+    if animal.cattle_purpose != "dairy" and {"semen_dose_cost", "inseminator", "resolve_iatf"} & command.keys():
+        raise serializers.ValidationError("Os dados da inseminação estão disponíveis na reprodução leiteira.")
     if animal.farm_id != command['expected_farm'] or animal.updated_at != command['animal_version']:
         raise Conflict()
     day = command['mating_date']
@@ -117,9 +126,15 @@ def evaluate(user, animal_id, params, command, lock=False):
     from .models import CattleAnimalProfile
     lot = semen_stock(user, params, command, lock) if command.get("semen_lot") else None
     profile = CattleAnimalProfile.objects.filter(animal=animal).only('is_lactating', 'updated_at').first()
+    mating_type = command["mating_type"]
+    if mating_type == "ai" and command.get("resolve_iatf"):
+        from .cattle_operations import pending_dairy_protocol_steps
+
+        if pending_dairy_protocol_steps().filter(run__animal=animal, run__start_date__lte=day).exists():
+            mating_type = "iatf"
     public = {'animal': animal_data(animal), 'sire': animal_data(sire) if sire else None,
               'expected_birth_date': str(day + timedelta(days=283)),
-              'mating_date': str(day), 'mating_type': command['mating_type']}
+              'mating_date': str(day), 'mating_type': mating_type}
     if lot:
         public["semen_stock"] = {"lot": str(lot.pk), "item": lot.item.nome, "number": lot.numero_lote,
                                  "quantity": str(command["semen_quantity"]), "unit": lot.item.unidade_medida}
@@ -155,7 +170,7 @@ def semen_stock(user, params, command, lock):
 
 
 def canonical(command):
-    return {key: (value.astimezone(datetime_timezone.utc).isoformat() if isinstance(value, datetime) else value.isoformat() if hasattr(value, 'isoformat') else str(value)) if value is not None else None for key, value in command.items()}
+    return {key: (value.astimezone(datetime_timezone.utc).isoformat() if isinstance(value, datetime) else value.isoformat() if hasattr(value, 'isoformat') else str(value)) if value is not None and not isinstance(value, bool) else value for key, value in command.items()}
 
 
 def preview(user, animal_id, params, command):
@@ -190,7 +205,7 @@ def confirm(user, animal_id, params, token):
     cattle_profile(animal)
     sire_info = f"{lot.item.nome} · {lot.numero_lote}"[:100] if lot else command['sire_info']
     record = Mating.objects.create(female=animal, sire=sire, sire_info=sire_info, mating_date=command['mating_date'],
-        mating_type=command['mating_type'], expected_birth_date=public['expected_birth_date'],
+        mating_type=public['mating_type'], expected_birth_date=public['expected_birth_date'],
         expected_diagnosis_date=command['expected_diagnosis_date'], notes=command['notes'], status='pending_dg')
     remember_operator_record(user, record)
     animal.previous_phase = animal.reproductive_status
@@ -205,9 +220,18 @@ def confirm(user, animal_id, params, token):
                                responsavel=user, farm=animal.farm, destino="Reprodução bovina", observacao=marker)
         movement = MovimentacaoEstoque.objects.get(lote=lot, observacao=marker)
         public["semen_stock"]["movement"] = str(movement.pk)
+    description = f'Tipo: {record.get_mating_type_display()} | Reprodutor: {sire_info or sire.identifier}'
+    if inseminator := command.get("inseminator"):
+        description += f" | Inseminador: {inseminator}"
     HistoricoEvento.objects.create(farm=animal.farm, matriz=animal, tipo_evento='Cobertura', data_evento=command['mating_date'],
-        descricao=f'Tipo: {record.get_mating_type_display()} | Reprodutor: {sire_info or sire.identifier}',
+        descricao=description,
         metadata={'mating_id': str(record.pk), 'mating_type': record.mating_type, 'sire_id': str(sire.pk) if sire else None,
                   'sire_info': sire_info, 'expected_birth_date': public['expected_birth_date'], 'responsible_id': str(user.pk),
+                  **({"semen_dose_cost": str(command["semen_dose_cost"])} if "semen_dose_cost" in command else {}),
+                  **({"inseminator": inseminator} if inseminator else {}),
                   **({"semen_stock": public["semen_stock"]} if lot else {})})
+    if command.get("resolve_iatf") and record.mating_type == "iatf":
+        from .dairy_protocol_stage import link_insemination
+
+        link_insemination(user, animal, record)
     return {'id': str(record.pk), 'animal': str(animal.pk), 'status': 'coberta', 'expected_birth_date': public['expected_birth_date']}

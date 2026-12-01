@@ -83,6 +83,56 @@ test('cattle reproduction forms reuse the swine modal while preserving dates and
   assert.equal(saved, 1);
 });
 
+test('dairy mating offers two methods and only the fields for the selected semen source', async () => {
+  const saves = [];
+  const app = load('cattle/dairy/DairyMating.tsx', {
+    './dairyLabels': { localToday: () => '2026-11-30' },
+    '@/services/cattleService': { cattleService: {
+      action: async (...values) => saves.push(values),
+      registerDairyInsemination: async (...values) => saves.push(values),
+    } },
+  });
+  const props = { animal: { id: 'cow', farm: 'farm' }, inline: true, canUseStock: true, onClose() {}, onSaved() {} };
+  const modal = app.render('DairyMating', props);
+  const visible = values => modal.props.fields.filter(field => !field.showIf || field.showIf(values)).map(field => field.name);
+  assert.deepEqual(Array.from(modal.props.fields[0].options, option => option.value), ['ai', 'natural']);
+  assert.deepEqual(Array.from(visible({})), ['mating_type']);
+  assert.ok(visible({ mating_type: 'ai', semen_origin: 'external' }).includes('semen_dose_cost'));
+  const stock = visible({ mating_type: 'ai', semen_origin: 'stock' });
+  assert.ok(stock.includes('semen_lot') && stock.includes('inseminator') && !stock.includes('semen_dose_cost'));
+  const natural = visible({ mating_type: 'natural', semen_origin: 'stock' });
+  assert.deepEqual(Array.from(natural), ['mating_type', 'mating_date', 'bull']);
+  await modal.props.onConfirm({ mating_type: 'natural', mating_date: '2026-11-30', bull: 'Touro 27' });
+  assert.equal(saves[0][3].sire_info, 'Touro 27');
+  await modal.props.onConfirm({ mating_type: 'ai', mating_date: '2026-11-30', sire_info: 'Lote X', semen_dose_cost: '35.00' });
+  assert.equal(saves[1][2].semen_dose_cost, '35.00');
+});
+
+
+test('guided IATF stage sends the selected outcome with its date and fields', async () => {
+  const saved = [];
+  const app = load('cattle/dairy/DairyProtocolStage.tsx', {
+    './dairyLabels': { localToday: () => '2026-11-30', day: date => date },
+    '@/services/dairyReproductionService': { dairyReproduction: { protocolStage: async (...values) => saved.push(values) } },
+  });
+  const modal = app.render('DairyProtocolStage', {
+    animal: { id: 'cow', farm: 'farm' },
+    stage: { step: 'stage', date: '2026-11-30', start_date: '2026-11-22', title: 'Retirada do dispositivo (D8)' },
+    inline: true, onClose() {}, onSaved() {},
+  });
+  assert.equal(modal.props.title, 'Retirada do dispositivo (D8)');
+  assert.equal(modal.props.confirmWhen({}), false);
+  const visible = outcome => Array.from(modal.props.fields.filter(field => !field.showIf || field.showIf({ outcome })), field => field.name);
+  assert.deepEqual(visible('done'), ['outcome', 'performed_date', 'cost']);
+  assert.deepEqual(visible('rescheduled'), ['outcome', 'reschedule_date', 'notes']);
+  await modal.props.onConfirm({ outcome: 'done', performed_date: '2026-11-30', cost: '20.50' });
+  await modal.props.onConfirm({ outcome: 'rescheduled', reschedule_date: '2026-12-02', notes: 'Equipe indisponível' });
+  assert.equal(saved[0][2].cost, '20.50');
+  assert.equal(saved[1][2].expected_date, '2026-11-30');
+  assert.equal(saved[1][2].date, '2026-12-02');
+  assert.equal(saved[1][2].notes, 'Equipe indisponível');
+  assert.equal(saved[1][2].cost, undefined);
+});
 
 test('complete animal registration keeps sections and uses reproduction modal presentation', () => {
   const app = load('cattle/CattleReproductionForm.tsx');
@@ -280,6 +330,26 @@ test('guided launch allows switching procedures on the same animal until a reque
   assert.deepEqual(actions, [['mating', 'a']]);
 });
 
+test('the named protocol stage passes its schedule to the guided launch form', () => {
+  const app = load('cattle/dairy/DairyLaunch.tsx', {
+    './DairyHerd': { eligibleFor: () => true },
+    './dairyLabels': { localToday: () => '2026-11-30', day: value => value, actionLabel: action => action,
+      actionHint: () => '', situationLabel: value => value, stepLabel: step => step.title, stepWhen: step => step.date },
+  });
+  const cow = { id: 'a', identifier: 'A', farm: 'one', category: 'Vaca', situation: 'in_protocol', dim: null, gestation_days: null };
+  const nextStep = { kind: 'protocol_step', step: 'step-2', date: '2026-11-30', title: 'Retirada do dispositivo (D8)' };
+  app.seed([[cow], { ...cow, next_step: nextStep, actions: { primary: 'protocol_step', items: ['protocol_step', 'mating'] } }]);
+  let selected;
+  const props = { refresh: 0, canWrite: true, onAction: (action, animal) => { selected = { action, nextStep: animal.nextStep }; } };
+  const tile = all(app.render('DairyLaunch', props), node => node.props?.['data-procedure'] === 'protocol_step')[0];
+  assert.equal(all(tile, node => node.type === 'strong')[0].props.children, nextStep.title);
+  tile.props.onClick();
+  assert.deepEqual(selected, { action: 'protocol_step', nextStep });
+  const form = { type: 'stage-test-form' };
+  const panel = all(app.render('DairyLaunch', { ...props, procedureForm: form }), node => node.props?.['aria-labelledby'] === 'dairy-launch-2')[0];
+  assert.equal(all(panel, node => node.type === 'stage-test-form').length, 1);
+});
+
 test('collective drafting can switch to another shared procedure for the same animals', () => {
   const herd = load('cattle/dairy/DairyHerd.tsx');
   const app = load('cattle/dairy/DairyLaunch.tsx', {
@@ -342,4 +412,35 @@ test('leaving a collective dairy launch closes the group draft', () => {
   const summary = all(render(), node => node.props?.role === 'tab' && node.props.children.includes('Resumo'))[0];
   summary.props.onClick();
   assert.equal(find(render(), 'DairyGroupProcedure').length, 0);
+});
+
+test('dairy vaccination adds a row and submits each vaccine with its own dosage', async () => {
+  const commands = [];
+  const app = load('cattle/dairy/DairyVaccination.tsx', {
+    './dairyLabels': { localToday: () => '2026-11-30' },
+    '@/services/dairyReproductionService': {
+      dairyVaccineDoseTypes: ['unica', 'reforco'],
+      dairyReproduction: { vaccinate: async (...args) => commands.push(args) },
+    },
+  }, { crypto: { randomUUID: () => 'request-1' } });
+  const props = {
+    animal: { id: 'cow-1', farm: 'farm-1', identifier: '001' }, inline: true, onClose() {}, onSaved() {},
+  };
+  const render = () => app.render('DairyVaccination', props);
+  const rows = tree => all(tree, node => node.type === 'fieldset');
+
+  const initial = render();
+  assert.equal(rows(initial).length, 1);
+  all(initial, node => node.type === 'button' && [node.props.children].flat().includes('Adicionar vacina'))[0].props.onClick();
+  assert.equal(rows(render()).length, 2);
+
+  app.seed(['request-1', '2026-11-30', '', [
+    { key: 0, vaccine: 'a', name: '', dose: '2.50', type: 'reforco' },
+    { key: 1, vaccine: 'b', name: '', dose: '0.75', type: 'unica' },
+  ]]);
+  await all(render(), node => node.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'cow-1');
+  assert.deepEqual(Array.from(commands[0][2].doses, row => [row.vaccine_item, row.dosage_ml, row.dose_type]),
+    [['a', '2.50', 'reforco'], ['b', '0.75', 'unica']]);
 });

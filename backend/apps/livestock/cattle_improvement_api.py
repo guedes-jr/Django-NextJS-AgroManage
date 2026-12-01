@@ -170,6 +170,9 @@ class CattleOperationsView(APIView):
                 day = serializers.DateField(validators=[past_date]).run_validation(request.query_params.get("date", str(timezone.localdate())))
                 rows = rows.filter(segment_items_q(Segmento.PECUARIA_LEITEIRA, prefix="item__"),
                                    Q(data_validade__isnull=True) | Q(data_validade__gte=day), data_entrada__lte=day)
+                search = serializers.CharField(max_length=100, allow_blank=True).run_validation(request.query_params.get("search", ""))
+                if search:
+                    rows = rows.filter(Q(item__nome__icontains=search) | Q(numero_lote__icontains=search))
             return self.page(request, rows, lambda row: {"id": row.pk, "label": f"{row.item.nome} · {row.numero_lote or 'Sem número'} · {row.quantidade_atual} {row.item.unidade_medida}", "unit": row.item.unidade_medida, "expiry": row.data_validade, "balance": row.quantidade_atual, "withdrawal_days": row.item.carencia_dias or 0})
         if kind in {"milk-trends", "costs"}:
             query = Period(data=request.query_params)

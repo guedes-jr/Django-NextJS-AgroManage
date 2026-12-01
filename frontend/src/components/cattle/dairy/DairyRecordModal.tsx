@@ -8,11 +8,12 @@ import { cattleError, cattleService, type CattleHistory } from "@/services/cattl
 import { dairyReproduction, type DairyAction, type DairyRecord } from "@/services/dairyReproductionService";
 import { actionHint, actionLabel, day, localToday, number, situationLabel, situationTone, stepLabel, stepWhen } from "./dairyLabels";
 import { actionIcons } from "./DairyLaunch";
+import type { DairyAnimalRef } from "./DairyReproduction";
 import styles from "./dairy-reproduction.module.css";
 
 export function DairyRecordModal({ animalId, refresh, canWrite, onClose, onAction }: {
   animalId: string; refresh: number; canWrite: boolean; onClose: () => void;
-  onAction: (action: DairyAction, animal: { id: string; farm: string; identifier: string; run?: string }) => void;
+  onAction: (action: DairyAction, animal: DairyAnimalRef) => void;
 }) {
   const { language, t } = useOrganizationLocale();
   const [record, setRecord] = useState<DairyRecord | null>(null);
@@ -90,7 +91,7 @@ export function DairyRecordModal({ animalId, refresh, canWrite, onClose, onActio
       <section className={styles.panel}><div className={styles.panelTitle}><h2>{t("dairyRepro.record.notes")}</h2></div><p className={styles.muted}>{record.notes || t("dairyRepro.record.notesEmpty")}</p></section>
       {canWrite && record.actions.items.length > 0 && <section className={`${styles.panel} ${styles.noPrint}`}><div className={styles.panelTitle}><h2>{t("dairyRepro.record.actions")}</h2></div>
         <div className={styles.actions}>{record.actions.items.map(action => <button key={action} type="button" className={`${styles.action}${record.actions.primary === action ? ` ${styles.primary}` : ""}`}
-          onClick={() => onAction(action, { id: record.id, farm: record.farm, identifier: record.identifier, run: record.next_step?.run })}>
+          onClick={() => onAction(action, { id: record.id, farm: record.farm, identifier: record.identifier, nextStep: record.next_step })}>
           {record.actions.primary === action && <em>{t("dairyRepro.nextStepBadge")}</em>}
           <span className={styles.actionIcon} aria-hidden="true">{actionIcons[action]}</span><span><strong>{actionLabel(action, t)}</strong><span>{actionHint(action, t)}</span></span>
         </button>)}</div></section>}

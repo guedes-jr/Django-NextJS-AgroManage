@@ -654,6 +654,12 @@
   gap: 0 1rem;
 }
 
+@media (min-width: 1200px) {
+  .repro-fields-grid[data-columns="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* ─── Buttons ────────────────────────────────────────────────────────────── */
 
 .repro-btn-primary {

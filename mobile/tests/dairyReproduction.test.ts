@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {addDays,dairySummarySchema,dryOffInputSchema,ensureDairyRecord,dairyRecordSchema,saleInputSchema,cullInputSchema} from '../src/features/cattle/dairyReproductionContracts';
+import {addDays,dairySummarySchema,dryOffInputSchema,dairyVaccinationInputSchema,dairyProtocolStageInputSchema,ensureDairyRecord,dairyRecordSchema,saleInputSchema,cullInputSchema} from '../src/features/cattle/dairyReproductionContracts';
 import {dairyReproductionMessages,fill} from '../src/features/cattle/dairyReproductionMessages';
 
 const id='00000000-0000-4000-8000-000000000001',lot='00000000-0000-4000-8000-000000000002';
 const index={value:'55.0',goal:'55',direction:'min',status:'met',sample:4};
+
+test('stage outcomes associate cost with execution and notes with a changed date',()=>{
+ const base={step:id,date:'2026-11-30',expected_date:'2026-11-30'};
+ assert.equal(dairyProtocolStageInputSchema.safeParse({...base,outcome:'done',cost:'20.50'}).success,true);
+ assert.equal(dairyProtocolStageInputSchema.safeParse({...base,outcome:'done',cost:'-1.00'}).success,false);
+ assert.equal(dairyProtocolStageInputSchema.safeParse({...base,outcome:'rescheduled',notes:''}).success,false);
+ const rescheduled={...base,date:'2026-12-01',outcome:'rescheduled',notes:'Equipe indisponível'};
+ assert.equal(dairyProtocolStageInputSchema.safeParse(rescheduled).success,true);
+ assert.equal(dairyProtocolStageInputSchema.safeParse({...rescheduled,cost:'20.50'}).success,false);
+});
 
 test('dry-off with medication needs lot and quantity together and a withdrawal not before the dry-off',()=>{
  const base={date:'2026-11-29',notes:'Secagem',inventory_lot:null,inventory_quantity:null,milk_withdrawal_until:null,meat_withdrawal_until:null};
@@ -50,4 +60,14 @@ test('individual sale needs buyer and a value, cull needs a known reason',()=>{
  assert.equal(saleInputSchema.safeParse({...sale,due_date:'2026-11-28'}).success,false);
  assert.equal(cullInputSchema.safeParse({date:'2026-11-29',reason:'reproductive',notes:''}).success,true);
  assert.equal(cullInputSchema.safeParse({date:'2026-11-29',reason:'sold',notes:''}).success,false);
+});
+
+test('dairy vaccination accepts separate doses in one request and rejects duplicate or invalid rows',()=>{
+ const a={vaccine_item:id,vaccine_name:'',dosage_ml:'2.50',dose_type:'reforco'};
+ const b={vaccine_item:lot,vaccine_name:'',dosage_ml:'0.75',dose_type:'unica'};
+ const input={request_key:id,application_date:'2026-11-30',notes:'',doses:[a,b]};
+ assert.deepEqual(dairyVaccinationInputSchema.parse(input).doses.map(row=>row.dosage_ml),['2.50','0.75']);
+ assert.equal(dairyVaccinationInputSchema.safeParse({...input,doses:[a,a]}).success,false);
+ assert.equal(dairyVaccinationInputSchema.safeParse({...input,doses:[a,{...b,dosage_ml:'0'}]}).success,false);
+ assert.equal(dairyVaccinationInputSchema.safeParse({...input,doses:[a,{...b,vaccine_item:null,vaccine_name:'Vacina externa',dosage_ml:null}]}).success,true);
 });

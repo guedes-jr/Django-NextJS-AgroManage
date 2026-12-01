@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X, Loader2, Plus, Trash2 } from "lucide-react";
 import "./reproducao.css";
 import { scrollToReproductionStep } from "./scrollToReproductionStep";
@@ -11,7 +11,9 @@ export interface ModalField {
   label: string;
   type: "text" | "date" | "time" | "number" | "select" | "textarea" | "hidden" | "inventory-list";
   placeholder?: string;
+  hint?: string;
   choices?: boolean;
+  autocomplete?: { invalidOptionMessage: string };
   options?: { value: string; label: string }[];
   required?: boolean;
   maxLength?: number;
@@ -36,6 +38,9 @@ interface ReproducaoModalProps {
   inline?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onConfirm?: (data: Record<string, string>) => Promise<void>;
+  onFieldChange?: (name: string, value: string) => void;
+  fieldColumns?: 4;
+  confirmWhen?: (values: Record<string, string>) => boolean;
 }
 
 export function ReproducaoModal({ open, ...props }: ReproducaoModalProps) {
@@ -52,11 +57,15 @@ function ReproducaoForm({
   inline = false,
   onConfirm,
   onBusyChange,
+  onFieldChange,
+  fieldColumns,
+  confirmWhen,
 }: Omit<ReproducaoModalProps, "open">) {
   const [loading, setLoading] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const lastChoice = useRef<string | null>(null);
   const { language, t } = useOrganizationLocale();
   const formValues = {
@@ -66,6 +75,7 @@ function ReproducaoForm({
 
   const handleFieldChange = (name: string, val: string) => {
     setEdits((prev) => ({ ...prev, [name]: val }));
+    onFieldChange?.(name, val);
   };
 
   const selectOption = (name: string, value: string) => {
@@ -112,15 +122,22 @@ function ReproducaoForm({
   };
 
   const visibleFields = fields.filter((f) => !f.showIf || f.showIf(formValues));
+  const canConfirm = !confirmWhen || confirmWhen(formValues);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!onConfirm || loading) return;
+    if (!onConfirm || loading || !canConfirm) return;
     
     const data: Record<string, string> = {};
     visibleFields.forEach((f) => {
-      data[f.name] = formValues[f.name] || "";
+      const value = formValues[f.name] || "";
+      data[f.name] = f.autocomplete ? f.options?.find(option => option.label === value)?.value || "" : value;
     });
+    const invalidAutocomplete = visibleFields.find(field => field.autocomplete && field.required && !data[field.name]);
+    if (invalidAutocomplete?.autocomplete) {
+      setSubmitError(invalidAutocomplete.autocomplete.invalidOptionMessage);
+      return;
+    }
 
     setLoading(true);
     onBusyChange?.(true);
@@ -160,7 +177,7 @@ function ReproducaoForm({
 
         <form onSubmit={handleSubmit}>
           <div className="repro-modal-body">
-            <div className="repro-fields-grid">
+            <div className="repro-fields-grid" data-columns={fieldColumns}>
               {visibleFields.map((field) => {
                 const isDecimalMask = typeof field.decimalMask === "function"
                   ? field.decimalMask(formValues)
@@ -234,6 +251,19 @@ function ReproducaoForm({
                         <span>{option.label}</span>
                       </label>)}
                     </div>
+                  ) : field.autocomplete ? (
+                    <>
+                      <input id={`modal-${field.name}`} list={`${listId}-${field.name}`} autoComplete="off"
+                        placeholder={field.placeholder} value={formValues[field.name] ?? ""} required={field.required}
+                        disabled={loading || field.disabled} onChange={event => {
+                          const value = event.target.value;
+                          if (field.options?.some(option => option.label === value)) selectOption(field.name, value);
+                          else handleFieldChange(field.name, value);
+                        }}/>
+                      <datalist id={`${listId}-${field.name}`}>
+                        {field.options?.map(option => <option key={option.value} value={option.label}/>)}
+                      </datalist>
+                    </>
                   ) : field.type === "select" ? (
                     <select 
                       id={`modal-${field.name}`} 
@@ -257,6 +287,7 @@ function ReproducaoForm({
                       name={field.name}
                       maxLength={field.maxLength}
                       placeholder={field.placeholder}
+                      aria-describedby={field.hint ? `modal-hint-${field.name}` : undefined}
                       required={field.required}
                       disabled={loading || field.disabled}
                       value={formValues[field.name] ?? ""}
@@ -271,6 +302,7 @@ function ReproducaoForm({
                       type={isDecimalMask ? "text" : field.type}
                       inputMode={isDecimalMask ? "decimal" : undefined}
                       placeholder={field.placeholder}
+                      aria-describedby={field.hint ? `modal-hint-${field.name}` : undefined}
                       required={field.required}
                       min={field.min}
                       max={field.max}
@@ -281,6 +313,7 @@ function ReproducaoForm({
                       onBlur={(e) => { if (isDecimalMask) handleFieldChange(field.name, formatDecimalInput(e.target.value)); }}
                     />
                   )}
+                  {field.hint && <small id={`modal-hint-${field.name}`} className="text-body-secondary">{field.hint}</small>}
                 </div>
               );
               })}
@@ -296,10 +329,10 @@ function ReproducaoForm({
             <button type="button" className="repro-btn-secondary" onClick={onClose} disabled={loading}>
               {t("reproduction.cancel")}
             </button>
-            <button type="submit" className="repro-btn-primary" disabled={loading}>
+            {canConfirm && <button type="submit" className="repro-btn-primary" disabled={loading}>
               {loading ? <Loader2 size={16} className="spinner" /> : null}
               {loading ? t("reproduction.saving") : confirmLabel ?? t("reproduction.save")}
-            </button>
+            </button>}
           </div>
         </form>
       </div>

@@ -119,6 +119,25 @@ def cattle_cost_report(organization, *, start, end, farm=None, batch=None, purpo
     for row in limited(protocol_steps):
         add("semen", row.pk, row.executed_date, row.inventory_lot.item.nome, row.inventory_cost_snapshot, row.inventory_movement_id)
     from .models import HistoricoEvento
+    external_semen = HistoricoEvento.objects.filter(
+        farm__organization=organization, matriz__in=animals, tipo_evento="Cobertura",
+        data_evento__range=(start, end), metadata__semen_dose_cost__isnull=False,
+    )
+    if farm:
+        external_semen = external_semen.filter(farm_id=farm)
+    for row in limited(external_semen):
+        add("semen", row.pk, row.data_evento, f"Inseminação · {row.metadata['sire_info']}",
+            Decimal(row.metadata["semen_dose_cost"]), row.metadata["mating_id"])
+    from .dairy_protocol_stage import STAGE_EVENT
+    stage_costs = HistoricoEvento.objects.filter(
+        farm__organization=organization, matriz__in=animals, tipo_evento=STAGE_EVENT,
+        data_evento__range=(start, end), metadata__stage_cost__isnull=False,
+    )
+    if farm:
+        stage_costs = stage_costs.filter(farm_id=farm)
+    for row in limited(stage_costs):
+        add("semen", row.pk, row.data_evento, row.metadata["stage_title"],
+            Decimal(row.metadata["stage_cost"]), row.metadata["step_id"])
     history=HistoricoEvento.objects.filter(lote__in=batches, tipo_evento="Sanidade de Lote Bovino", data_evento__range=(start,end))
     if native:history=history.filter(farm_id=F('lote__farm_id'))
     for row in limited(history):
