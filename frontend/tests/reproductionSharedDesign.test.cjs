@@ -6,19 +6,19 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function load(file, modules = {}) {
+function load(file, modules = {}, globals = {}) {
   const state = [];
   let cursor = 0;
   const exports = {};
   const source = fs.readFileSync(path.join(__dirname, '../src/components', file), 'utf8');
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, {
-    exports, console,
+    exports, console, ...globals,
     require(name) {
       if (Object.hasOwn(modules, name)) return modules[name];
       if (name === '@/lib/locale') return locale;
       if (name === 'react') return {
         useState(initial) { const i = cursor++; if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial; return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; }]; },
-        useMemo: callback => callback(), useCallback: callback => callback, useEffect() {}, useRef: initial => ({ current: initial }),
+        useMemo: callback => callback(), useCallback: callback => callback, useEffect() {}, useRef: initial => ({ current: initial }), useId: () => "test-select",
       };
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'fragment' };
       if (name === 'next/image') return { default: 'image' };
@@ -148,7 +148,7 @@ test('guided dairy launch offers only group procedures that all selected animals
   const heifer = { ...cow, id: 'b', identifier: 'B', category: 'Novilha', is_lactating: false, situation: 'dry_pregnant' };
   const calls = [];
   const props = { farm: '', refresh: 0, canWrite: true, manager: true, onGroup: (mode, rows) => calls.push([mode, ...rows.map(row => row.id)]) };
-  app.seed(['', 1, null, null, [cow, heifer]]);
+  app.seed([[cow, heifer]]);
   let tree = app.render('DairyLaunch', props);
   let buttons = all(tree, node => node.type === 'button' && node.props?.['data-active'] === false);
   assert.equal(buttons.length, 1);
@@ -156,7 +156,7 @@ test('guided dairy launch offers only group procedures that all selected animals
   assert.deepEqual(calls, [['birth', 'a', 'b']]);
   assert.ok(all(tree, node => node.type === 'p' && String(node.props?.children).includes('situações diferentes')).length);
 
-  app.seed(['', 1, null, null, [cow, { ...heifer, farm: 'two' }]]);
+  app.seed([[cow, { ...heifer, farm: 'two' }]]);
   tree = app.render('DairyLaunch', props);
   buttons = all(tree, node => node.type === 'button' && node.props?.['data-active'] === false);
   assert.equal(buttons.length, 0);
@@ -173,4 +173,45 @@ test('dairy breeding form exposes stock fields for the stock source only', () =>
   assert.equal(fields.semen_lot.showIf({ operation: 'ai', semen_origin: 'stock' }), true);
   assert.equal(fields.semen_lot.showIf({ operation: 'natural', semen_origin: 'stock' }), false);
   assert.equal(fields.sire_info.showIf({ operation: 'ai', semen_origin: 'stock' }), false);
+});
+
+test('dairy autocomplete drops stale suggestions and selects a unique match by keyboard', () => {
+  const app = load('cattle/dairy/DairyAnimalSelect.tsx', { './dairyLabels': { situationLabel: situation => situation } });
+  const estrela = { id: 'a', identifier: '001', name: 'Estrela', farm_name: 'Boa Vista', situation: 'ready' };
+  const amora = { ...estrela, id: 'b', identifier: '002', name: 'Amora' };
+  const searchResult = (query, row) => ({ key: JSON.stringify(['farm', query, 1, 0, 'pt-BR']), rows: [row], count: 1 });
+  const picks = [];
+  const props = { farm: 'farm', refresh: 0, selected: [estrela], locked: false, onToggle: row => picks.push(row.id) };
+  const render = () => app.render('DairyAnimalSelect', props);
+  const combobox = tree => all(tree, node => node.props?.role === 'combobox')[0];
+  const options = tree => all(tree, node => node.props?.role === 'option');
+  const enter = { key: 'Enter', nativeEvent: { isComposing: false }, preventDefault() {} };
+
+  app.seed([true, 'Estrela', 1, '', searchResult('Estrela', estrela)]);
+  assert.equal(options(render())[0].props['aria-selected'], true);
+  combobox(render()).props.onChange({ target: { value: 'Amora' } });
+  assert.equal(options(render()).length, 0);
+  combobox(render()).props.onKeyDown(enter);
+  assert.deepEqual(picks, []);
+
+  app.seed([true, 'Amora', 1, '', searchResult('Amora', amora)]);
+  combobox(render()).props.onKeyDown(enter);
+  assert.deepEqual(picks, ['b']);
+  assert.equal(combobox(render()).props['aria-expanded'], false);
+});
+
+test('guided scrolling honors reduced motion and keeps the next field within view', () => {
+  const scrolls = [];
+  let reduced = false;
+  const { scrollToReproductionStep } = load('reproducao/scrollToReproductionStep.ts', {}, {
+    window: { matchMedia: () => ({ matches: reduced }) },
+  }).exports;
+  const element = { scrollIntoView: options => scrolls.push(options) };
+  scrollToReproductionStep(element);
+  reduced = true;
+  scrollToReproductionStep(element, 'nearest');
+  assert.deepEqual(scrolls.map(({ behavior, block }) => [behavior, block]), [
+    ['smooth', 'start'],
+    ['instant', 'nearest'],
+  ]);
 });

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Loader2, Plus, Trash2 } from "lucide-react";
 import "./reproducao.css";
+import { scrollToReproductionStep } from "./scrollToReproductionStep";
 import { useOrganizationLocale } from "@/lib/locale";
 
 export interface ModalField {
@@ -53,6 +54,8 @@ function ReproducaoForm({
   const [loading, setLoading] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
+  const panel = useRef<HTMLDivElement>(null);
+  const lastChoice = useRef<string | null>(null);
   const { language, t } = useOrganizationLocale();
   const formValues = {
     ...Object.fromEntries(fields.map(field => [field.name, String(field.initialValue ?? "")])),
@@ -62,6 +65,26 @@ function ReproducaoForm({
   const handleFieldChange = (name: string, val: string) => {
     setEdits((prev) => ({ ...prev, [name]: val }));
   };
+
+  const selectOption = (name: string, value: string) => {
+    if (inline && value && value !== formValues[name]) lastChoice.current = name;
+    handleFieldChange(name, value);
+  };
+
+  useEffect(() => {
+    if (inline) scrollToReproductionStep(panel.current);
+  }, [inline]);
+
+  useEffect(() => {
+    if (!lastChoice.current) return;
+    const choice = lastChoice.current;
+    lastChoice.current = null;
+    const fields = Array.from(panel.current?.querySelectorAll<HTMLElement>("[data-repro-field]") ?? []);
+    const index = fields.findIndex(field => field.dataset.reproField === choice);
+    if (index === -1) return;
+    const next = fields.slice(index + 1).find(field => field.querySelector("input:not(:disabled), select:not(:disabled), textarea:not(:disabled)"));
+    if (next) scrollToReproductionStep(next, "nearest");
+  }, [edits]);
 
   const normalizeDecimalInput = (value: string) => {
     const digits = value.replace(/\D/g, "");
@@ -120,7 +143,7 @@ function ReproducaoForm({
 
   return (
     <div className={inline ? undefined : "repro-modal-overlay"} onClick={(e) => { if (!inline && e.target === e.currentTarget && !loading) onClose(); }}>
-      <div className={inline ? "repro-modal repro-modal-inline" : "repro-modal"}>
+      <div ref={panel} className={inline ? "repro-modal repro-modal-inline" : "repro-modal"}>
         <div className="repro-modal-header">
           <div>
             <div className="repro-modal-title">{title}</div>
@@ -141,6 +164,7 @@ function ReproducaoForm({
                 return (
                 <div
                   key={field.name}
+                  data-repro-field={inline && field.type !== "hidden" ? field.name : undefined}
                   className="repro-field"
                   style={{
                     ...(field.colSpan === "full" ? { gridColumn: "1 / -1" } : {}),
@@ -202,7 +226,7 @@ function ReproducaoForm({
                     <div className="repro-choice-list" role="group" aria-labelledby={`modal-label-${field.name}`}>
                       {field.options?.map(option => <label key={option.value}>
                         <input type="radio" name={field.name} value={option.value} checked={formValues[field.name] === option.value}
-                          required={field.required} disabled={loading || field.disabled} onChange={() => handleFieldChange(field.name, option.value)}/>
+                          required={field.required} disabled={loading || field.disabled} onChange={() => selectOption(field.name, option.value)}/>
                         <span>{option.label}</span>
                       </label>)}
                     </div>
@@ -213,7 +237,7 @@ function ReproducaoForm({
                       required={field.required} 
                       disabled={loading || field.disabled}
                       value={formValues[field.name] ?? ""}
-                      onChange={(e) => handleFieldChange(field.name, isDecimalMask ? normalizeDecimalInput(e.target.value) : e.target.value)}
+                      onChange={e => selectOption(field.name, isDecimalMask ? normalizeDecimalInput(e.target.value) : e.target.value)}
                       onBlur={(e) => { if (isDecimalMask) handleFieldChange(field.name, formatDecimalInput(e.target.value)); }}
                     >
                       <option value="">{t("reproduction.select")}</option>

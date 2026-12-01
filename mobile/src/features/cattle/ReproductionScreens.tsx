@@ -2,8 +2,8 @@ import {birthMessages} from './birthMessages';
 import {matingMessages} from './matingMessages';
 import {SemenPicker,type SemenLot} from './MatingScreen';
 import {diagnosisMessages} from './diagnosisMessages';
-import {useCallback,useRef,useState} from 'react';
-import {FlatList,RefreshControl,ScrollView,Text,TextInput,View} from 'react-native';
+import {useCallback,useEffect,useRef,useState,type RefObject} from 'react';
+import {AccessibilityInfo,FlatList,RefreshControl,ScrollView,Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {isAxiosError} from 'axios';
@@ -16,7 +16,7 @@ import { AgendaButton, styles as agendaStyles, type StatusTone } from '../agenda
 import {canReadInventory} from '../inventory/contracts';
 import {colors} from '../../theme/tokens';
 import {DairyIcon} from './DairyIcon';
-import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,FilterChips,IconTile,InfoList,KpiStrip,ListFooter,ListRow,MetricGrid,ScreenIntro,SearchBar,SectionLabel,SkeletonList,mobileStyles as ms,mobileUiMessages} from '../../components/mobile';
+import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,FilterChips,IconTile,InfoList,KpiStrip,ListFooter,ListRow,MetricGrid,PickerModal,ScreenIntro,SearchBar,SectionLabel,SkeletonList,mobileStyles as ms,mobileUiMessages} from '../../components/mobile';
 import {useInfinitePages} from '../../components/mobile/useInfinitePages';
 import { AgendaShell } from '../workspace/AppShell';
 import {canReadCattle,canCreateCattle,productionSchema} from './contracts';
@@ -24,6 +24,7 @@ import {cattleMessages,cattleLabel} from './messages';
 import {AnimalHistory} from './CattleScreens';
 import {reproductionMessages} from './reproductionMessages';
 import {agendaMessages} from '../agenda/messages';
+import {calendarDay} from '../agenda/contracts';
 import {protocolMessages} from './protocolMessages';
 import type {ReproductionQuery,ReproductionAnimal} from './reproductionContracts';
 import {DairyOverview,DairyPhaseKpis,DairyRecordPanel,stepText} from './DairyReproductionParts';
@@ -33,16 +34,40 @@ type ReproductionPage=Awaited<ReturnType<ReturnType<typeof useAuth>['controller'
 function useReproductionRefresh(enabled:boolean,refetch:()=>unknown){
  useFocusEffect(useCallback(()=>{if(enabled)void refetch();},[enabled,refetch]));
 }
+function useLaunchScroll(enabled:boolean,listRef:RefObject<FlatList<ReproductionAnimal>|null>){
+ const [target,setTarget]=useState<'procedures'|'form'|null>(null);
+ const [proceduresTop,setProceduresTop]=useState<number|null>(null);
+ const [formTop,setFormTop]=useState<number|null>(null);
+ const offset=proceduresTop===null?null:target==='form'?(formTop===null?null:proceduresTop+formTop):proceduresTop;
+ useEffect(()=>{
+   if(!enabled||target===null||offset===null)return;
+   let cancelled=false;
+   let frame:number|undefined;
+   const scroll=(reduceMotion:boolean)=>{
+     if(cancelled)return;
+     frame=requestAnimationFrame(()=>{
+       listRef.current?.scrollToOffset({offset:Math.max(0,offset),animated:!reduceMotion});
+       setTarget(null);
+     });
+   };
+   void AccessibilityInfo.isReduceMotionEnabled().then(scroll,()=>scroll(false));
+   return ()=>{cancelled=true;if(frame!==undefined)cancelAnimationFrame(frame);};
+ },[enabled,target,offset,listRef]);
+ return {setTarget,setProceduresTop,setFormTop};
+}
 export function ReproductionScreen(){
  const params=useLocalSearchParams(),route=z.object({production:productionSchema,farm:z.uuid().optional()}).safeParse(params);
  const {state,controller,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=reproductionMessages[language],c=cattleMessages[language],w=workspaceMessages[language];
  const queryClient=useQueryClient();
  const production=route.success?route.data.production:'beef',farmId=route.success?route.data.farm??farm?.id:undefined;const allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
  const [group,setGroup]=useState<ReproductionQuery['group']>('all'),[search,setSearch]=useState(''),[pending,setPending]=useState(false);
+ const [animalPicker,setAnimalPicker]=useState(false);
  const [mode,setMode]=useState<'summary'|'launch'|'browse'>('summary');
  const dairy=production==='dairy';
  const summary=dairy&&mode==='summary';
  const launching=dairy&&mode==='launch';
+ const listRef=useRef<FlatList<ReproductionAnimal>>(null);
+ const launchScroll=useLaunchScroll(launching&&!animalPicker,listRef);
  const writer=state.status==='signedIn'&&canCreateCattle(state.session.user);
  const manager=state.status==='signedIn'&&['admin','manager'].includes(state.session.user.access.role);
  const base={production,farm:farmId,group,search,...(production==='dairy'&&pending?{pending:true}:{})};
@@ -54,11 +79,13 @@ export function ReproductionScreen(){
    queryFn:({signal})=>Promise.all((['overdue','next_45_days'] as const).map(period=>controller.dairyReproductionAgenda(farmId,period,signal,visibleAgendaPages[period]))),
  });
  const {refetch:refreshAgenda}=agenda;
- const list=useInfinitePages<ReproductionAnimal>({queryKey:['cattle-reproduction','infinite',base],enabled:allowed,fetchPage:(page,signal)=>controller.reproductionPage({...base,page},signal)});
+ const listEnabled=allowed&&(!launching||animalPicker);
+ const list=useInfinitePages<ReproductionAnimal>({queryKey:['cattle-reproduction','infinite',base],enabled:listEnabled,fetchPage:(page,signal)=>controller.reproductionPage({...base,page},signal)});
  const {refetch}=list;
- useReproductionRefresh(allowed,refetch);
+ useReproductionRefresh(listEnabled,refetch);
  useReproductionRefresh(allowed&&summary,refreshAgenda);
  const first=list.data?.pages[0] as ReproductionPage|undefined;
+ const phaseOptions=first&&[{value:'all' as const,label:t.all},...first.groups.map(value=>({value,label:t.groups[value]??value,count:first.summary[value]}))];
  const diagnosis=diagnosisMessages[language];
  const [groupMode,setGroupMode]=useState<'diagnosis'|'dry_off'|'birth'|'mating'|null>(null);
  const groupLabel=(procedure:NonNullable<typeof groupMode>)=>procedure==='diagnosis'
@@ -93,7 +120,7 @@ export function ReproductionScreen(){
  };
  const selectMode=(value:typeof mode,phase:ReproductionQuery['group']='all')=>{
    if(lock.current||mode===value)return;
-   resetSelection();setGroup(phase);setSearch('');setPending(false);setMode(value);
+   resetSelection();launchScroll.setTarget(null);setAnimalPicker(false);setGroup(phase);setSearch('');setPending(false);setMode(value);
  };
  const selectGroup=(value:ReproductionQuery['group'])=>{
    if(lock.current||group===value)return;
@@ -116,10 +143,11 @@ export function ReproductionScreen(){
  const openAnimal=(animal:ReproductionAnimal)=>router.push({pathname:'/cattle/[production]/reproduction-detail',
    params:{production,id:animal.id,farm:animal.farm,...(launching?{launch:'1'}:{})}});
  const toggleAnimal=(animal:ReproductionAnimal)=>{
-   setGroupMode(null);setBirths({});setMessage('');
+   setGroupMode(null);launchScroll.setFormTop(null);setBirths({});setMessage('');
    setSelected(selection.some(item=>item.id===animal.id)?selection.filter(item=>item.id!==animal.id):[...selection,animal]);
  };
- const day=draftDate??first?.today??'';
+ const today=first?.today??calendarDay();
+ const day=draftDate??today;
  const saveGroup=async()=>{
    const farm=selection[0]?.farm;
    if(lock.current||!groupEnabled||!groupMode||!farm||!sameFarm||selection.length<2||!ready)return;
@@ -151,7 +179,7 @@ export function ReproductionScreen(){
                  calf_gender:birth.outcome==='alive'?birth.gender:null};
              })}:{})},true);
        if(!('preview_token' in response))throw Error('diagnosis preview');
-       setDraftDate(day);setReview(response);
+       setDraftDate(day);setReview(response);launchScroll.setTarget('form');
      }
    }catch(error){
      const status=isAxiosError(error)?error.response?.status:undefined;
@@ -226,9 +254,13 @@ export function ReproductionScreen(){
     }))}/>
   </>}
   {!dairy&&first&&<KpiStrip items={[{key:'f',label:t.females,value:n(first.summary.females),selected:group==='all',onPress:()=>selectGroup('all')},...first.groups.slice(0,2).map(value=>({key:value,label:t.groups[value]??value,value:n(first.summary[value]),selected:group===value,onPress:()=>selectGroup(group===value?'all':value)}))]}/>}
-  {launching&&<SectionLabel title={dairyCopy.pickAnimal}/>}
-  {!summary&&<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>}
-  {groupEnabled&&(selection.length>0||!!message)&&<View style={agendaStyles.card}>
+  {launching&&<>
+    <SectionLabel title={dairyCopy.pickAnimal}/>
+    <AgendaButton label={dairyCopy.selectAnimals} disabled={busy||!!review} onPress={()=>setAnimalPicker(true)}/>
+  </>}
+  {!summary&&!launching&&<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>}
+  {groupEnabled&&(selection.length>0||!!message)&&<View style={agendaStyles.card}
+    onLayout={event=>launchScroll.setProceduresTop(event.nativeEvent.layout.y)}>
     {selection.length>0&&<><Text style={agendaStyles.body}>{selection.map(animal=>animal.identifier).join(', ')}</Text>
     <SectionLabel title={dairyCopy.chooseProcedure}/>
     {selection.length===1&&firstSelected&&<AgendaButton variant="primary" label={dairyCopy.showProcedures} onPress={()=>openAnimal(firstSelected)}/>}
@@ -236,10 +268,10 @@ export function ReproductionScreen(){
       {mixed&&<Text style={agendaStyles.muted}>{dairyCopy.mixed}</Text>}
       {!groupMode&&(common.length>0
         ? <View style={agendaStyles.row}>{common.map(value=>
-          <AgendaButton key={value} label={groupLabel(value)} onPress={()=>setGroupMode(value)}/>)}</View>
+          <AgendaButton key={value} label={groupLabel(value)} onPress={()=>{setGroupMode(value);launchScroll.setTarget('form');}}/>)}</View>
         : <Text style={agendaStyles.muted}>{dairyCopy.noCommon}</Text>)}
     </>}
-    {groupMode&&selection.length>=2&&<>
+    {groupMode&&selection.length>=2&&<View style={{gap:8}} onLayout={event=>launchScroll.setFormTop(event.nativeEvent.layout.y)}>
       <SectionLabel title={groupLabel(groupMode)}/>
       {review?<Text style={agendaStyles.body}>{date(day)} · {groupMode==='diagnosis'&&result?diagnosis[result]:groupMode==='dry_off'?groupNotes:
         groupMode==='birth'?selection.map(animal=>`${animal.identifier}: ${births[animal.id]?.outcome==='alive'?births[animal.id]?.identifier:calvingCopy.stillborn}`).join(' · '):
@@ -278,7 +310,7 @@ export function ReproductionScreen(){
                   onPress={()=>{setUseStock(true);setSireInfo('');}}/>
               </View>
               {useStock&&<AgendaButton label={semenLot?.label??semenLabel}
-                disabled={busy||!z.iso.date().safeParse(day).success||day>(first?.today??day)} onPress={()=>setSemenPicker(true)}/>}
+                disabled={busy||!z.iso.date().safeParse(day).success||day>today} onPress={()=>setSemenPicker(true)}/>}
             </>}
             {useStock?semenLot&&<TextInput style={agendaStyles.input}
               accessibilityLabel={language==='en'?'Quantity per animal':language==='es'?'Cantidad por animal':'Quantidade por animal'}
@@ -290,26 +322,43 @@ export function ReproductionScreen(){
           </>}
       </>}
       <AgendaButton variant="primary" label={review?diagnosis.confirm:diagnosis.review} busy={busy} disabled={busy||!ready} onPress={()=>void saveGroup()}/>
-    </>}
+    </View>}
     <AgendaButton label={diagnosis.edit} disabled={busy} onPress={resetSelection}/></>}
     {!!message&&<Text accessibilityRole="alert" style={agendaStyles.body}>{message}</Text>}
     {semenPicker&&<SemenPicker date={day} onClose={()=>setSemenPicker(false)}
       onSelect={lot=>{setSemenLot(lot);setSemenQuantity('1');setSireInfo('');setSemenPicker(false);}}/>}
   </View>}
-  {!summary&&first&&<FilterChips value={group} onChange={selectGroup} options={[{value:'all' as const,label:t.all},...first.groups.map(value=>({value,label:t.groups[value]??value,count:first.summary[value]}))]}/>}
+  {!summary&&!launching&&phaseOptions&&<FilterChips value={group} onChange={selectGroup} options={phaseOptions}/>}
   {dairy&&mode==='browse'&&<AgendaButton label={dairyCopy.pending} selected={pending} onPress={()=>setPending(!pending)}/>}
   {dairy&&mode==='browse'&&<DairyPhaseKpis group={group} farm={farmId}/>}
  </View>;
- return <WorkspaceShell active={production} title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:<FlatList<ReproductionAnimal> contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={summary||list.isError?[]:list.rows} keyExtractor={row=>row.id} ListHeaderComponent={header}
-  refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={()=>void list.refresh()} tintColor={colors.primary} colors={[colors.primary]}/>} onEndReached={summary?undefined:list.loadMore} onEndReachedThreshold={0.4}
-  renderItem={({item})=><View><ListRow meta={item.farm_name} title={dairy&&item.name?`${item.identifier} · ${item.name}`:item.identifier} subtitle={[cattleLabel(c,item.category),item.situation?dairyCopy.situation[item.situation]:null,stepText(item.next_step,first?.today??'',language,value=>date(value)),!item.next_step&&item.expected_birth_date?`${t.birth}: ${date(item.expected_birth_date)}`:null].filter(Boolean).join(' · ')} status={{label:cattleLabel(c,item.reproductive_status),tone:reproTone(item.reproductive_status)}} leading={<IconTile tone={reproTone(item.reproductive_status)}><DairyIcon name="reproduction" size={20} color={colors.textSoft}/></IconTile>} accessibilityLabel={`${t.detail}: ${item.identifier}`} onPress={()=>openAnimal(item)}/>
-    {groupEnabled&&<AgendaButton label={dairyCopy.selectAnimal} accessibilityLabel={`${dairyCopy.selectAnimal} · ${item.identifier}`}
-      selected={selection.some(animal=>animal.id===item.id)}
-      disabled={busy||!!review||(!selection.some(animal=>animal.id===item.id)&&selection.length>=20)}
-      onPress={()=>toggleAnimal(item)}/>}
-  </View>}
-  ListEmptyComponent={summary?undefined:list.isPending?<SkeletonList/>:list.isError?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<EmptyState title={t.empty}/>}
-  ListFooterComponent={!summary&&list.rows.length?<ListFooter loading={list.isFetchingNextPage} end={!list.hasNextPage} language={language}/>:undefined}/>}</WorkspaceShell>;
+ const showList=!summary&&!launching;
+ const closeAnimalPicker=()=>{
+   if(selection.length)launchScroll.setTarget('procedures');
+   setAnimalPicker(false);setSearch('');
+ };
+ return <WorkspaceShell active={production} title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:<><FlatList<ReproductionAnimal> ref={listRef} contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" data={!showList||list.isError?[]:list.rows} keyExtractor={row=>row.id} ListHeaderComponent={header}
+  refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={()=>void list.refresh()} tintColor={colors.primary} colors={[colors.primary]}/>} onEndReached={showList?list.loadMore:undefined} onEndReachedThreshold={0.4}
+  renderItem={({item})=><ListRow meta={item.farm_name} title={dairy&&item.name?`${item.identifier} · ${item.name}`:item.identifier} subtitle={[cattleLabel(c,item.category),item.situation?dairyCopy.situation[item.situation]:null,stepText(item.next_step,first?.today??'',language,value=>date(value)),!item.next_step&&item.expected_birth_date?`${t.birth}: ${date(item.expected_birth_date)}`:null].filter(Boolean).join(' · ')} status={{label:cattleLabel(c,item.reproductive_status),tone:reproTone(item.reproductive_status)}} leading={<IconTile tone={reproTone(item.reproductive_status)}><DairyIcon name="reproduction" size={20} color={colors.textSoft}/></IconTile>} accessibilityLabel={`${t.detail}: ${item.identifier}`} onPress={()=>openAnimal(item)}/>}
+  ListEmptyComponent={!showList?undefined:list.isPending?<SkeletonList/>:list.isError?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<EmptyState title={t.empty}/>}
+  ListFooterComponent={showList&&list.rows.length?<ListFooter loading={list.isFetchingNextPage} end={!list.hasNextPage} language={language}/>:undefined}/>
+  {launching&&animalPicker&&<PickerModal<ReproductionAnimal> title={dairyCopy.selectAnimals} language={language}
+    onClose={closeAnimalPicker} search={search} onSearch={setSearch} searchPlaceholder={dairyCopy.animalSearch}
+    list={list} keyExtractor={animal=>animal.id} emptyLabel={t.empty} errorLabel={w.error}
+    header={<>
+      <AgendaButton label={selection.length?`${dairyCopy.finishSelection} (${n(selection.length)})`:dairyCopy.finishSelection}
+        onPress={closeAnimalPicker}/>
+      {phaseOptions&&<FilterChips value={group} onChange={selectGroup} options={phaseOptions}/>}
+    </>}
+    renderItem={animal=>{
+      const checked=selection.some(item=>item.id===animal.id);
+      const name=animal.name?`${animal.identifier} · ${animal.name}`:animal.identifier;
+      return <ListRow title={name} meta={animal.farm_name}
+        subtitle={animal.situation?dairyCopy.situation[animal.situation]:cattleLabel(c,animal.reproductive_status)}
+        accessibilityLabel={`${name} · ${animal.farm_name}`} selected={checked} disabled={!checked&&selection.length>=20}
+        leading={<Text style={agendaStyles.badge} aria-hidden>{checked?'☑':'☐'}</Text>} onPress={()=>toggleAnimal(animal)}/>;
+    }}/>}
+ </>}</WorkspaceShell>;
 }
 export function ReproductionDetailScreen(){
  const params=useLocalSearchParams(),route=z.object({production:productionSchema,id:z.uuid(),farm:z.uuid().optional(),launch:z.literal('1').optional()}).safeParse(params);

@@ -2,9 +2,10 @@ import type {Language} from '../../i18n/messages';
 import type {DairyAction,DairySituation,DairyStepKind} from './dairyReproductionContracts';
 
 const pt={
+  selectAnimals:'Selecionar animais', animalSearch:'Brinco ou nome do animal', finishSelection:'Concluir seleção',
   externalSemen:'Serviço terceirizado',stockSemen:'Sêmen do meu estoque',semenSource:'Origem do sêmen',
   summary:'Resumo',launch:'Lançar procedimentos',browse:'Consultar animais',
-  pickAnimal:'1. Animal',chooseProcedure:'2. O que você vai fazer?',showProcedures:'Ver procedimentos',selectAnimal:'Selecionar animal',
+  pickAnimal:'1. Animal',chooseProcedure:'2. O que você vai fazer?',showProcedures:'Ver procedimentos',
   pickHint:'Busque pelo brinco ou nome e selecione um ou mais animais do segmento leiteiro.',
   sameFarm:'Selecione animais da mesma fazenda.',mixed:'Os animais estão em situações diferentes. Veja as opções disponíveis para todos.',
   noCommon:'Nenhum procedimento coletivo está disponível para todos os animais selecionados.',
@@ -35,9 +36,10 @@ const pt={
 };
 type Copy=typeof pt;
 const en:Copy={...pt,
+  selectAnimals:'Select animals', animalSearch:'Ear tag or animal name', finishSelection:'Finish selection',
   externalSemen:'External service',stockSemen:'Semen from my stock',semenSource:'Semen source',
   summary:'Summary',launch:'Record procedures',browse:'Browse animals',
-  pickAnimal:'1. Animal',chooseProcedure:'2. What will you do?',showProcedures:'View procedures',selectAnimal:'Select animal',
+  pickAnimal:'1. Animal',chooseProcedure:'2. What will you do?',showProcedures:'View procedures',
   pickHint:'Search by ear tag or name and select one or more animals from the dairy segment.',
   sameFarm:'Select animals from the same farm.',mixed:'The animals are in different situations. See the options available for all of them.',
   noCommon:'No group procedure is available for all selected animals.',
@@ -67,9 +69,10 @@ const en:Copy={...pt,
   review:'Review',confirm:'Confirm',back:'Back',saved:'Record saved.',failed:'Could not save. Check the data and try again.',loading:'Loading…',error:'Could not load.',
 };
 const es:Copy={...en,
+  selectAnimals:'Seleccionar animales', animalSearch:'Arete o nombre del animal', finishSelection:'Finalizar selección',
   externalSemen:'Servicio externo',stockSemen:'Semen de mi inventario',semenSource:'Origen del semen',
   summary:'Resumen',launch:'Registrar procedimientos',browse:'Consultar animales',
-  pickAnimal:'1. Animal',chooseProcedure:'2. ¿Qué vas a hacer?',showProcedures:'Ver procedimientos',selectAnimal:'Seleccionar animal',
+  pickAnimal:'1. Animal',chooseProcedure:'2. ¿Qué vas a hacer?',showProcedures:'Ver procedimientos',
   pickHint:'Busca por arete o nombre y selecciona uno o más animales del segmento lechero.',
   sameFarm:'Selecciona animales de la misma finca.',mixed:'Los animales están en situaciones diferentes. Consulta las opciones disponibles para todos.',
   noCommon:'No hay ningún procedimiento grupal disponible para todos los animales seleccionados.',

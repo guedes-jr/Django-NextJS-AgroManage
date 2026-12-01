@@ -92,6 +92,7 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 .result strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .result small { font-size: .76rem; color: var(--muted-foreground); }
 
+.launchStep { scroll-margin-block-start: 20px; }
 .launch { display: grid; gap: 12px; }
 .stepTitle { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; font-size: 1rem; font-weight: 700; }
 .stepTitle b { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); font-size: .85rem; }
@@ -137,13 +138,28 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 .launchBanner svg { flex: none; }
 .launchBanner h2 { margin: 0; font-size: 1.1rem; font-weight: 700; }
 .launchBanner p { margin: 2px 0 0; font-size: .85rem; }
-.pickList { display: grid; max-height: 15rem; overflow: auto; margin-top: 6px; }
-.pickList label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 38px; padding: 4px 8px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.pickList label:has(:checked) { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.animalSelect { position: relative; margin-bottom: 8px; }
+.animalSelectField { position: relative; display: flex; align-items: center; }
+.animalSelectField > svg { position: absolute; left: 11px; pointer-events: none; color: var(--muted-foreground); }
+.animalSelectField input { padding-inline: 36px 44px; }
+.animalSelectField button { position: absolute; inset: 1px 1px 1px auto; width: 38px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--foreground); }
+.animalSelectField button[aria-expanded="true"] svg { rotate: 180deg; }
+.animalDropdown { position: absolute; inset: calc(100% + 4px) 0 auto; z-index: 5; padding: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-soft); }
+.animalDropdown p { margin: 0; }
+.animalDropdown .pager { margin: 4px; }
+.pickList { display: grid; max-height: min(15rem, 42dvh); overflow: auto; margin: 0; padding: 0; list-style: none; }
+.pickList li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 38px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.pickList li[data-active="true"], .pickList li:hover { background: var(--muted); }
+.pickList li[aria-selected="true"] { background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.pickList li[aria-disabled="true"] { opacity: .55; cursor: default; }
+.optionCheck { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border: 1px solid var(--border); border-radius: 4px; color: var(--primary-foreground); }
+.pickList li[aria-selected="true"] .optionCheck { border-color: var(--primary); background: var(--primary); }
 .pickList small { color: var(--muted-foreground); margin-left: auto; overflow-wrap: anywhere; }
 .notice { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--warning) 20%, var(--card)); color: var(--foreground); font-size: .85rem; }
 @media (max-width: 575px) {
-  .pickList label { min-height: 44px; }
+  .animalSelectField input { min-height: 44px; }
+  .animalSelectField button { width: 44px; }
+  .pickList li { min-height: 44px; }
   .pickList small { margin-left: 28px; flex-basis: 100%; }
 }
 .action[data-active="true"] { opacity: 1; background: var(--sidebar-bg); border-color: var(--sidebar-bg); color: var(--sidebar-foreground); }

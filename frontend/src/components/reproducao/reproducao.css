@@ -842,6 +842,8 @@
 .repro-phase-count { background: var(--muted); color: var(--foreground); border: 1px solid var(--border); }
 .repro-phase-count.is-active { background: #237b48; color: #fff; border-color: #237b48; }
 
+.repro-modal-inline, .repro-modal-inline .repro-field { scroll-margin-block: 20px; }
+
 .repro-modal.repro-modal-inline {
   width: 100%;
   max-width: none;

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, ArrowRightLeft, Baby, BadgeCheck, BadgeDollarSign, CalendarX, ClipboardList, Droplet, Flame, HeartCrack, LogOut, Microscope, Scale, Skull, Stethoscope, Syringe, VenusAndMars } from "lucide-react";
+import { scrollToReproductionStep } from "@/components/reproducao/scrollToReproductionStep";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
 import { cattleError } from "@/services/cattleService";
 import { dairyReproduction, type DairyAction, type DairyAnimalRow, type DairyContext } from "@/services/dairyReproductionService";
 import { actionHint, actionLabel, day, situationLabel, stepLabel, stepWhen, localToday } from "./dairyLabels";
-import { eligibleFor, Pager } from "./DairyHerd";
+import { eligibleFor } from "./DairyHerd";
+import { DairyAnimalSelect } from "./DairyAnimalSelect";
 import type { GroupMode } from "./DairyGroupProcedure";
 import styles from "./dairy-reproduction.module.css";
 
@@ -25,31 +27,15 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
   onRecord: (animal: { id: string }) => void; onGroup: (mode: GroupMode, rows: DairyAnimalRow[]) => void; procedureForm?: ReactNode; locked?: boolean;
 }) {
   const { language, t } = useOrganizationLocale();
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{ rows: DairyAnimalRow[]; count: number; key: string } | null>(null);
-  const [searchError, setSearchError] = useState<{ message: string; key: string } | null>(null);
   const [selected, setSelected] = useState<DairyAnimalRow[]>([]);
   const [context, setContext] = useState<DairyContext | null>(null);
   const [active, setActive] = useState<DairyAction | null>(null);
   const [error, setError] = useState("");
+  const procedureStep = useRef<HTMLElement>(null);
+  const advanceToProcedure = useRef(false);
   const animalId = selected.length === 1 ? selected[0].id : "";
-  const listKey = JSON.stringify([farm, search, page, refresh, language]);
-  const rows = result?.key === listKey ? result.rows : null;
   const currentContext = context?.id === animalId ? context : null;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => dairyReproduction.animals({ farm, phase: "all", search: search.trim(), page, page_size: 8 }, controller.signal)
-      .then(data => {
-        if (!controller.signal.aborted) {
-          setResult({ rows: data.results, count: data.count, key: listKey });
-          setSearchError(null);
-        }
-      })
-      .catch(reason => { if (!controller.signal.aborted) setSearchError({ message: cattleError(reason, language), key: listKey }); }), 200);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [farm, search, page, refresh, language, listKey]);
   useEffect(() => {
     if (!animalId) return;
     const controller = new AbortController();
@@ -62,7 +48,14 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
       });
     return () => controller.abort();
   }, [animalId, refresh, language]);
+  const proceduresReady = selected.length > 1 || !!currentContext;
+  useEffect(() => {
+    if (!proceduresReady || !advanceToProcedure.current) return;
+    advanceToProcedure.current = false;
+    scrollToReproductionStep(procedureStep.current);
+  }, [proceduresReady, selected]);
   const toggle = (row: DairyAnimalRow) => {
+    advanceToProcedure.current = !selected.some(item => item.id === row.id);
     setContext(null);
     setActive(null);
     setError("");
@@ -97,20 +90,7 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
     </header>
     <section className={styles.panel} aria-labelledby="dairy-launch-1">
       <h2 id="dairy-launch-1" className={styles.stepTitle}><b>1</b>{t("dairyRepro.launch.step1")}</h2>
-      <input className="form-control" type="search" aria-label={t("dairyRepro.launch.search")} placeholder={t("dairyRepro.launch.search")}
-        value={search} onChange={event => { setSearch(event.target.value); setPage(1); }}/>
-      {searchError?.key === listKey ? <p role="alert" className="text-danger small mt-2 mb-0">{searchError.message}</p>
-        : !rows ? <p role="status" className={styles.muted}>{t("dairyRepro.loading")}</p>
-        : !rows.length ? <p className={styles.empty}>{t("dairyRepro.launch.noMatch")}</p>
-        : <><div className={styles.pickList}>{rows.map(row => {
-          const checked = selected.some(item => item.id === row.id);
-          return <label key={row.id}>
-            <input type="checkbox" className={styles.check} checked={checked} disabled={locked || (!checked && selected.length >= 20)}
-              onChange={() => toggle(row)} aria-label={t("dairyRepro.select", { animal: row.identifier })}/>
-            <span><strong>{row.identifier}</strong>{row.name && ` · ${row.name}`}</span>
-            <small>{situationLabel(row.situation, t)} · {row.farm_name}</small>
-          </label>;
-        })}</div><Pager page={page} size={8} count={result?.count ?? 0} onPage={setPage}/></>}
+      <DairyAnimalSelect farm={farm} refresh={refresh} selected={selected} locked={locked} onToggle={toggle}/>
       {!!selected.length && <div className={styles.selectionBar} aria-live="polite">
         <span>{t("dairyRepro.selectedCount", { count: selected.length })}</span>
         <div className="d-flex flex-wrap gap-1">{selected.map(row => <button type="button" key={row.id} className="btn btn-outline-secondary btn-sm"
@@ -130,13 +110,13 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
       </div>}
       {error && <p role="alert" className="text-danger small mt-2 mb-0">{error}</p>}
     </section>
-    {currentContext && <section className={styles.panel} aria-labelledby="dairy-launch-2">
+    {currentContext && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-2">
       <h2 id="dairy-launch-2" className={styles.stepTitle}><b>2</b>{t("dairyRepro.launch.step2")}</h2>
       <p className={styles.muted}>{canWrite ? t("dairyRepro.launch.step2Hint") : t("dairyRepro.launch.noActions")}</p>
       {reproductive.length > 0 && <div className={`${styles.actions} mt-2`}>{reproductive.map(tile)}</div>}
       {others.length > 0 && <><p className={styles.subhead}>{t("dairyRepro.others")}</p><div className={styles.actions}>{others.map(tile)}</div></>}
     </section>}
-    {selected.length > 1 && <section className={styles.panel} aria-labelledby="dairy-launch-group">
+    {selected.length > 1 && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-group">
       <h2 id="dairy-launch-group" className={styles.stepTitle}><b>2</b>{t("dairyRepro.launch.step2")}</h2>
       {!sameFarm ? <p role="status" className={styles.notice}>{t("dairyRepro.launch.groupFarm")}</p>
         : !canWrite ? <p className={styles.muted}>{t("dairyRepro.readOnly")}</p>
