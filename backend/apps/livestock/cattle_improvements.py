@@ -171,20 +171,22 @@ def resolve_occurrence(user, occurrence, note):
 
 
 @transaction.atomic
-def start_protocol(user, *, animal, protocol, start_date, request_key, assigned_to, operational=False):
+def start_protocol(user, *, animal, protocol, start_date, request_key, assigned_to, operational=False, cycle_status=""):
     from apps.tasks.models import Task
     animals = Animal.objects.select_for_update(of=('self',)) if operational else Animal.objects.select_for_update()
     if operational:
-        animals = animals.select_related('species','farm').only('id','identifier','status','gender','species__id','species__code','farm__id')
+        animals = animals.select_related('species','farm').only('id','identifier','status','gender','species__id','species__code','farm__id','cattle_purpose')
     animal = animals.get(pk=animal.pk)
     if animal.status != "active" or animal.gender != "F" or animal.species.code != "bovinos":
         raise ValidationError("Selecione uma fêmea bovina ativa.")
+    if cycle_status and (animal.cattle_purpose != "dairy" or cycle_status not in CattleProtocolRun.CycleStatus.values):
+        raise ValidationError({"cycle_status": "Situação de ciclagem inválida para este animal."})
     existing = CattleProtocolRun.objects.filter(animal=animal, request_key=request_key).first()
     if existing:
-        if existing.protocol_id != protocol.pk or existing.start_date != start_date:
-            raise ValidationError("Chave reutilizada com outro protocolo ou data.")
+        if existing.protocol_id != protocol.pk or existing.start_date != start_date or existing.cycle_status != cycle_status:
+            raise ValidationError("Chave reutilizada com outros dados de início.")
         return existing
-    run = CattleProtocolRun.objects.create(animal=animal, protocol=protocol, start_date=start_date, request_key=request_key, steps_snapshot=protocol.steps, created_by=user)
+    run = CattleProtocolRun.objects.create(animal=animal, protocol=protocol, start_date=start_date, request_key=request_key, steps_snapshot=protocol.steps, created_by=user, cycle_status=cycle_status)
     for index, step in enumerate(protocol.steps):
         task = Task.objects.create(organization=user.organization, farm=animal.farm, title=f"{animal.identifier} · {step['name']}", description=f"Protocolo {protocol.name} v{protocol.version}", due_date=start_date + timedelta(days=step["day"]), assigned_to=assigned_to, created_by=user)
         CattleProtocolStep.objects.create(run=run, number=index, task=task)

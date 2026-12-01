@@ -215,3 +215,83 @@ test('guided scrolling honors reduced motion and keeps the next field within vie
     ['instant', 'nearest'],
   ]);
 });
+
+test('starting dairy IATF offers both cycle options before showing the catalog', async () => {
+  const commands = [];
+  const app = load('cattle/dairy/DairyProtocolStart.tsx', {
+    './dairyLabels': { localToday: () => '2026-11-30' },
+    '@/services/cattleOperationsService': { cattleOperations: { command: async (...args) => commands.push(args) } },
+  }, { crypto: { randomUUID: () => 'request-1' } });
+  const props = { animal: { id: 'cow-1', identifier: '001' }, inline: true, onClose() {}, onSaved() {} };
+  const render = () => app.render('DairyProtocolStart', props);
+
+  const initial = render();
+  assert.equal(all(initial, node => node.type === 'CattleReproductionForm').length, 0);
+  const buttons = all(initial, node => node.type === 'button' && node.props['aria-pressed'] === false);
+  assert.deepEqual(buttons.map(node => node.props.children), ['Ciclando', 'Não ciclando']);
+  buttons[1].props.onClick();
+  assert.equal(all(render(), node => node.type === 'button' && node.props['aria-pressed'] === true)[0].props.children, 'Não ciclando');
+
+  app.seed(['not_cycling', { protocols: [{ id: 'template-1', name: 'Modelo', version: 1 }], members: [] }, 0, 'request-1']);
+  const form = render();
+  assert.equal(form.type, 'CattleReproductionForm');
+  assert.equal(form.props.spec.fields[0].choices, true);
+  assert.equal(form.props.spec.fields[0].options[0].label, 'Modelo · v1');
+  await form.props.spec.save({ protocol: 'template-1' });
+  assert.equal(commands[0][0], 'start-protocol');
+  assert.equal(commands[0][1].cycle_status, 'not_cycling');
+});
+
+test('guided launch allows switching procedures on the same animal until a request is in flight', () => {
+  const herd = load('cattle/dairy/DairyHerd.tsx');
+  const app = load('cattle/dairy/DairyLaunch.tsx', {
+    './DairyHerd': { eligibleFor: herd.exports.eligibleFor },
+    './dairyLabels': {
+      localToday: () => '2026-11-30',
+      actionLabel: action => action,
+      actionHint: () => '',
+      situationLabel: situation => situation,
+    },
+  });
+  const cow = { id: 'a', identifier: 'A', farm: 'one', category: 'Vaca', situation: 'ready', dim: null, gestation_days: null };
+  const context = { ...cow, actions: { items: ['start_protocol', 'mating', 'heat'] } };
+  app.seed([[cow], context, 'start_protocol']);
+  const actions = [];
+  const props = {
+    farm: 'one', refresh: 0, canWrite: true, locked: true, procedureForm: 'draft',
+    onAction: (action, animal) => actions.push([action, animal.id]),
+  };
+  const render = extra => app.render('DairyLaunch', { ...props, ...extra });
+  const action = (tree, name) => all(tree, node => node.props?.['data-procedure'] === name)[0];
+
+  assert.equal(action(render(), 'start_protocol').props['aria-pressed'], true);
+  const mating = action(render(), 'mating');
+  assert.equal(mating.props.disabled, false);
+  mating.props.onClick();
+  assert.deepEqual(actions, [['mating', 'a']]);
+  assert.equal(action(render(), 'mating').props['aria-pressed'], true);
+
+  const heat = action(render({ proceduresLocked: true }), 'heat');
+  assert.equal(heat.props.disabled, true);
+  heat.props.onClick();
+  assert.deepEqual(actions, [['mating', 'a']]);
+});
+
+test('collective drafting can switch to another shared procedure for the same animals', () => {
+  const herd = load('cattle/dairy/DairyHerd.tsx');
+  const app = load('cattle/dairy/DairyLaunch.tsx', {
+    './DairyHerd': { eligibleFor: herd.exports.eligibleFor },
+    './dairyLabels': { localToday: () => '2026-11-30' },
+  });
+  const cow = { id: 'a', identifier: 'A', farm: 'one', category: 'Vaca', gender: 'F', is_lactating: true, reproductive_status: 'gestante' };
+  app.seed([[cow, { ...cow, id: 'b' }], null, 'birth']);
+  const choices = [];
+  const render = () => app.render('DairyLaunch', {
+    farm: 'one', refresh: 0, canWrite: true, manager: true, locked: true, procedureForm: 'review',
+    onGroup: (mode, animals) => { choices.push([mode, ...animals.map(animal => animal.id)]); },
+  });
+  const other = all(render(), node => node.type === 'button' && node.props?.['aria-pressed'] === false)[0];
+  assert.equal(other.props.disabled, false);
+  other.props.onClick();
+  assert.deepEqual(choices, [['dry_off', 'a', 'b']]);
+});

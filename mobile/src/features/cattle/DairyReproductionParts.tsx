@@ -109,18 +109,21 @@ export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;far
   const q=useQuery({queryKey:['dairy-record',id],queryFn:({signal})=>controller.dairyRecord(id,signal)});
   const {refetch}=q;
   const [form,setForm]=useState<Form>(null);
+  const [savingProcedure,setSavingProcedure]=useState(false);
   const writer=state.status==='signedIn'&&canCreateCattle(state.session.user);
   if(q.isPending)return <SkeletonList rows={3}/>;
   if(q.isError)return <ErrorState message={t.error} language={language} onRetry={()=>void refetch()}/>;
   const r=q.data,today=calendarDay();
   const done=(kind?:Form)=>{setForm(null);if(kind==='sale'||kind==='cull'){if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]/reproduction',params:{production:'dairy',farm}});return;}void refetch();onChanged();};
   const go=(action:DairyAction)=>{
+    if(savingProcedure||action===form)return;
+    setForm(null);
     const params={production:'dairy' as const,id:r.id,farm:r.farm};
     if(action==='mating')router.push({pathname:'/cattle/[production]/mating',params});
     else if(action==='diagnosis')router.push({pathname:'/cattle/[production]/diagnosis',params});
     else if(action==='birth')router.push({pathname:'/cattle/[production]/birth',params});
     else if(action==='protocol_step'&&r.next_step?.run)router.push({pathname:'/cattle/[production]/protocol-detail',params:{production:'dairy',kind:'protocol-runs',id:r.next_step.run,farm:r.farm}});
-    else if(action==='start_protocol')router.push({pathname:'/cattle/[production]/protocol-start',params:{production:'dairy',farm:r.farm}});
+    else if(action==='start_protocol')router.push({pathname:'/cattle/[production]/protocol-start',params:{production:'dairy',farm:r.farm,fromReproduction:'1'}});
     else if(action==='heat'||action==='cancel_heat'||action==='breeding_exam'||action==='dry_off'||action==='sale'||action==='cull'||action==='move_batch')setForm(action);
     else router.push({pathname:'/cattle/[production]/[id]',params:{production:'dairy',kind:'animals',id:r.id,farm:r.farm}});
   };
@@ -133,8 +136,8 @@ export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;far
     ]}/>
     {writer&&reproductive.length>0&&<><SectionLabel title={guided?t.chooseProcedure:t.record}/><ActionGroup>{reproductive.map(action=><ActionRow key={action}
       label={action===r.actions.primary?`${t.action[action]} · ${t.nextBadge}`:t.action[action]} tone={action===r.actions.primary?'brand':'neutral'}
-      icon={<DairyIcon name="reproduction" size={20}/>} onPress={()=>go(action)}/>)}</ActionGroup></>}
-    {form&&<DairyForm kind={form} animal={r.id} farm={farm} batch={r.batch} onClose={()=>setForm(null)} onDone={done}/>}
+      icon={<DairyIcon name="reproduction" size={20}/>} disabled={savingProcedure} onPress={()=>go(action)}/>)}</ActionGroup></>}
+    {form&&<DairyForm key={form} kind={form} animal={r.id} farm={farm} batch={r.batch} onClose={()=>setForm(null)} onDone={done} onBusyChange={setSavingProcedure}/>}
     <MetricGrid columns={2} items={[
       {label:t.weight,value:r.weights.current?fill(t.kg,{value:n(r.weights.current)}):'—'},{label:t.lactations,value:n(r.lactation_number,0)},
       {label:t.births,value:n(r.births,0)},{label:t.calves,value:n(r.calves,0)},
@@ -150,7 +153,7 @@ export function DairyRecordPanel({id,farm,guided=false,onChanged}:{id:string;far
   </View>;
 }
 
-function DairyForm({kind,animal,farm,batch,onClose,onDone}:{kind:Exclude<Form,null>;animal:string;farm:string;batch:string|null;onClose:()=>void;onDone:(kind:Exclude<Form,null>)=>void}){
+function DairyForm({kind,animal,farm,batch,onClose,onDone,onBusyChange}:{kind:Exclude<Form,null>;animal:string;farm:string;batch:string|null;onClose:()=>void;onDone:(kind:Exclude<Form,null>)=>void;onBusyChange:(busy:boolean)=>void}){
   const {controller,language}=useAuth(),t=dairyReproductionMessages[language];
   const client=useQueryClient();
   const [buyer,setBuyer]=useState(''),[amount,setAmount]=useState(''),[weight,setWeight]=useState(''),[price,setPrice]=useState(''),[due,setDue]=useState('');
@@ -173,7 +176,7 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone}:{kind:Exclude<Form,nu
     kind!=='dry_off'||!!notes.trim()&&(!lot||/^\d{1,8}([.,]\d{1,2})?$/.test(quantity)));
   const save=async()=>{
     if(lock.current||!ready)return;
-    lock.current=true;setBusy(true);setMessage('');
+    lock.current=true;setBusy(true);onBusyChange(true);setMessage('');
     try{
       if(kind==='heat')await controller.dairyCommand(animal,farm,'record-heat',{date:day,notes:notes.trim()});
       else if(kind==='cancel_heat')await controller.dairyCommand(animal,farm,'cancel-heat',{});
@@ -189,7 +192,7 @@ function DairyForm({kind,animal,farm,batch,onClose,onDone}:{kind:Exclude<Form,nu
       }
       if(kind==='sale'||kind==='cull'||kind==='move_batch')void client.invalidateQueries({queryKey:['cattle-reproduction']});
       onDone(kind);
-    }catch{setMessage(t.failed);setReview(false);}finally{lock.current=false;setBusy(false);}
+    }catch{setMessage(t.failed);setReview(false);}finally{lock.current=false;setBusy(false);onBusyChange(false);}
   };
   return <View style={agendaStyles.card}>
     <SectionLabel title={title}/>

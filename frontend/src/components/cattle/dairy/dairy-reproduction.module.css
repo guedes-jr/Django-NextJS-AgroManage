@@ -164,3 +164,7 @@ button.kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 
 }
 .action[data-active="true"] { opacity: 1; background: var(--sidebar-bg); border-color: var(--sidebar-bg); color: var(--sidebar-foreground); }
 .action[data-active="true"] > span:not(.actionIcon), .action[data-active="true"] span span { color: inherit; }
+
+.protocolChoice { border-color: var(--primary); }
+@media (max-width: 575px) { .protocolChoice button { min-height: 44px; } }
+.action[data-procedure="start_protocol"][data-active="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }

@@ -325,7 +325,10 @@ class CattleOperationsView(APIView):
             start = serializers.DateField().run_validation(data.get("start_date"))
             if animal.entry_date and start < animal.entry_date: raise serializers.ValidationError("O protocolo não pode anteceder a entrada do animal.")
             assigned = self.member(request, data.get("assigned_to"))
-            row = commands.start_protocol(user,animal=animal,protocol=protocol,start_date=start,request_key=serializers.UUIDField().run_validation(data.get("request_key")),assigned_to=assigned)
+            cycle_status = serializers.ChoiceField(
+                choices=CattleProtocolRun.CycleStatus.choices, default="", allow_blank=True,
+            ).run_validation(data.get("cycle_status", serializers.empty))
+            row = commands.start_protocol(user,animal=animal,protocol=protocol,start_date=start,request_key=serializers.UUIDField().run_validation(data.get("request_key")),assigned_to=assigned,cycle_status=cycle_status)
             return Response({"id": row.pk},status=201)
         if kind == "execute-step":
             step = CattleProtocolStep.objects.filter(pk=serializers.UUIDField().run_validation(data.get("id")), run__animal__farm__organization=org).select_related("task", "run").first()

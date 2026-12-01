@@ -5,7 +5,7 @@ import { ReproducaoModal, type ModalField } from "@/components/reproducao/Reprod
 import { CattleForm, type CattleFormSpec } from "./CattleForm";
 import { useOrganizationLocale } from "@/lib/locale";
 
-export function CattleReproductionForm({ spec, inline = false, onClose, onSaved }: { inline?: boolean; spec: CattleFormSpec; onClose: () => void; onSaved: () => void }) {
+export function CattleReproductionForm({ spec, inline = false, onClose, onSaved, onBusyChange }: { inline?: boolean; spec: CattleFormSpec; onClose: () => void; onSaved: () => void; onBusyChange?: (busy: boolean) => void }) {
   const { t } = useOrganizationLocale();
   const fields = useMemo<ModalField[]>(() => spec.fields.map(field => ({
     name: field.name, label: field.label, type: field.type === "checkbox" ? "text" : field.type || "text",
@@ -15,5 +15,5 @@ export function CattleReproductionForm({ spec, inline = false, onClose, onSaved 
     showIf: field.showIf ?? (field.visibleWhen ? values => values[field.visibleWhen!.field] === field.visibleWhen!.value : undefined),
   })), [spec]);
   if (spec.sections || spec.fields.some(field => field.type === "checkbox")) return <CattleForm reproduction spec={spec} onClose={onClose} onSaved={onSaved}/>;
-  return <ReproducaoModal open inline={inline} title={spec.title} subtitle={spec.description} fields={fields} confirmLabel={spec.submitLabel || t("reproduction.save")} onClose={onClose} onConfirm={async values => { await spec.save(values); onSaved(); }}/>;
+  return <ReproducaoModal open inline={inline} onBusyChange={onBusyChange} title={spec.title} subtitle={spec.description} fields={fields} confirmLabel={spec.submitLabel || t("reproduction.save")} onClose={onClose} onConfirm={async values => { await spec.save(values); onSaved(); }}/>;
 }

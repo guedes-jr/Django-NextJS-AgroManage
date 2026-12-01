@@ -853,7 +853,8 @@
 }
 
 .repro-choice-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.repro-choice-list label { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 99px; cursor: pointer; }
+.repro-choice-list label { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; max-width: 100%; padding: 5px 10px; border: 1px solid var(--border); border-radius: 99px; cursor: pointer; }
+.repro-choice-list label > span { min-width: 0; overflow-wrap: anywhere; }
 .repro-choice-list label:has(input:checked) { background: var(--primary); color: var(--primary-foreground); }
 .repro-choice-list input[type="radio"] { width: auto; margin: 0; accent-color: var(--primary); }
 @media (max-width: 575px) { .repro-choice-list label { min-height: 44px; } }

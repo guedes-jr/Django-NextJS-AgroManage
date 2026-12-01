@@ -35,9 +35,12 @@ class Input(Strict):
     start_date=serializers.DateField()
     assigned_to=serializers.UUIDField()
     request_key=serializers.UUIDField()
+    cycle_status=serializers.ChoiceField(choices=CattleProtocolRun.CycleStatus.choices, required=False)
 
 def context(user,v,lock=False):
     writable(user)
+    if v.get('cycle_status') and v['production'] != 'dairy':
+        raise serializers.ValidationError({'cycle_status': 'Situação de ciclagem disponível para a pecuária leiteira.'})
     farms=Farm.objects.filter(organization=user.organization)
     if lock:farms=farms.select_for_update(no_key=True)
     farm=get_object_or_404(farms.only('id','name'),pk=v['farm'])
@@ -65,6 +68,8 @@ def context(user,v,lock=False):
     if [s['day'] for s in stages]!=sorted(s['day'] for s in stages):raise serializers.ValidationError({'protocol':'Etapas fora de ordem.'})
     public={'farm':{'id':str(farm.pk),'name':farm.name},'production':v['production'],'animal':animal_data(animal),
         'protocol':{'id':str(protocol.pk),'name':protocol.name,'version':protocol.version},'assigned_to':{'id':str(person.pk),'full_name':person.full_name},'start_date':str(v['start_date']),'steps':stages}
+    if v.get('cycle_status'):
+        public['cycle_status'] = v['cycle_status']
     return public,fingerprint({'review':public,'protocol_version':str(protocol.updated_at),'assignee_version':str(person.updated_at)}),animal,protocol,person
 
 def preview(user,v):
@@ -84,6 +89,6 @@ def confirm(user,token):
     except (Http404,serializers.ValidationError) as error:raise Conflict() from error
     if digest!=intent['digest']:raise Conflict()
     existing=CattleProtocolRun.objects.filter(animal=animal,request_key=v['request_key']).first()
-    if existing and (existing.protocol_id!=protocol.pk or existing.start_date!=v['start_date'] or existing.created_by_id!=user.pk or existing.steps_snapshot!=protocol.steps or existing.executions.exclude(task__assigned_to=person,task__organization=user.organization,task__farm_id=v['farm']).exists()):raise Conflict()
-    run=start_protocol(user,animal=animal,protocol=protocol,start_date=v['start_date'],request_key=v['request_key'],assigned_to=person,operational=True)
+    if existing and (existing.protocol_id!=protocol.pk or existing.start_date!=v['start_date'] or existing.cycle_status!=v.get('cycle_status','') or existing.created_by_id!=user.pk or existing.steps_snapshot!=protocol.steps or existing.executions.exclude(task__assigned_to=person,task__organization=user.organization,task__farm_id=v['farm']).exists()):raise Conflict()
+    run=start_protocol(user,animal=animal,protocol=protocol,start_date=v['start_date'],request_key=v['request_key'],assigned_to=person,operational=True,cycle_status=v.get('cycle_status',''))
     return {'id':str(run.pk),'farm':str(animal.farm_id),'animal':str(animal.pk),'protocol':str(protocol.pk),'start_date':str(run.start_date),'steps':len(run.steps_snapshot),'request_key':str(v['request_key'])}

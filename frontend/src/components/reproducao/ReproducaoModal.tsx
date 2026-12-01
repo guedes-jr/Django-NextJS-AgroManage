@@ -34,6 +34,7 @@ interface ReproducaoModalProps {
   confirmLabel?: string;
   closeOnConfirm?: boolean;
   inline?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   onConfirm?: (data: Record<string, string>) => Promise<void>;
 }
 
@@ -50,6 +51,7 @@ function ReproducaoForm({
   closeOnConfirm = true,
   inline = false,
   onConfirm,
+  onBusyChange,
 }: Omit<ReproducaoModalProps, "open">) {
   const [loading, setLoading] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -121,6 +123,7 @@ function ReproducaoForm({
     });
 
     setLoading(true);
+    onBusyChange?.(true);
     setSubmitError("");
     try {
       await onConfirm(data);
@@ -138,6 +141,7 @@ function ReproducaoForm({
       );
     } finally {
       setLoading(false);
+      onBusyChange?.(false);
     }
   }
 

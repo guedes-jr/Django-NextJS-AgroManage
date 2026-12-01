@@ -2216,7 +2216,7 @@ GET `members` returns only active organization IDs/names (operators see themselv
 | `import-confirm` | POST | All-or-nothing revalidation/import, max 500 animals |
 | `protocols` | GET/POST | Immutable template versions with relative-day steps |
 | `protocol-runs` | GET | Animal execution and step history |
-| `start-protocol` | POST | Snapshot selected version and generate agenda tasks |
+| `start-protocol` | POST | Snapshot selected version and generate agenda tasks. Dairy runs can also record `cycle_status`. |
 | `execute-step` | POST | Real execution date, note, optional semen origin/mating |
 | `matings` | GET | Authorized bovine mating choices, optionally by animal |
 | `stock-lots` | GET | Product/lot/unit/balance options; `category=semen` for reproduction |
@@ -3566,11 +3566,13 @@ protocol catalog and scoped occurrence-members catalog supply template/assignee 
 
 POST `protocol-start-preview/?view=mobile` accepts exactly farm, production,
 animal, animal_version, protocol, protocol_version, start_date, assigned_to,
-request_key (UUID; scoped per animal). Start cannot precede entry; future starts
-are permitted as in web. Review: farm/production/animal/protocol/assigned_to,
+request_key (UUID; scoped per animal), and optional `cycle_status` for dairy
+(`cycling` or `not_cycling`). The selection records the animal's starting
+condition. The selected template still defines the scheduled steps. Start cannot
+precede entry; future starts are permitted as in web. Review: farm/production/animal/protocol/assigned_to,
 start_date, ordered steps(number/name/day/due_date), command, preview_token.
 Signed 15-minute review binds actor/org and full context, including matrix version,
-model state and active assignee version. No tasks are created by preview.
+model state, active assignee version and the selected cycle status if supplied. No tasks are created by preview.
 
 POST `protocol-start-confirm/?view=mobile` accepts only preview_token. Locks farm
 NO KEY UPDATE, assignee NO KEY UPDATE, animal, then model; revalidates context and
@@ -3579,7 +3581,7 @@ all Agenda tasks commit together. Existing compatible per-animal request_key
 returns the same run; changed command/actor/snapshot/assignee conflicts. Receipt
 (201): id/farm/animal/protocol/start_date/steps/request_key. Stale scope/version
 returns 409; foreign preview target 404, assignment/role denial 403. Legacy default
-service behavior remains unchanged; no migration, execution, stock or cost write.
+service behavior for commands without a cycle status remains unchanged. The run can record cycle status without executing steps or writing stock or costs.
 
 Mobile retains the exact review per session, preflights current role/org and
 consumes it before POST. Unknown receipt/timeout/server failure freezes the form

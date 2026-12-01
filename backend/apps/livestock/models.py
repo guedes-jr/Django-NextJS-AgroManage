@@ -1132,10 +1132,15 @@ class CattleProtocol(BaseModel):
 
 
 class CattleProtocolRun(BaseModel):
+    class CycleStatus(models.TextChoices):
+        CYCLING = "cycling", "Ciclando"
+        NOT_CYCLING = "not_cycling", "Não ciclando"
+
     animal = models.ForeignKey(Animal, on_delete=models.PROTECT)
     protocol = models.ForeignKey(CattleProtocol, on_delete=models.PROTECT)
     start_date = models.DateField()
     request_key = models.UUIDField()
+    cycle_status = models.CharField(max_length=12, choices=CycleStatus.choices, blank=True, default="")
     steps_snapshot = models.JSONField(default=list)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 

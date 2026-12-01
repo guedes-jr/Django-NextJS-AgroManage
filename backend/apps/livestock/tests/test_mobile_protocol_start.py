@@ -44,6 +44,28 @@ class MobileProtocolStartTests(APITestCase):
         self.assertTrue(all(s.executed_at is None for s in CattleProtocolStep.objects.all()))
         another=self.preview({**command,'start_date':str(self.today+timedelta(days=1))})
         self.assertEqual(self.confirm(another).status_code,409);self.assertEqual(Task.objects.count(),2)
+    def test_dairy_cycle_status_is_recorded_by_both_clients_without_changing_steps(self):
+        invalid = self.post('protocol-start-preview', {**self.values(), 'cycle_status': 'unknown'})
+        self.assertEqual(invalid.status_code, 400)
+
+        values = {**self.values(), 'cycle_status': 'not_cycling'}
+        review = self.preview(values)
+        self.assertEqual(review['cycle_status'], 'not_cycling')
+        self.assertEqual(review['command']['cycle_status'], 'not_cycling')
+        self.assertEqual([step['day'] for step in review['steps']], [0, 8])
+        response = self.confirm(review)
+        self.assertEqual(response.status_code, 201, response.data)
+        run = CattleProtocolRun.objects.get(pk=response.data['id'])
+        self.assertEqual(run.cycle_status, 'not_cycling')
+        self.assertEqual(run.steps_snapshot, self.protocol.steps)
+        self.assertEqual(self.confirm(self.preview({**values, 'cycle_status': 'cycling'})).status_code, 409)
+
+        web_values = {key: values[key] for key in ('animal', 'protocol', 'assigned_to', 'start_date')}
+        web_values.update(request_key=str(uuid4()), cycle_status='cycling')
+        web = self.client.post(self.base + 'start-protocol/', web_values, format='json')
+        self.assertEqual(web.status_code, 201, web.data)
+        self.assertEqual(CattleProtocolRun.objects.get(pk=web.data['id']).cycle_status, 'cycling')
+
     def test_strict_versions_dates_and_foreign_targets(self):
         self.assertEqual(self.post('protocol-start-preview',{**self.values(),'inventory_quantity':1}).status_code,400)
         self.assertEqual(self.post('protocol-start-preview',{**self.values(),'protocol_version':2}).status_code,409)

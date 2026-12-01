@@ -25,3 +25,11 @@ test('protocol start modified review and different command cannot post',async()=
 test('protocol start known errors differ from uncertain receipt and timeout without replay',async()=>{const f=await fixture();for(const mode of ['400','409','408','503','invalid']){f.mode('ok');const held=await f.controller.previewProtocolStart(input);f.mode(mode);await assert.rejects(f.controller.confirmProtocolStart(input,held),error=>['400','409'].includes(mode)?!(error instanceof ProtocolStartUnconfirmed):error instanceof ProtocolStartUnconfirmed);await assert.rejects(f.controller.confirmProtocolStart(input,held));}assert.equal(f.calls.filter(c=>c.path.endsWith('/protocol-start-confirm/')).length,5);});
 test('protocol start fresh operator scope readonly and session singleflight are enforced',async()=>{const f=await fixture();f.actor({...user,access:{...user.access,role:'operator',livestock_species:['bovinos'],read_only:true}});await assert.rejects(f.controller.previewProtocolStart(input));const g=await fixture();g.actor({...user,id:animal,access:{...user.access,role:'operator',livestock_species:['bovinos']}});await assert.rejects(g.controller.previewProtocolStart(input));const h=await fixture();let release!:()=>void;h.hold(()=>new Promise<void>(r=>{release=r;}));const pending=h.controller.previewProtocolStart(input);while(!release)await new Promise(r=>setTimeout(r,0));await assert.rejects(h.controller.previewProtocolStart(input));await h.controller.signOut();release();await assert.rejects(pending);assert.equal(h.calls.some(c=>c.path.endsWith('/protocol-start-preview/')),false);});
 test('protocol start copy covers four organization languages',()=>{for(const locale of ['pt-BR','en','es','pt-PT'] as const)assert.deepEqual(Object.keys(protocolStartMessages[locale]).sort(),Object.keys(protocolStartMessages['pt-BR']).sort());});
+
+test('dairy protocol review binds the selected cycle status',()=>{
+ const chosen={...input,cycle_status:'not_cycling' as const};
+ const reviewed=protocolStartReviewSchema.parse({...review(),cycle_status:chosen.cycle_status,command:chosen});
+ validateProtocolStart(reviewed,chosen);
+ assert.throws(()=>validateProtocolStart({...reviewed,cycle_status:'cycling'},chosen));
+ assert.equal(protocolStartInputSchema.safeParse({...chosen,cycle_status:'unknown'}).success,false);
+});

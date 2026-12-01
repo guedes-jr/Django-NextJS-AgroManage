@@ -61,6 +61,24 @@ class MobileProtocolsTests(APITestCase):
         self.assertEqual(self.detail('protocols',uuid4()).status_code,404)
         CattleProtocol.objects.create(organization=self.org,name='Other',steps=self.protocol.steps,created_by=self.user)
         response=self.get('protocols',page_size=1);self.assertIsNotNone(response.data['next']);self.assertEqual(response.data['count'],2)
+    def test_catalog_requires_a_template_from_the_current_organization_on_both_clients(self):
+        self.protocol.organization = self.foreign.organization
+        self.protocol.save(update_fields=["organization"])
+        url = self.base + "protocols/"
+        queries = [{"production": "dairy"}, self.query]
+
+        for query in queries:
+            response = self.client.get(url, query)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["results"], [])
+
+        created = self.client.post(url, {"name": "Modelo da fazenda", "steps": [{"name": "Revisar", "day": 0}]}, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        for query in queries:
+            response = self.client.get(url, query)
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual([str(row["id"]) for row in response.data["results"]], [str(created.data["id"])])
+
     def test_farm_segment_species_search_and_foreign_protocol(self):
         self.assertEqual(self.get('protocol-runs',farm=str(self.foreign.pk)).data['count'],0)
         self.assertEqual(self.get('protocol-runs',production='beef').data['count'],0)

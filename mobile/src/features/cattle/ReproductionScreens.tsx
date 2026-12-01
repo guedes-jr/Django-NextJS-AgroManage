@@ -115,8 +115,19 @@ export function ReproductionScreen(){
  const lock=useRef(false);
  const selection=selected.filter(animal=>!farmId||animal.farm===farmId);
  const firstSelected=selection[0];
+ const resetProcedure=()=>{
+   setGroupMode(null);setReview(null);setDraftDate(null);setResult(null);setMethod('ai');setSireInfo('');
+   setBirths({});setGroupNotes('');setUseStock(false);setSemenLot(null);setSemenQuantity('1');setSemenPicker(false);setMessage('');
+   launchScroll.setFormTop(null);
+ };
  const resetSelection=()=>{
-   setSelected([]);setGroupMode(null);setReview(null);setBirths({});setGroupNotes('');setUseStock(false);setSemenLot(null);setSemenPicker(false);setMessage('');
+   resetProcedure();setSelected([]);
+ };
+ const selectProcedure=(value:NonNullable<typeof groupMode>)=>{
+   if(lock.current||value===groupMode)return;
+   resetProcedure();
+   setGroupMode(value);
+   launchScroll.setTarget('form');
  };
  const selectMode=(value:typeof mode,phase:ReproductionQuery['group']='all')=>{
    if(lock.current||mode===value)return;
@@ -143,7 +154,7 @@ export function ReproductionScreen(){
  const openAnimal=(animal:ReproductionAnimal)=>router.push({pathname:'/cattle/[production]/reproduction-detail',
    params:{production,id:animal.id,farm:animal.farm,...(launching?{launch:'1'}:{})}});
  const toggleAnimal=(animal:ReproductionAnimal)=>{
-   setGroupMode(null);launchScroll.setFormTop(null);setBirths({});setMessage('');
+   resetProcedure();
    setSelected(selection.some(item=>item.id===animal.id)?selection.filter(item=>item.id!==animal.id):[...selection,animal]);
  };
  const today=first?.today??calendarDay();
@@ -266,12 +277,12 @@ export function ReproductionScreen(){
     {selection.length===1&&firstSelected&&<AgendaButton variant="primary" label={dairyCopy.showProcedures} onPress={()=>openAnimal(firstSelected)}/>}
     {!sameFarm?<Text style={agendaStyles.muted}>{dairyCopy.sameFarm}</Text>:selection.length>=2&&<>
       {mixed&&<Text style={agendaStyles.muted}>{dairyCopy.mixed}</Text>}
-      {!groupMode&&(common.length>0
+      {common.length>0
         ? <View style={agendaStyles.row}>{common.map(value=>
-          <AgendaButton key={value} label={groupLabel(value)} onPress={()=>{setGroupMode(value);launchScroll.setTarget('form');}}/>)}</View>
-        : <Text style={agendaStyles.muted}>{dairyCopy.noCommon}</Text>)}
+          <AgendaButton key={value} label={groupLabel(value)} selected={groupMode===value} disabled={busy} onPress={()=>selectProcedure(value)}/>)}</View>
+        : <Text style={agendaStyles.muted}>{dairyCopy.noCommon}</Text>}
     </>}
-    {groupMode&&selection.length>=2&&<View style={{gap:8}} onLayout={event=>launchScroll.setFormTop(event.nativeEvent.layout.y)}>
+    {groupMode&&selection.length>=2&&<View key={groupMode} style={{gap:8}} onLayout={event=>launchScroll.setFormTop(event.nativeEvent.layout.y)}>
       <SectionLabel title={groupLabel(groupMode)}/>
       {review?<Text style={agendaStyles.body}>{date(day)} · {groupMode==='diagnosis'&&result?diagnosis[result]:groupMode==='dry_off'?groupNotes:
         groupMode==='birth'?selection.map(animal=>`${animal.identifier}: ${births[animal.id]?.outcome==='alive'?births[animal.id]?.identifier:calvingCopy.stillborn}`).join(' · '):

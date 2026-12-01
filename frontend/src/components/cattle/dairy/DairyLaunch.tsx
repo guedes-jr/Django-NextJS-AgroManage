@@ -21,10 +21,10 @@ export const actionIcons: Record<DairyAction, ReactNode> = {
 const REPRODUCTIVE: DairyAction[] = ["protocol_step", "start_protocol", "mating", "heat", "cancel_heat", "breeding_exam", "diagnosis", "birth", "abortion", "dry_off", "weaning"];
 const GROUP_MODES: GroupMode[] = ["mating", "diagnosis", "dry_off", "birth"];
 
-export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onRecord, onGroup, procedureForm, locked = !!procedureForm }: {
+export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onRecord, onGroup, procedureForm, locked = !!procedureForm, proceduresLocked = false }: {
   farm: string; refresh: number; canWrite: boolean; manager: boolean;
   onAction: (action: DairyAction, animal: { id: string; farm: string; identifier: string; run?: string }) => void;
-  onRecord: (animal: { id: string }) => void; onGroup: (mode: GroupMode, rows: DairyAnimalRow[]) => void; procedureForm?: ReactNode; locked?: boolean;
+  onRecord: (animal: { id: string }) => void; onGroup: (mode: GroupMode, rows: DairyAnimalRow[]) => void; procedureForm?: ReactNode; locked?: boolean; proceduresLocked?: boolean;
 }) {
   const { language, t } = useOrganizationLocale();
   const [selected, setSelected] = useState<DairyAnimalRow[]>([]);
@@ -70,11 +70,13 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
   const items = currentContext?.actions.items ?? [];
   const reproductive = items.filter(item => REPRODUCTIVE.includes(item));
   const others = items.filter(item => !REPRODUCTIVE.includes(item));
+  const protocolStep = currentContext && active === "start_protocol" && reproductive.includes("start_protocol") ? procedureForm : null;
+  const visibleProcedures = protocolStep ? reproductive.filter(action => action !== "start_protocol") : reproductive;
   const tile = (action: DairyAction) => {
     const primary = currentContext?.actions.primary === action;
-    return <button key={action} type="button" className={`${styles.action}${primary ? ` ${styles.primary}` : ""}`} disabled={!canWrite || locked} data-active={!!procedureForm && active === action}
+    return <button key={action} type="button" className={`${styles.action}${primary ? ` ${styles.primary}` : ""}`} disabled={!canWrite || proceduresLocked} aria-pressed={!!procedureForm && active === action} data-procedure={action} data-active={!!procedureForm && active === action}
       onClick={() => {
-        if (!currentContext) return;
+        if (!currentContext || proceduresLocked || (procedureForm && active === action)) return;
         setActive(action);
         onAction(action, { id: currentContext.id, farm: currentContext.farm, identifier: currentContext.identifier, run: currentContext.next_step?.run });
       }}>
@@ -113,7 +115,11 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
     {currentContext && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-2">
       <h2 id="dairy-launch-2" className={styles.stepTitle}><b>2</b>{t("dairyRepro.launch.step2")}</h2>
       <p className={styles.muted}>{canWrite ? t("dairyRepro.launch.step2Hint") : t("dairyRepro.launch.noActions")}</p>
-      {reproductive.length > 0 && <div className={`${styles.actions} mt-2`}>{reproductive.map(tile)}</div>}
+      {protocolStep && <>
+        <div className={`${styles.actions} mt-2 mb-3`}>{tile("start_protocol")}</div>
+        {protocolStep}
+      </>}
+      {visibleProcedures.length > 0 && <div className={`${styles.actions} mt-2`}>{visibleProcedures.map(tile)}</div>}
       {others.length > 0 && <><p className={styles.subhead}>{t("dairyRepro.others")}</p><div className={styles.actions}>{others.map(tile)}</div></>}
     </section>}
     {selected.length > 1 && <section ref={procedureStep} className={`${styles.panel} ${styles.launchStep}`} aria-labelledby="dairy-launch-group">
@@ -123,12 +129,17 @@ export function DairyLaunch({ farm, refresh, canWrite, manager, onAction, onReco
         : <>
           {mixed && <p role="status" className={styles.notice}>{t("dairyRepro.launch.mixed")}</p>}
           {!common.length ? <p className={styles.muted}>{t("dairyRepro.launch.noCommon")}</p>
-            : <div className={styles.actions}>{common.map(mode => <button type="button" key={mode} className={styles.action} disabled={locked} data-active={!!procedureForm && active === mode} onClick={() => { setActive(mode); onGroup(mode, selected); }}>
+            : <div className={styles.actions}>{common.map(mode => <button type="button" key={mode} className={styles.action} disabled={proceduresLocked} aria-pressed={!!procedureForm && active === mode} data-active={!!procedureForm && active === mode}
+              onClick={() => {
+                if (proceduresLocked || (procedureForm && active === mode)) return;
+                setActive(mode);
+                onGroup(mode, selected);
+              }}>
               <span className={styles.actionIcon} aria-hidden="true">{actionIcons[mode]}</span>
               <span><strong>{t(`dairyRepro.group.${mode}` as TranslationKey)}</strong></span>
             </button>)}</div>}
         </>}
     </section>}
-    {procedureForm}
+    {!protocolStep && procedureForm}
   </div>;
 }

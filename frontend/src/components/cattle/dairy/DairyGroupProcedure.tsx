@@ -11,8 +11,8 @@ export type GroupMode = "mating" | "diagnosis" | "dry_off" | "birth";
 export type GroupAnimal = { id: string; identifier: string; farm: string };
 
 /** Group procedure for 2 to 20 dairy animals of one farm: review first, then confirm (backend dairy_group_events). */
-export function DairyGroupProcedure({ mode, animals, canUseSemenStock, inline = false, onClose, onDone }: {
-  mode: GroupMode; animals: GroupAnimal[]; canUseSemenStock: boolean; inline?: boolean; onClose: () => void; onDone: () => void;
+export function DairyGroupProcedure({ mode, animals, canUseSemenStock, inline = false, onClose, onDone, onBusyChange }: {
+  mode: GroupMode; animals: GroupAnimal[]; canUseSemenStock: boolean; inline?: boolean; onClose: () => void; onDone: () => void; onBusyChange?: (busy: boolean) => void;
 }) {
   const { language, t } = useOrganizationLocale();
   const [semenLots, setSemenLots] = useState<StockLotOption[]>([]);
@@ -30,7 +30,7 @@ export function DairyGroupProcedure({ mode, animals, canUseSemenStock, inline = 
     return () => { active = false; };
   }, [mode, canUseSemenStock]);
 
-  return <ReproducaoModal key={review ? "confirm-group" : "prepare-group"} open inline={inline} closeOnConfirm={false}
+  return <ReproducaoModal key={review ? "confirm-group" : "prepare-group"} open inline={inline} onBusyChange={onBusyChange} closeOnConfirm={false}
     title={title} subtitle={review?.description ?? animals.map(animal => animal.identifier).join(", ")}
     fields={review ? [] : mode === "diagnosis" ? [
       { name: "diagnosis_date", label: t("reproduction.diagnosisDate"), type: "date", required: true, initialValue: today, max: today },
