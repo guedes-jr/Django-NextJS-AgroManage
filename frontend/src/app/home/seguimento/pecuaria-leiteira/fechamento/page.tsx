@@ -1,6 +1,6 @@
-import { MilkClosingPage } from "@/components/cattle/MilkClosingPage";
+import { redirect } from "next/navigation";
 
-/** Monthly management closing of milk production per farm. */
+/** The monthly milk closing was removed from Pecuária leiteira: old links return to the segment home. */
 export default function Page() {
-  return <MilkClosingPage/>;
+  redirect("/home/seguimento/pecuaria-leiteira");
 }

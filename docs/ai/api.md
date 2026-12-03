@@ -2367,6 +2367,18 @@ shared group. Current animal/batch purpose defines the segment filter.
 ### Milk tanks (livestock migration 0044)
 
 `/livestock/cattle/milk-tanks/` provides tenant/farm-scoped tank GET/POST/PATCH.
+One farm = one milk tank: listing tanks (and opening the dairy worksheet) creates the
+missing active tank of each farm, named after the farm with 50,000 L capacity; POST is
+refused while the farm already has an active tank, and PATCH may change the capacity as
+long as the stored history fits in it.
+
+`/livestock/cattle/dairy-sales/` (admin/manager) is Pecuária leiteira › Vendas: GET is
+paginated with `farm`/`search` and `totals` {animals, value, average, month,
+filtered_value}; POST {animals[1..50], date, buyer?, reason, reason_other?, amount,
+notes?, request_key} sells the animals through the individual sale (one revenue title per
+animal, total split evenly, leftover cents on the last) and replays the same request_key;
+`DELETE dairy-sales/{event}/` cancels the revenue (refused when paid), returns the animal
+to the active herd and its lot and removes the sale from the history.
 On the list, `at_capacity=true` returns active tanks whose current confirmed
 ledger balance is at least their registered capacity. It composes with the farm
 filter and applies before pagination. The home alert uses the current balance,

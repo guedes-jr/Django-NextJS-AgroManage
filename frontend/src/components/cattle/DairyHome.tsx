@@ -109,14 +109,6 @@ const shortcuts: Array<{
     financial: true,
   },
   {
-    title: t("milkClosing.title"),
-    description: t("milkClosing.shortDescription"),
-    href: `${root}/fechamento`,
-    icon: ChartNoAxesCombined,
-    tone: "green",
-    financial: true,
-  },
-  {
     title: t("dairy.worksheet.salesShortcut"),
     description: t("dairy.worksheet.salesDescription"),
     href: `${root}/vendas`,

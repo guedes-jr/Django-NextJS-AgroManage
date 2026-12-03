@@ -15,6 +15,7 @@ import { createCropsEndpoints } from './cropsApi';
 import { createFinanceEndpoints } from './financeApi';
 import { semenSaleAmount, semenSaleBook, semenSaleCommand, semenSaleReceipt, type SemenSaleCommand } from '../features/swine/semenSales';
 import { swineSales } from '../features/swine/sales';
+import { dairySaleCommandSchema, dairySaleResultSchema, dairySalesPageSchema, type DairySaleCommand } from '../features/cattle/dairySales';
 import { herdHistory, herdPage, herdQuery, reportQuery, reportResponse, type HerdQuery, type ReportQuery } from '../features/veterinary/consultation';
 import { swineSaleAmount, swineTransitionInput, swineTransitionOptions, swineTransitionReceipt, swineTransitions, type SwineTransitionInput, type SwineTransitionKind } from '../features/swine/transitions';
 import { dairyOverviewSchema } from '../features/cattle/dairyOverviewContracts';
@@ -240,6 +241,9 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     },
     async herdInventoryReport(tokens:Tokens,language:Language,signal?:AbortSignal){return herdInventorySchema.parse((await http.get('reports/livestock/inventory/',{...options(language,tokens.access),params:{status:'active'},signal})).data);},
     async cattleSales(tokens:Tokens,language:Language,production:'beef'|'dairy',farm:string|undefined,signal?:AbortSignal){return cattleSaleListSchema.parse((await http.get('livestock/cattle/batches/sales/',{...options(language,tokens.access),params:{production,...(farm?{farm}:{})},signal})).data);},
+    async dairySales(tokens:Tokens,language:Language,query:{farm?:string;search?:string;page:number},signal?:AbortSignal){return dairySalesPageSchema.parse((await http.get('livestock/cattle/dairy-sales/',{...options(language,tokens.access),params:{...(query.farm?{farm:query.farm}:{}),...(query.search?{search:query.search}:{}),page:query.page,page_size:20},signal})).data);},
+    async sellDairyAnimals(tokens:Tokens,language:Language,command:DairySaleCommand){return dairySaleResultSchema.parse((await http.post('livestock/cattle/dairy-sales/',dairySaleCommandSchema.parse(command),options(language,tokens.access))).data);},
+    async deleteDairySale(tokens:Tokens,language:Language,id:string){await http.delete(`livestock/cattle/dairy-sales/${z.uuid().parse(id)}/`,options(language,tokens.access));},
     async registerCattleSale(tokens:Tokens,language:Language,production:'beef'|'dairy',batch:string,input:CattleSaleInput){return (await http.post(`livestock/cattle/batches/${z.uuid().parse(batch)}/register-sale/`,salePayload(input),{...options(language,tokens.access),params:{production}})).data as unknown;},
     async vaccinationOptions(tokens:Tokens,language:Language,signal?:AbortSignal){return vaccinationOptionsSchema.parse((await http.get('livestock/vaccinations/mobile-options/',{...options(language,tokens.access),signal})).data);},
     async vaccinationTargets(tokens:Tokens,language:Language,query:VaccinationQuery,signal?:AbortSignal){const q=vaccinationQuerySchema.parse(query);const data=vaccinationTargetPage.parse((await http.get('livestock/vaccinations/mobile-targets/',{...options(language,tokens.access),params:{...q,page_size:20},signal})).data);if(data.results.some(r=>r.kind!==q.kind||q.target&&r.id!==q.target||q.farm&&r.farm!==q.farm||q.species&&r.species!==q.species))throw Error('vaccination target scope');return data;},

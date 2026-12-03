@@ -38,6 +38,8 @@ class DairyWorksheetView(APIView):
             Farm, pk=values["farm"], organization=request.user.organization
         )
         day = values["date"]
+        from .milk_tanks import farm_tank
+        farm_tank(farm)
         rows = service.worksheet_rows(request.user.organization, day, farm.pk)
         if values.get("animal"):
             rows = rows.filter(pk=values["animal"])

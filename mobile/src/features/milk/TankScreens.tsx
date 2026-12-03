@@ -17,7 +17,7 @@ import {AgendaButton,StatusPill,styles as s} from '../agenda/ui';
 import {HomeIcon} from '../home/HomeIcon';
 import {DairyIcon} from '../cattle/DairyIcon';
 import {colors} from '../../theme/tokens';
-import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,FilterChips,HeaderAction,IconTile,ListFooter,ListRow,MetricGrid,Notice,ScreenIntro,SectionLabel,SkeletonList,mobileStyles as ms} from '../../components/mobile';
+import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,FilterChips,IconTile,ListFooter,ListRow,MetricGrid,Notice,ScreenIntro,SectionLabel,SkeletonList,mobileStyles as ms} from '../../components/mobile';
 import {useInfinitePages} from '../../components/mobile/useInfinitePages';
 import {canReadCattle} from '../cattle/contracts';
 import {formatMilkVolume,milkCents} from '../cattle/milkTrendContracts';
@@ -28,10 +28,9 @@ export function TankListScreen(){
  const allowed=state.status==='signedIn'&&canReadCattle(state.session.user),[status,setStatus]=useState<TankQuery['status']>('active');
  const list=useInfinitePages<MilkTank>({queryKey:['milk-tanks','infinite',farm?.id,status],enabled:allowed,fetchPage:(page,signal)=>controller.milkTanks({farm:farm?.id,status,page},signal)}),{refetch}=list;
  useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));
- const manager=state.status==='signedIn'&&canManageTank(state.session.user),readOnly=state.status==='signedIn'&&state.session.user.access.read_only;
+ const readOnly=state.status==='signedIn'&&state.session.user.access.read_only;
  const header=<View style={ms.header}>
-  <ScreenIntro title={t.title} subtitle={farm?.name} badge={readOnly?<View style={{marginTop:6}}><StatusPill label={t.readonlyAccess} tone="neutral"/></View>:undefined} action={manager?<HeaderAction label={tankFormMessages[language].create} onPress={()=>{if(!farm){router.push('/farms');return;}router.push({pathname:'/milk/tank-form',params:{mode:'create',farm:farm.id}});}}/>:undefined}/>
-  {manager&&!farm&&<Notice text={t.selectFarm}/>}
+  <ScreenIntro title={t.title} subtitle={farm?.name} badge={readOnly?<View style={{marginTop:6}}><StatusPill label={t.readonlyAccess} tone="neutral"/></View>:undefined}/>
   <FilterChips label={t.filter} value={status} onChange={setStatus} options={(['active','inactive','all'] as const).map(value=>({value,label:t[value]}))}/>
   <Notice text={t.readOnly} tone="neutral"/>
   {list.count!==undefined&&<SectionLabel title={`${t.storage} · ${list.count}`}/>}
@@ -46,7 +45,7 @@ function TankRow({tank,onPress}:{tank:MilkTank;onPress:()=>void}){
  const {language}=useAuth(),t=tankMessages[language];
  const over=milkCents(tank.balance_liters)>milkCents(tank.capacity_liters);
  const pct=Number(tank.capacity_liters)>0?Math.min(100,Math.round(Number(tank.balance_liters)/Number(tank.capacity_liters)*100)):0;
- return <ListRow meta={tank.farm_name} title={tank.name} value={`${formatMilkVolume(tank.balance_liters,language)} L`} valueCaption={`${t.capacity}: ${formatMilkVolume(tank.capacity_liters,language)} L`} status={over?{label:t.warning,tone:'danger'}:{label:tank.is_active?t.enabled:t.disabled,tone:tank.is_active?'success':'neutral'}} leading={<IconTile tone={over?'danger':'brand'}><DairyIcon name="tank" size={20} color={over?colors.error:colors.primary}/></IconTile>} extra={<FillBar percent={pct} danger={over}/>} onPress={onPress}/>;
+ return <ListRow meta={tank.name!==tank.farm_name?tank.name:undefined} title={tank.farm_name} value={`${formatMilkVolume(tank.balance_liters,language)} L`} valueCaption={`${t.capacity}: ${formatMilkVolume(tank.capacity_liters,language)} L`} status={over?{label:t.warning,tone:'danger'}:{label:tank.is_active?t.enabled:t.disabled,tone:tank.is_active?'success':'neutral'}} leading={<IconTile tone={over?'danger':'brand'}><DairyIcon name="tank" size={20} color={over?colors.error:colors.primary}/></IconTile>} extra={<FillBar percent={pct} danger={over}/>} onPress={onPress}/>;
 }
 function FillBar({percent,danger}:{percent:number;danger:boolean}){
  return <View aria-hidden style={{height:6,borderRadius:3,backgroundColor:colors.track,marginTop:8,overflow:'hidden'}}><View style={{width:`${percent}%`,height:6,borderRadius:3,backgroundColor:danger?colors.error:colors.primary}}/></View>;

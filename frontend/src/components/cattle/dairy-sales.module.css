@@ -1,0 +1,75 @@
+/* Pecuária leiteira › Vendas de animais: indicadores, nova venda e histórico em cartão (modelo do protótipo). */
+.page { width: 100%; max-width: 1200px; margin-inline: auto; color: var(--foreground); }
+.back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--primary); font-size: .82rem; text-decoration: none; }
+.header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 14px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brandIcon { display: grid; flex: 0 0 42px; height: 42px; place-items: center; border-radius: 12px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.header h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.55rem); font-weight: 750; letter-spacing: -.03em; }
+.header p, .muted { margin: 2px 0 0; color: var(--muted-foreground); font-size: .8rem; line-height: 1.45; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.actions :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.farm select { min-width: 180px; }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.kpis article { display: grid; gap: 3px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.kpis span { color: var(--muted-foreground); font-size: .74rem; }
+.kpis strong { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.newRow { margin: 4px 0 10px; }
+.newRow button { display: inline-flex; align-items: center; gap: 6px; }
+.card { padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.cardHead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.cardHead h2 { margin: 2px 0 0; font-size: 1.2rem; font-weight: 750; letter-spacing: -.02em; }
+.eyebrow { margin: 0; color: var(--primary); font-size: .7rem; font-weight: 700; letter-spacing: .08em; }
+.badge { padding: 4px 12px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.search { position: relative; display: block; margin-top: 12px; }
+.search svg { position: absolute; top: 50%; left: 11px; color: var(--muted-foreground); transform: translateY(-50%); pointer-events: none; }
+.search input { padding-left: 34px; }
+.tableWrap { max-width: 100%; margin-top: 10px; overflow-x: auto; }
+.tableWrap:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: .84rem; }
+.table th { padding: 8px 6px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.table td { padding: 9px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: top; }
+.table small { display: block; margin-top: 2px; color: var(--muted-foreground); font-size: .74rem; overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.empty { padding: 22px 6px !important; color: var(--muted-foreground); text-align: center; }
+.iconButton { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--border); border-radius: 8px; color: #b42323; background: var(--card); }
+.footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; color: var(--muted-foreground); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.formDialog { max-width: 560px; }
+.confirmDialog { max-width: 420px; }
+.form, .dialogBody { display: grid; gap: 12px; padding: 16px; }
+.dialogBody p { margin: 0; }
+.dialogActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.dialogActions button { display: inline-flex; align-items: center; gap: 6px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.full { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: .78rem; font-weight: 600; }
+.total { color: var(--primary); font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.picker { position: relative; display: grid; gap: 6px; }
+.pickerInput { position: relative; display: flex; align-items: center; }
+.pickerInput > svg { position: absolute; left: 10px; color: var(--muted-foreground); pointer-events: none; }
+.pickerInput input { padding-inline: 32px 42px; }
+.pickerInput > button { position: absolute; right: 3px; display: grid; width: 34px; height: calc(100% - 6px); place-items: center; border: 0; border-radius: 6px; color: var(--primary); background: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.chips li { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); font-size: .76rem; font-weight: 650; }
+.chips button { display: grid; width: 24px; height: 24px; place-items: center; border: 0; border-radius: 999px; color: inherit; background: transparent; }
+.list { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; max-height: 280px; margin: 4px 0 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 8px 22px rgb(0 0 0 / .12); }
+.list > li[role=option] { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+.list > li[role=option][aria-selected=true] { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.list span:last-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.list small { color: var(--muted-foreground); font-size: .74rem; }
+.check { display: grid; flex: 0 0 18px; height: 18px; place-items: center; border: 1.5px solid var(--input-border, var(--border)); border-radius: 5px; color: #fff; }
+li[aria-selected=true] .check { border-color: var(--primary); background: var(--primary); }
+.listNote { padding: 8px 10px; color: var(--muted-foreground); font-size: .78rem; }
+@media (hover: hover) { .list > li[role=option]:hover { background: color-mix(in srgb, var(--primary) 7%, var(--card)); } .iconButton:hover { border-color: #b42323; } }
+@media (max-width: 991.98px) {
+  .page :is(input, select, textarea) { font-size: 16px; }
+  .page :is(button, input, select), .form :is(button, input, select) { min-height: 44px; }
+  .iconButton { width: 44px; height: 44px; }
+  .list > li[role=option] { min-height: 44px; }
+  .chips button { width: 32px; height: 32px; }
+  .form :is(input, select) { font-size: 16px; }
+}
+@media (max-width: 767px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .header > .actions { width: 100%; }
+}

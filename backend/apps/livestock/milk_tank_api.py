@@ -203,6 +203,11 @@ class MilkTankViewSet(viewsets.ModelViewSet):
                 return tanks.filter(is_active=True, balance_liters__gte=F("capacity_liters"))
         return tanks
 
+    def list(self, request, *args, **kwargs):
+        # One farm = one milk tank: each registered farm lists its own tank, created on first use.
+        services.ensure_farm_tanks(request.user.organization)
+        return super().list(request, *args, **kwargs)
+
     def get_serializer_class(self):
         if self.request.query_params.get("view") == "mobile" and self.action in {"create", "partial_update"}:
             return MobileTankFormSerializer

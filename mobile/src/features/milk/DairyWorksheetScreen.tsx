@@ -156,7 +156,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
    onChangeText={value=>{setDirty(true);setValues(current=>({...current,[key]:value}));}} style={ui.fieldControl}/></FormField>;
  };
  const review=(command:WorksheetCommand)=><View style={ui.card}>
-  {worksheetSessions.filter(session=>session!=='evening'||Number(command.rows[0].evening)>0).map(session=><Text key={session} style={ui.body}>{m[session]} · {number(Number(command.rows[0][session]))} L</Text>)}
+  {worksheetSessions.map(session=><Text key={session} style={ui.body}>{m[session]} · {number(Number(command.rows[0][session]))} L</Text>)}
   <Text style={ui.title}>{m.produced} · {number(liters)} L</Text>
   <Text style={ui.body}>{m.discarded} · {number(Number(command.rows[0].discarded_liters))} L{command.rows[0].discard_reason?` · ${command.rows[0].discard_reason}`:''}</Text>
   <Text style={ui.body}>{t.oxytocin} · {number(Number(command.rows[0].oxytocin_ml))} mL</Text>
@@ -179,7 +179,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
     </>:!row||sheet?.aggregate_mode?<Notice tone="warning" text={sheet?.aggregate_mode?m.aggregate:m.blocked}/>:<>
      {prefilled&&<Notice tone="success" text={t.lastEntry}/>}
      <View style={grid}>
-      {worksheetSessions.filter(session=>session!=='evening'||Number(worksheetDecimal(values.evening))>0).map(session=><MilkStepper key={session} label={m[session]} unit="L" step={0.5} value={values[session]} disabled={disabled} onChange={value=>change(session,value)}/>)}
+      {worksheetSessions.map(session=><MilkStepper key={session} label={m[session]} unit="L" step={0.5} value={values[session]} disabled={disabled} onChange={value=>change(session,value)}/>)}
       <MilkTotal label={`${t.total} (L)`} value={Number.isFinite(liters)?number(liters):'—'}/>
       <MilkStepper label={t.oxytocin} unit="mL" step={1} value={values.oxytocin_ml} disabled={disabled} onChange={value=>change('oxytocin_ml',value)}/>
       <MilkStepper label={m.discarded} unit="L" step={0.5} value={values.discarded_liters} disabled={disabled} onChange={value=>change('discarded_liters',value)}/>

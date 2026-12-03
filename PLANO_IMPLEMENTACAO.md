@@ -8,6 +8,21 @@ Levar a experiência de Pecuária leiteira ao modelo operacional do arquivo de r
 
 **Regra de aceite:** cada fluxo abaixo deve ter a mesma intenção, sequência, campos visíveis, estados, atalhos e resultado operacional do protótipo, adaptado aos contratos já existentes. Quando o protótipo propuser um efeito que hoje não existe, ele só será ativado depois de existir uma regra de domínio, persistência, permissão, auditoria e cobertura de testes. Não criar lançamentos financeiros, movimentações de estoque ou mensagens externas por mera abertura de tela ou cálculo visual.
 
+### Correções solicitadas em 03/12/2026
+
+Estas decisões substituem trechos anteriores deste plano (turno da noite e fechamento mensal).
+
+- [x] **Uma fazenda = um tanque.** O tanque da fazenda é criado no primeiro uso, com o nome da fazenda e capacidade de 50.000 L ajustável. Não há cadastro separado de tanque (Web e Mobile); a escolha de tanque virou escolha de fazenda e o leite lançado entra no tanque da fazenda sem seleção.
+- [x] **PDF nas exportações.** Cadastro Web (animais, lotes e ordenhas) ganhou "Exportar filtro (PDF)" ao lado do CSV. Relatórios, Tanque, Tratos e Vendas já exportam PDF. No Mobile, a única exportação (Relatórios) já oferece PDF.
+- [x] **Vendas como no HTML.** Web e Mobile: indicadores (animais vendidos, valor total, média, vendido no mês), "Nova venda" com vários animais, data, comprador opcional, motivo (oito opções e "Outro"), valor total rateado e observação; histórico com busca, paginação, total e exclusão que cancela a receita e devolve o animal ao rebanho. API `cattle/dairy-sales/`.
+- [x] **Fechamento mensal retirado** da Pecuária leiteira (atalho Web, rota `/fechamento` e atalho/rota Mobile redirecionam). A API continua disponível.
+- [x] **Leite:** turnos Manhã, Tarde e Noite sempre visíveis (Web e Mobile). A grade "Lançamentos do dia" do Web é só consulta; o lançamento é feito no formulário (o lápis abre o mesmo formulário).
+- [x] **Busca da vaca:** campo com digitação e lista das vacas da fazenda abaixo, aberta ao clicar (Web). O Mobile já lista as vacas abaixo da busca no modo "Por vaca".
+- [x] **"Silagem" → "Volumoso"** na alimentação da tela de leite.
+- [x] **Cadastro:** filtro "Todos os lotes" e coluna/linha com o lote (Web e Mobile).
+- [ ] **Cadastro › Valor pago e fornecedor por animal** (protótipo): exige campo novo no animal e a regra financeira da compra (título a pagar e reflexo nos dashboards). Aguardando decisão de produto.
+- [ ] Homologar visualmente em navegador e em aparelhos Android/iOS.
+
 ### Diagnóstico consolidado
 
 O produto atual já tem um núcleo mais seguro e mais amplo que o protótipo: registro individual de ordenha, descarte, ocitocina e alimentação; trato por grupos com baixa atômica de estoque e cancelamento justificado; tanque; reprodução guiada; protocolos; gestão sanitária; vendas; fechamento mensal; indicadores; agenda; notificações; exportação CSV; e recortes móveis. A principal diferença é de **orquestração da operação**: as funções estão distribuídas por páginas, enquanto o protótipo organiza a rotina diária por próxima ação, ficha de matriz, lançamentos combinados e relatórios temáticos.

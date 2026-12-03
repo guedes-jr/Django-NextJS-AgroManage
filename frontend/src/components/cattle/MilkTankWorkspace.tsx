@@ -3,7 +3,7 @@ import { useOrganizationLocale } from "@/lib/locale";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Coins, Cylinder, FileText, Milk, Plus, RefreshCw, Trash2, Truck } from "lucide-react";
+import { Coins, Cylinder, FileText, Milk, RefreshCw, Trash2, Truck } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { cattleService, cattleError, type Page } from "@/services/cattleService";
 import { milkTankService as service, type MilkTank, type TankMovement, type TankQuality, type AvailableMilk, type MilkDeliveryFilters, type MilkDeliveryPage } from "@/services/milkTankService";
@@ -47,6 +47,8 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState<CattleFormSpec | null>(null);
+  // One farm = one milk tank: choosing the farm chooses its tank.
+  const tankOf = (farmId: string) => (tanks.find(row => row.farm === farmId && row.is_active) ?? tanks.find(row => row.farm === farmId))?.id ?? "";
   const selected = tanks.find(tank => tank.id === tankId);
   const scoped = tanks.filter(tank => (!farm || tank.farm === farm) && (!tankId || tank.id === tankId));
   const active = scoped.filter(tank => tank.is_active);
@@ -80,10 +82,11 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     }, 100);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [tankId, sourceDate, revision, language]);
-  function editTank(tank?: MilkTank) {
-    setForm({ title: tank ? t("workspace.editMilkTank") : t("workspace.registerMilkTank"), description: t("workspace.theBalanceStartsEmptyAndChangesOnlyThroughIntakesCollections"), initial: { farm: tank?.farm || farm || (farms.length === 1 ? farms[0].id : ""), name: tank?.name || "", capacity_liters: tank?.capacity_liters || "", is_active: String(tank?.is_active ?? true), notes: tank?.notes || "" }, fields: [
-      { name: "farm", label: t("dairy.home.farm"), type: "select", required: true, readOnly: !!tank, options: farms.map(farm => ({ value: farm.id, label: farm.name })) }, { name: "name", label: t("workspace.nameIdentification"), required: true, maxLength: 100 }, { ...numeric("capacity_liters", "Capacidade (L)"), readOnly: !!tank }, { name: "is_active", label: t("workspace.activeTank"), type: "checkbox" }, notes
-    ], save: async values => { const result = await service.saveTank({ ...clean(values), is_active: values.is_active === "true" }, tank?.id); setTankId(result.id); setFarm(result.farm); setAvailable(null); } });
+  function editTank(tank: MilkTank) {
+    // The farm's tank is created with the farm: only its name, capacity and notes are adjusted here.
+    setForm({ title: t("workspace.editMilkTank"), description: t("workspace.theBalanceStartsEmptyAndChangesOnlyThroughIntakesCollections"), initial: { farm: tank.farm, name: tank.name, capacity_liters: tank.capacity_liters, notes: tank.notes || "" }, fields: [
+      { name: "farm", label: t("dairy.home.farm"), type: "select", required: true, readOnly: true, options: farms.map(farm => ({ value: farm.id, label: farm.name })) }, { name: "name", label: t("workspace.nameIdentification"), required: true, maxLength: 100 }, numeric("capacity_liters", t("workspace.tankCapacity")), notes
+    ], save: async values => { const { farm: _farm, ...changes } = clean(values); void _farm; const result = await service.saveTank(changes, tank.id); setTankId(result.id); setFarm(result.farm); setAvailable(null); } });
   }
   function receive() {
     if (!selected || !available) return;
@@ -145,12 +148,11 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     <header className={tank.header}>
       <div className={tank.brand}>
         <div className={tank.title}><span className={tank.icon}><Cylinder size={21} /></span><div><h1>{t("workspace.milkTank")}</h1><p>{t("tank.delivery.subtitle")}</p></div></div>
-        <label className={`${tank.field} ${tank.farm}`}>{t("dairy.home.farm")}<select className="form-select" value={farm} onChange={event => { setFarm(event.target.value); setTankId(""); setAvailable(null); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+        <label className={`${tank.field} ${tank.farm}`}>{t("dairy.home.farm")}<select className="form-select" value={farm} onChange={event => { setFarm(event.target.value); setTankId(event.target.value ? tankOf(event.target.value) : ""); setAvailable(null); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       </div>
       <div className={tank.actions}>
         <button className="btn btn-outline-secondary btn-sm" disabled={exporting || !totals?.count} onClick={() => void exportPdf()} aria-label={t("swine.exportPdf")}><FileText size={15} />PDF</button>
         <button className="btn btn-outline-secondary btn-sm" disabled={loading} onClick={() => setRevision(value => value+1)} aria-label={t("inventory.alerts.refresh")}><RefreshCw size={15} /></button>
-        {manager && canWrite && <button className="btn btn-success btn-sm" disabled={loading || !farms.length} onClick={() => editTank()}><Plus size={15} />{t("workspace.registerTank")}</button>}
       </div>
     </header>
     <div className={tank.kpis}>
@@ -167,7 +169,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
       <MilkDeliveries farm={farm} tanks={tanks} manager={manager} canWrite={canWrite} onChanged={() => setRevision(value => value + 1)} onTotals={(page, filters) => setDeliveries({ page, filters })} />
     </div>
     {view !== "deliveries" && <>
-    <section className={styles.panel}><div className={styles.toolbar}><label className={styles.field}>{t("inventory.form.storage.tanque")}<select className="form-select form-select-sm" value={tankId} onChange={event => { setTankId(event.target.value); setAvailable(null); setSourceError(""); setPage(1); }}><option value="">{t("workspace.allTanks")}</option>{tanks.filter(row => !farm || row.farm === farm).map(row => <option key={row.id} value={row.id}>{row.name} · {row.farm_name}{!row.is_active ? t("workspace.inactive") : ""}</option>)}</select></label></div>
+    <section className={styles.panel}><div className={styles.toolbar}><label className={styles.field}>{t("dairy.home.farm")}<select className="form-select form-select-sm" value={farm} onChange={event => { setFarm(event.target.value); setTankId(event.target.value ? tankOf(event.target.value) : ""); setAvailable(null); setSourceError(""); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>
       <div className={styles.metrics}>{[[t("workspace.storedMilk"), `${milkNumber(balance)} L`], [t("workspace.activeCapacity"), `${milkNumber(capacity)} L`], [t("workspace.availableSpace"), `${milkNumber(Math.max(0, capacity-balance))} L`]].map(([label,value]) => <article key={label} className={styles.metric}><span>{label}</span><strong>{loading ? "…" : value}</strong></article>)}</div>
       {selected ? <><p className="small mt-3">{selected.name} · {selected.farm_name} · {milkNumber(selected.balance_liters)} de {milkNumber(selected.capacity_liters)} L {selected.notes && `· ${selected.notes}`}</p><div className={styles.actions}><button className="btn btn-success btn-sm" disabled={!ready} onClick={() => withdraw(true)}>{t("poultryReproduction.registerCollection")}</button><button className="btn btn-outline-success btn-sm" disabled={!ready} onClick={analyze}>{t("workspace.recordQuality")}</button><button className="btn btn-outline-danger btn-sm" disabled={!ready} onClick={() => withdraw(false)}>{t("workspace.recordDiscard")}</button>{manager && canWrite && <button className="btn btn-outline-secondary btn-sm" onClick={() => editTank(selected)}>{t("workspace.editTank")}</button>}</div></> : <p className={styles.muted}>{t("workspace.selectATankToRecordMovementsAndQualityResults")}</p>}
       {!loading && !tanks.length && !error && <p>{t("workspace.noTanksRegisteredRegisterATankToBeginProductionIntakes")}</p>}

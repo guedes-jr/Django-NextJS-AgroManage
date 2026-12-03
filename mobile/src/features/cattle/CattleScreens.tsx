@@ -41,7 +41,7 @@ export function CattleRow({item,onPress}:{item:Record;onPress:()=>void}){
   const number=(v:string|number)=>new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(Number(v));
   const facts=[cattleLabel(t,item.category),animal?cattleLabel(t,item.gender):`${number(item.quantity)} ${t.quantity.toLowerCase()}`,animal&&item.reproductive_status&&!(item.is_lactating&&item.reproductive_status==='lactante')?cattleLabel(t,item.reproductive_status):null].filter(Boolean).join(' · ');
   const lactating=animal&&item.is_lactating;
-  return <ListRow meta={item.farm_name} title={`${identity(item)}${item.name?` · ${item.name}`:''}`} subtitle={facts} value={weight!==null?`${number(weight)} kg`:undefined} status={item.status==='active'?lactating?{label:t.lactating,tone:'info'}:undefined:{label:cattleLabel(t,item.status),tone:statusTone(item.status)}} leading={<IconTile tone={lactating?'info':'brand'}><DairyIcon name={recordIcon(item)} size={22} color={lactating?colors.info:colors.primary}/></IconTile>} onPress={onPress}/>;
+  return <ListRow meta={animal&&item.batch_code?`${item.farm_name} · ${item.batch_code}`:item.farm_name} title={`${identity(item)}${item.name?` · ${item.name}`:''}`} subtitle={facts} value={weight!==null?`${number(weight)} kg`:undefined} status={item.status==='active'?lactating?{label:t.lactating,tone:'info'}:undefined:{label:cattleLabel(t,item.status),tone:statusTone(item.status)}} leading={<IconTile tone={lactating?'info':'brand'}><DairyIcon name={recordIcon(item)} size={22} color={lactating?colors.info:colors.primary}/></IconTile>} onPress={onPress}/>;
 }
 export function CattleListScreen(){
   const params=useLocalSearchParams<{production:string}>();const parsed=productionSchema.safeParse(params.production);

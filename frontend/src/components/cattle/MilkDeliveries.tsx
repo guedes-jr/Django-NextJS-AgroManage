@@ -112,7 +112,7 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
       <form className={styles.body} onSubmit={event => { event.preventDefault(); void register(); }}>
         {!active.length && <p className={styles.muted} role="status">{t("tank.delivery.needTank")}</p>}
         <div className={styles.entryGrid} data-manager={manager}>
-          {active.length > 1 && <label className={styles.field}>{t("inventory.form.storage.tanque")}<select className="form-select" value={tank?.id ?? ""} disabled={!canWrite || saving} onChange={event => setTankId(event.target.value)}>{active.map(row => <option key={row.id} value={row.id}>{row.name}{farm ? "" : ` · ${row.farm_name}`}</option>)}</select></label>}
+          {active.length > 1 && <label className={styles.field}>{t("dairy.home.farm")} *<select className="form-select" value={tank?.id ?? ""} disabled={!canWrite || saving} onChange={event => setTankId(event.target.value)}>{active.map(row => <option key={row.id} value={row.id}>{active.filter(other => other.farm === row.farm).length > 1 ? `${row.farm_name} · ${row.name}` : row.farm_name}</option>)}</select></label>}
           <label className={styles.field}>{t("tank.delivery.destination")} *<input className="form-control" list="milk-delivery-buyers" maxLength={200} required placeholder={t("tank.delivery.destinationPlaceholder")} value={buyer} disabled={!ready} onChange={event => setBuyer(event.target.value)} /></label>
           <datalist id="milk-delivery-buyers">{data?.buyers.map(name => <option key={name} value={name} />)}</datalist>
           <label className={styles.field}>{t("tank.delivery.date")} *<input type="date" className="form-control" required max={milkToday()} value={date} disabled={!ready} onChange={event => setDate(event.target.value)} /></label>
@@ -143,7 +143,7 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
           {manager && <><th>{t("tank.delivery.priceShort")}</th><th>{t("tank.delivery.saleValue")}</th></>}<th>{t("tank.delivery.stock")}</th><th><span className="visually-hidden">{t("lotReport.actions")}</span></th>
         </tr></thead><tbody>
           {rows.map(row => <tr key={row.id}>
-            <td>{day(row.date)}{tanks.length > 1 && <small>{row.tank_name}</small>}</td><td className={styles.buyer}>{row.buyer}</td>
+            <td>{day(row.date)}{!farm && tanks.length > 1 && <small>{row.farm_name}</small>}</td><td className={styles.buyer}>{row.buyer}</td>
             <td>{number(row.liters)}</td><td>{number(row.discarded_liters)}</td>
             {manager && <><td>{row.unit_price == null ? "—" : number(row.unit_price, 2)}</td><td>{row.amount == null ? "—" : number(row.amount, 2)}</td></>}
             <td>{row.balance_after == null ? "—" : number(row.balance_after)}</td>

@@ -7,6 +7,7 @@ import { MilkProduction } from "./MilkProduction";
 import { DairyMilkWorkspace } from "./DairyMilkWorkspace";
 import { DairyFeedingWorkspace } from "./DairyFeedingWorkspace";
 import { DairyReports } from "./DairyReports";
+import { DairySales } from "./DairySales";
 import DailyFeedingPage from "./CattleDailyFeedingPage";
 import FeedProductionPage from "./CattleFeedProductionPage";
 import { FeedFormulaManagerDashboard } from "@/components/dashboard/FeedFormulaManagerDashboard";
@@ -35,6 +36,8 @@ export function cattleSegmentPage(production: CattleProduction, view: View) {
     if (view === "daily-feeding") return production === "dairy" ? <DairyFeedingWorkspace /> : <DailyFeedingPage />;
     // Pecuária leiteira › Relatórios: the ten-tab report of the prototype.
     if (view === "reports" && production === "dairy") return <DairyReports />;
+    // Pecuária leiteira › Vendas: sale of animals as in the prototype (lot sales stay in the beef workspace).
+    if (view === "sales" && production === "dairy") return <DairySales />;
     if (view === "feed-production") return <FeedProductionPage />;
     if (view === "formulas") return <FeedFormulaManagerDashboard species="bovino" />;
     if (view === "milk") return production === "dairy"

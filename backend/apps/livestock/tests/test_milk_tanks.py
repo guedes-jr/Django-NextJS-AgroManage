@@ -196,6 +196,10 @@ class MilkTankTests(APITestCase):
         self.assertEqual(self.client.patch(self.base+f"milk-tanks/{self.tank.pk}/?view=mobile", {"name":"Denied"}, format="json").status_code, 403)
 
     def test_mobile_tank_create_edit_version_and_legacy(self):
+        # One farm = one milk tank: a second tank in the same farm is refused.
+        second = self.client.post(self.base+"milk-tanks/?view=mobile", {"farm":str(self.farm.pk), "name":"Second", "capacity_liters":"100", "is_active":True}, format="json")
+        self.assertEqual(second.status_code, 400, second.data)
+        MilkTank.objects.filter(farm=self.farm).update(is_active=False)
         response = self.client.post(self.base+"milk-tanks/?view=mobile", {"farm":str(self.farm.pk), "name":"New", "capacity_liters":"1200.25", "is_active":True, "notes":"N"}, format="json")
         self.assertEqual(response.status_code, 201, response.data)
         self.assertFalse(response.data["has_movements"])
@@ -214,7 +218,7 @@ class MilkTankTests(APITestCase):
         record = self.client.get(self.base+f"milk-tanks/{self.tank.pk}/form-record/", {"farm":str(self.farm.pk)}).data
         self.assertTrue(record["has_movements"])
         url = self.base+f"milk-tanks/{self.tank.pk}/?view=mobile"
-        for payload in [{"capacity_liters":"2000"}, {"is_active":False}, {"farm":str(self.foreign.pk)}]:
+        for payload in [{"capacity_liters":"500"}, {"is_active":False}, {"farm":str(self.foreign.pk)}]:
             response = self.client.patch(url, {**payload,"expected_version":record["version"]}, format="json")
             self.assertEqual(response.status_code, 400, response.data)
         MilkTank.objects.create(farm=self.farm,name="Existing",capacity_liters=100)
@@ -223,6 +227,20 @@ class MilkTankTests(APITestCase):
         self.tank.refresh_from_db()
         self.assertEqual(self.tank.capacity_liters,1000)
         self.assertTrue(self.tank.is_active)
+        # The capacity of the farm's tank can grow (or shrink down to the stored history).
+        version = self.client.get(self.base+f"milk-tanks/{self.tank.pk}/form-record/", {"farm":str(self.farm.pk)}).data["version"]
+        self.assertEqual(self.client.patch(url, {"capacity_liters":"2000", "expected_version":version}, format="json").status_code, 200)
+
+    def test_tank_list_gives_every_farm_its_tank(self):
+        from apps.farms.models import Farm
+        empty = Farm.objects.create(organization=self.farm.organization, name="Sem tanque")
+        rows = self.client.get(self.base+"milk-tanks/").data
+        rows = rows.get("results", rows) if isinstance(rows, dict) else rows
+        mine = [row for row in rows if row["farm"] == str(empty.pk) or str(row["farm"]) == str(empty.pk)]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(mine[0]["name"], "Sem tanque")
+        self.client.get(self.base+"milk-tanks/")
+        self.assertEqual(MilkTank.objects.filter(farm=empty).count(), 1)
 
     def move(self, **changes):
         data={"tank":str(self.tank.pk),"kind":"production","date":str(self.today),"liters":"600","request_key":str(uuid4()), **changes}

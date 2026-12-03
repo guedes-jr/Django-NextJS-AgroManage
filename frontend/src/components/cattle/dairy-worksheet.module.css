@@ -135,3 +135,21 @@
 .totalDialogBody { display: grid; gap: 14px; padding: 16px; }
 .totalDialogBody > .alert, .totalDialogBody > .totalPanel { margin: 0; }
 .totalDialogBody .totalPanel { margin-bottom: 0; }
+/* Cow picker of the milk form: type to filter or open the list of the farm's cows below. */
+.cowPicker { position: relative; display: grid; gap: 5px; }
+.cowPickerInput { position: relative; display: flex; align-items: center; }
+.cowPickerInput > svg { position: absolute; left: 10px; color: var(--muted-foreground); pointer-events: none; }
+.cowPickerInput input { padding-inline: 32px 42px; }
+.cowPickerInput > button { position: absolute; right: 3px; display: grid; width: 34px; height: calc(100% - 6px); place-items: center; border: 0; border-radius: 6px; color: var(--primary); background: var(--muted); }
+.cowList { position: absolute; z-index: 30; top: 100%; left: 0; right: 0; max-height: 280px; margin: 4px 0 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: 10px; background: var(--card); box-shadow: 0 8px 22px rgb(0 0 0 / .12); }
+.cowList > li[role=option] { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+.cowList > li[data-active=true] { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.cowList > li[aria-selected=true] strong { color: var(--primary); }
+.cowList span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.cowList strong { font-size: .86rem; }
+.cowList small { color: var(--muted-foreground); font-size: .74rem; }
+.cowList em { display: inline-flex; flex: none; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; color: #8a5a00; background: #fff3d6; font-size: .7rem; font-style: normal; font-weight: 700; }
+.cowList em[data-done=true] { color: #17602f; background: #e3f4e8; }
+.cowListNote { padding: 8px 10px; color: var(--muted-foreground); font-size: .78rem; }
+@media (max-width: 991.98px) { .cowList > li[role=option] { min-height: 44px; } .cowPickerInput > button { width: 40px; } }
+.num { font-variant-numeric: tabular-nums; }

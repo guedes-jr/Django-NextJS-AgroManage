@@ -1,5 +1,6 @@
 import type {PushRegistration} from '../notifications/pushContracts';
 import type {MilkClosingAction} from '../milk/closingContracts';
+import type {DairySaleCommand} from '../cattle/dairySales';
 import {MAX_DETAILS,MAX_PAGES,STOCK_SCOPE,answerFromBundle,bundleFor,bundleKey,buildBundle,datasetsFor,inventoryBundleFor,manifestKey,type Bundle,type DatasetId,type DatasetState,type FarmManifest,type Row} from '../offline/farmDownload';
 import type {OrganizationContactDraft} from '../workspace/contracts';
 import type {UserContact} from './contactContracts';
@@ -445,6 +446,9 @@ export class SessionController {
   updateMember(id:string,body:Record<string,unknown>){return this.teamWrite(tokens=>this.api.updateMember(tokens,this.language,id,body));}
   cattleSales(production:'beef'|'dairy',farm?:string,signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadCattleSales(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.cattleSales(tokens,this.language,production,farm,signal));}
   private selling=false;
+  dairySales(query:{farm?:string;search?:string;page:number},signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadCattleSales(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.dairySales(tokens,this.language,query,signal));}
+  sellDairyAnimals(command:DairySaleCommand){if(this.state.status!=='signedIn'||!canSellCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.sellDairyAnimals(tokens,this.language,command));}
+  deleteDairySale(id:string){if(this.state.status!=='signedIn'||!canSellCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.deleteDairySale(tokens,this.language,id));}
   async registerCattleSale(production:'beef'|'dairy',batch:string,input:CattleSaleInput){
     if(this.selling)throw new AuthFailure('unsupported');this.selling=true;
     try{return await this.workspaceRead(async tokens=>{const user=await this.api.user(tokens,this.language);if(this.state.status!=='signedIn'||user.id!==this.state.session.user.id)throw new AuthFailure('expired');if(!canSellCattle(user))throw new AuthFailure('unsupported');return this.api.registerCattleSale(tokens,this.language,production,batch,input);});}

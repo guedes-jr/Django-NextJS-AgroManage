@@ -16,6 +16,32 @@ def tanks(organization):
         balance_liters=Sum(Case(When(movements__cancelled_at__isnull=True, movements__kind="production", then=F("movements__liters")), When(movements__cancelled_at__isnull=True, movements__kind__in=["collection", "discard"], then=-F("movements__liters")), default=Value(0), output_field=DecimalField(max_digits=14, decimal_places=2)), default=0)).order_by("farm__name", "name", "id")
 
 
+DEFAULT_TANK_CAPACITY = Decimal("50000.00")
+
+
+def farm_tank(farm):
+    """One farm = one milk tank: the farm's active tank, created on first use (named after the farm, capacity editable)."""
+    tank = MilkTank.objects.filter(farm=farm, is_active=True).order_by("created_at", "id").first()
+    if tank:
+        return tank
+    with transaction.atomic():
+        Farm.objects.select_for_update().get(pk=farm.pk)
+        tank = MilkTank.objects.filter(farm=farm, is_active=True).order_by("created_at", "id").first()
+        if tank:
+            return tank
+        name = (farm.name or "Tanque")[:100]
+        if MilkTank.objects.filter(farm=farm, name=name).exists():
+            name = f"Tanque · {farm.name}"[:100]
+        return MilkTank.objects.create(farm=farm, name=name, capacity_liters=DEFAULT_TANK_CAPACITY,
+                                       notes="Tanque da fazenda criado automaticamente.")
+
+
+def ensure_farm_tanks(organization):
+    """Every farm of the organization has its tank (no separate tank registration in Pecuária leiteira)."""
+    for farm in Farm.objects.filter(organization=organization).exclude(milk_tanks__is_active=True):
+        farm_tank(farm)
+
+
 def positive_antibiotic_alerts(rows):
     """Keep one alert per active tank with a positive latest conclusive test."""
     latest = MilkTankQuality.objects.filter(
@@ -72,13 +98,19 @@ def save_tank(user, data, instance=None, *, expected_version=None):
             raise ValidationError({"name": "Já existe um tanque com este nome na fazenda."})
         if data.get("farm", farm) != farm:
             raise ValidationError({"farm": "A fazenda do tanque não pode ser alterada."})
-        if "capacity_liters" in data and data["capacity_liters"] != instance.capacity_liters and instance.movements.exists():
-            raise ValidationError({"capacity_liters": "Tanque com histórico: cadastre outro equipamento para mudar a capacidade."})
         if data.get("is_active") is False and validate_ledger(instance) != 0:
             raise ValidationError({"is_active": "Esvazie o tanque por coleta ou descarte antes de desativá-lo."})
+        capacity_changed = "capacity_liters" in data and data["capacity_liters"] != instance.capacity_liters
         for key, value in data.items(): setattr(instance, key, value)
+        if capacity_changed:
+            try:
+                validate_ledger(instance)
+            except ValidationError:
+                raise ValidationError({"capacity_liters": "A capacidade é menor que o volume já armazenado no histórico do tanque."})
         instance.save()
         return instance
+    if MilkTank.objects.filter(farm=farm, is_active=True).exists():
+        raise ValidationError({"farm": "Cada fazenda tem um único tanque de leite. Ajuste o tanque existente."})
     if MilkTank.objects.filter(farm=farm, name=data["name"]).exists():
         raise ValidationError({"name": "Já existe um tanque com este nome na fazenda."})
     return MilkTank.objects.create(**data)

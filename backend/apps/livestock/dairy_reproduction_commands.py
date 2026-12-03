@@ -201,9 +201,12 @@ def sell_animal(user, animal, values):
     _leave_batch(animal)
     animal.status = "sold"
     animal.save(update_fields=["status", "updated_at"])
+    weight = values["weight_kg"] or animal.current_weight_kg
     metadata = {"batch_code": animal.identifier, "animal": str(animal.pk), "quantity": 1, "buyer": values["buyer"], "amount": str(values["amount"]),
-                "weight_kg": str(values["weight_kg"]) if values["weight_kg"] else "", "price_per_kg": str(values["price_per_kg"]) if values["price_per_kg"] else "",
-                "notes": values["notes"], "transaction_reference": revenue.reference, "mode": "animal"}
+                "weight_kg": str(weight) if weight else "", "price_per_kg": str(values["price_per_kg"]) if values["price_per_kg"] else "",
+                "notes": values["notes"], "transaction_reference": revenue.reference, "transaction": str(revenue.pk), "mode": "animal",
+                "reason": values.get("reason", ""), "category": animal.category or "", "lot": animal.batch.batch_code if animal.batch_id else "",
+                "request_key": values.get("request_key", "")}
     HistoricoEvento.objects.create(farm=animal.farm, matriz=animal, tipo_evento="Venda de Animais", descricao=revenue.description,
                                    data_evento=values["date"], metadata=metadata)
     return metadata

@@ -2,6 +2,7 @@ import {useCallback,useState} from 'react';
 import {colors} from '../../theme/tokens';
 import {FlatList,RefreshControl,Text,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
+import {useQuery} from '@tanstack/react-query';
 import {useAuth} from '../auth/AuthProvider';
 import {useWorkspace} from '../workspace/WorkspaceProvider';
 import {workspaceMessages} from '../workspace/messages';
@@ -18,7 +19,12 @@ export function DairyHerd({initialMilkWithdrawal=false}:{initialMilkWithdrawal?:
  const [kind,setKind]=useState<CattleKind>('animals'),[search,setSearch]=useState(''),[status,setStatus]=useState<CattleQuery['status']>('active');
  const [milkWithdrawal,setMilkWithdrawal]=useState(initialMilkWithdrawal);
  const withdrawal=kind==='animals'&&milkWithdrawal?'milk':undefined;
- const list=useInfinitePages<Row>({queryKey:['cattle','dairy','infinite',kind,farm?.id??null,search,status,withdrawal],enabled:true,fetchPage:(page,signal)=>controller.cattleList({production:'dairy',kind,farm:farm?.id,search,status,page,withdrawal},signal)}),{refetch}=list;
+ // Explicit lot filter of the prototype's registry ("Todos os lotes").
+ const [lot,setLot]=useState('all');
+ const lots=useQuery({queryKey:['cattle','dairy','lots',farm?.id??null],queryFn:({signal})=>controller.cattleList({production:'dairy',kind:'batches',farm:farm?.id,search:'',status:'active',page:1},signal)});
+ const lotRows=((lots.data?.results??[]) as CattleBatch[]);
+ const batch=kind==='animals'&&lot!=='all'&&lotRows.some(row=>row.id===lot)?lot:undefined;
+ const list=useInfinitePages<Row>({queryKey:['cattle','dairy','infinite',kind,farm?.id??null,search,status,withdrawal,batch],enabled:true,fetchPage:(page,signal)=>controller.cattleList({production:'dairy',kind,farm:farm?.id,search,status,page,withdrawal,batch},signal)}),{refetch}=list;
  useFocusEffect(useCallback(()=>{void refetch();},[refetch]));
  const writable=state.status==='signedIn'&&canCreateCattle(state.session.user);
  const number=(value:number)=>new Intl.NumberFormat(language).format(value);
@@ -28,6 +34,7 @@ export function DairyHerd({initialMilkWithdrawal=false}:{initialMilkWithdrawal?:
   <Segmented value={kind} onChange={value=>{setKind(value);setStatus('active');}} options={(['animals','batches'] as const).map(value=>({value,label:c[value]}))}/>
   <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>
   {kind==='animals'&&<AgendaButton label={c.milkWithdrawal} selected={milkWithdrawal} onPress={()=>setMilkWithdrawal(value=>!value)}/>}
+  {kind==='animals'&&lotRows.length>0&&<FilterChips label={t.lot} value={batch??'all'} onChange={setLot} options={[{value:'all',label:t.allLots},...lotRows.map(row=>({value:row.id,label:row.batch_code}))]}/>}
   <FilterChips label={c.status} value={status} onChange={setStatus} options={(['active','all','sold',kind==='animals'?'dead':'finished'] as CattleQuery['status'][]).map(value=>({value,label:c[value]}))}/>
   {list.isError&&!!list.rows.length&&<ErrorState message={c.cachedError} language={language} onRetry={()=>void refetch()}/>}
  </View>;

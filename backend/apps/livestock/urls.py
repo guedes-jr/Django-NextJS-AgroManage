@@ -24,6 +24,7 @@ from .milk_tank_api import MilkTankViewSet, MilkTankMovementViewSet, MilkTankQua
 from .dairy_worksheet_api import DairyWorksheetView, DairyWorksheetReceiptView
 from .dairy_feeding_api import DairyFeedingView, DairyFeedingCancellationView
 from .dairy_reports_api import DairyReportView
+from .dairy_sales import DairySaleDetailView, DairySalesView
 
 from .semen_sales import SemenSalesView
 
@@ -68,6 +69,8 @@ urlpatterns = [
     path("cattle/operations/<str:kind>/", CattleOperationsView.as_view(), name="cattle-operations"),
     path('cattle/dairy-overview/', CattleDairyOverviewView.as_view(), name='cattle-dairy-overview'),
     path('cattle/dairy-reports/<str:tab>/', DairyReportView.as_view(), name='dairy-reports'),
+    path('cattle/dairy-sales/', DairySalesView.as_view(), name='dairy-sales'),
+    path('cattle/dairy-sales/<uuid:pk>/', DairySaleDetailView.as_view(), name='dairy-sale-detail'),
     path('cattle/daily-feeding/', CattleDailyFeedingView.as_view(), name='cattle-daily-feeding'),
     path('cattle/agenda/', CattleAgendaView.as_view(), name='cattle-agenda'),
     path('cattle/dairy-reproduction/<str:kind>/', DairyReproductionView.as_view(), name='dairy-reproduction'),
