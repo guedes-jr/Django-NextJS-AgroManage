@@ -31,6 +31,12 @@ test('feed formula validates exact percentages, duplicates, final-product cycles
  assert.equal(formulaInputSchema.safeParse({...formulaInput,ingredientes:[{item,percentual:'33,33'},{item:lot,percentual:'66,67'}]}).success,true);
  for(const value of ['0','-1','NaN','1.001','100000000'])assert.equal(productionInputSchema.safeParse({...production,quantidade_teorica:value}).success,false);
 });
+test('feed formula may omit name and final product; the API fills both',()=>{
+ const blank={...formulaInput,nome:'  ',item_final:''};
+ assert.equal(formulaInputSchema.safeParse(blank).success,true);
+ const value=formulaPayload(blank);assert.equal(value.nome,'');assert.equal(value.item_final,null);
+ assert.equal(formulaSchema.safeParse({...formula,proteina:'22.10',ultima_producao:'2026-12-02T10:00:00Z',ingredientes:[{...formula.ingredientes[0],proteina_bruta:'8.00'}]}).success,true);
+});
 test('feed payloads whitelist data, preserve formula versions and bind reviewed quantities',()=>{
  assert.deepEqual(productionPayload(production),{formula:id,quantidade_teorica:'10.01',quantidade_real:'9.50'});
  const value=formulaPayload({...formulaInput,custo_total:'injected'} as FormulaInput,formula);assert.equal('custo_total' in value,false);assert.equal(value.expected_updated_at,formula.updated_at);

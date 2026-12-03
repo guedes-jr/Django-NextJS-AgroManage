@@ -345,6 +345,7 @@ export function InventoryDashboard() {
       doses_por_embalagem: row.doses_por_embalagem ? parseInt(row.doses_por_embalagem, 10) : undefined,
       peso_embalagem: row.peso_embalagem ? parseFloat(row.peso_embalagem) : undefined,
       volume_por_dose: row.volume_por_dose ? parseFloat(row.volume_por_dose) : undefined,
+      proteina_bruta: row.proteina_bruta === "" || row.proteina_bruta == null ? null : Number(String(row.proteina_bruta).replace(",", ".")),
     }));
     await apiClient.post("/inventory/items/bulk_create/", payload);
     await loadStats();

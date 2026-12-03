@@ -16,6 +16,7 @@ from .models import (
 )
 
 from .choices import CategoriaItem, TipoMovimentacao, LocalArmazenamento
+from .formula_rules import default_formula_name, ensure_final_item, follow_rename, formula_protein
 
 
 # ---------------------------------------------------------------------------
@@ -185,6 +186,11 @@ class ItemEstoqueSerializer(serializers.ModelSerializer):
     local_armazenamento = serializers.CharField(write_only=True, required=False, allow_blank=True)
     nota_fiscal = serializers.CharField(write_only=True, required=False, allow_blank=True)
     observacao_lote = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    proteina_bruta = serializers.DecimalField(
+        max_digits=5, decimal_places=2, required=False, allow_null=True,
+        # Above 100 is valid: urea's crude-protein equivalent is about 281%.
+        min_value=Decimal("0"), max_value=Decimal("999.99"),
+    )
 
     class Meta:
         model = ItemEstoque
@@ -205,7 +211,7 @@ class ItemEstoqueSerializer(serializers.ModelSerializer):
             "temperatura_minima", "temperatura_maxima",
             "doses_por_embalagem", "volume_por_dose",
             # Technical — feed/supplement
-            "composicao", "indicacao_uso", "modo_uso", "peso_embalagem",
+            "composicao", "indicacao_uso", "modo_uso", "peso_embalagem", "proteina_bruta",
             # Read-only computed
             "estoque_atual", "custo_medio", "estoque_baixo",
             # Timestamps
@@ -569,10 +575,11 @@ class FormulaIngredienteSerializer(serializers.ModelSerializer):
     item_nome = serializers.CharField(source="item.nome", read_only=True)
     estoque_atual = serializers.DecimalField(source="item.estoque_atual", max_digits=10, decimal_places=2, read_only=True)
     custo_medio = serializers.DecimalField(source="item.custo_medio", max_digits=12, decimal_places=2, read_only=True)
-    
+    proteina_bruta = serializers.DecimalField(source="item.proteina_bruta", max_digits=5, decimal_places=2, read_only=True, default=None)
+
     class Meta:
         model = FormulaIngrediente
-        fields = ["id", "item", "item_nome", "percentual", "estoque_atual", "custo_medio"]
+        fields = ["id", "item", "item_nome", "percentual", "estoque_atual", "custo_medio", "proteina_bruta"]
 
 
 class FormulaRacaoSerializer(serializers.ModelSerializer):
@@ -584,13 +591,25 @@ class FormulaRacaoSerializer(serializers.ModelSerializer):
     especie_animal_display = serializers.CharField(
         source="get_especie_animal_display", read_only=True
     )
+    # Optional: blank names get "Fórmula N" and a missing final item is created from the formula name.
+    nome = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    proteina = serializers.SerializerMethodField()
 
     class Meta:
         model = FormulaRacao
         fields = [
             "id", "nome", "descricao", "especie_animal", "especie_animal_display", "segmento",
-            "item_final", "item_final_nome", "item_final_estoque", "ativa", "ingredientes",
+            "item_final", "item_final_nome", "item_final_estoque", "ativa", "ingredientes", "proteina",
         ]
+
+    def get_proteina(self, obj):
+        value = formula_protein(obj.ingredientes.all())
+        return None if value is None else str(value)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["ingredientes"] = sorted(data["ingredientes"], key=lambda row: Decimal(str(row["percentual"])), reverse=True)
+        return data
 
     def validate(self, attrs):
         drop_stale_segment(attrs, self.instance)
@@ -604,31 +623,41 @@ class FormulaRacaoSerializer(serializers.ModelSerializer):
         segmento = attrs.get("segmento", getattr(self.instance, "segmento", ""))
         if item_final and segmento and item_final.segmento not in {"", segmento}:
             raise serializers.ValidationError({"item_final": translate_message("O item final pertence a outro segmento.")})
+        if item_final and any(item["item"].id == item_final.id for item in ingredientes):
+            raise serializers.ValidationError({"ingredientes": translate_message("A ração produzida pela fórmula não pode ser ingrediente dela.")})
         foreign_items = [item["item"].id for item in ingredientes if item["item"].organization_id != organization.id]
         if foreign_items:
             raise serializers.ValidationError({"ingredientes": translate_message("Um ou mais ingredientes pertencem a outra organização.")})
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
         ingredientes_data = validated_data.pop('ingredientes', [])
+        if not (validated_data.get("nome") or "").strip():
+            validated_data["nome"] = default_formula_name(validated_data["organization"].id)
         formula = FormulaRacao.objects.create(**validated_data)
-        
+
         for ing_data in ingredientes_data:
             FormulaIngrediente.objects.create(formula=formula, **ing_data)
-            
+
+        ensure_final_item(formula)
         return formula
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         ingredientes_data = validated_data.pop('ingredientes', None)
-        
+
         # Update formula fields
-        instance.nome = validated_data.get('nome', instance.nome)
+        previous_name = instance.nome
+        instance.nome = (validated_data.get('nome') or '').strip() or instance.nome
         instance.descricao = validated_data.get('descricao', instance.descricao)
         instance.especie_animal = validated_data.get('especie_animal', instance.especie_animal)
         instance.segmento = validated_data.get('segmento', instance.segmento)
         instance.item_final = validated_data.get('item_final', instance.item_final)
         instance.ativa = validated_data.get('ativa', instance.ativa)
         instance.save()
+        follow_rename(instance, previous_name)
+        ensure_final_item(instance)
         
         # Update ingredients
         if ingredientes_data is not None:

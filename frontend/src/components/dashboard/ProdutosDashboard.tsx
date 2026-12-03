@@ -260,6 +260,7 @@ export function ProdutosDashboard() {
       doses_por_embalagem: row.doses_por_embalagem ? parseInt(row.doses_por_embalagem, 10) : undefined,
       peso_embalagem: row.peso_embalagem ? parseFloat(row.peso_embalagem) : undefined,
       volume_por_dose: row.volume_por_dose ? parseFloat(row.volume_por_dose) : undefined,
+      proteina_bruta: row.proteina_bruta === "" || row.proteina_bruta == null ? null : Number(String(row.proteina_bruta).replace(",", ".")),
     }));
 
     const editingItemId = newItems[0]?.item_id;
@@ -280,6 +281,7 @@ export function ProdutosDashboard() {
         doses_por_embalagem: payload[0].doses_por_embalagem,
         peso_embalagem: payload[0].peso_embalagem,
         volume_por_dose: payload[0].volume_por_dose,
+        proteina_bruta: payload[0].proteina_bruta,
       };
       await apiClient.patch(`/inventory/items/${editingItemId}/`, itemPayload);
       await fetchItems(page);

@@ -91,6 +91,10 @@ class ItemEstoque(BaseModel):
 
     # -- Campos técnicos (Ração / Núcleo / Suplemento) ----------------------
     composicao = models.TextField(blank=True, help_text="Composição / garantias")
+    proteina_bruta = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        help_text="Proteína bruta (%) do ingrediente, usada para calcular a proteína das fórmulas de ração",
+    )
     indicacao_uso = models.TextField(blank=True)
     modo_uso = models.TextField(blank=True, help_text="Dosagem / modo de preparo")
     peso_embalagem = models.DecimalField(

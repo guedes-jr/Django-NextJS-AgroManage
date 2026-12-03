@@ -92,6 +92,7 @@ function emptyRow(category?: InventoryCategory) {
     doses_por_embalagem: "", volume_por_dose: "",
     // Ração / Núcleo
     composicao: "", indicacao_uso: "", modo_uso: "", peso_embalagem: "",
+    proteina_bruta: "" as string | number | null,
   };
 }
 
@@ -419,6 +420,16 @@ export function InventoryFormModal({ isOpen, onClose, category, onSave, initialD
                               </select>
                             </div>
                           </div>
+                          {(["racao", "nucleo", "suplemento"] as string[]).some(value => value === row.categoria || (row.categorias as string[]).includes(value)) && (
+                            <div className="col-12 col-md-4">
+                              <InputField label={t("inventory.form.crudeProtein")}>
+                                <input type="number" min="0" max="999.99" step="0.01" inputMode="decimal" className="login-input bg-transparent text-foreground" style={{ paddingLeft: "1rem" }}
+                                  placeholder={t("inventory.form.crudeProteinPlaceholder")} value={row.proteina_bruta ?? ""}
+                                  onChange={e => update(Number(row.id), "proteina_bruta", e.target.value)} />
+                              </InputField>
+                              <small className="text-muted-foreground d-block mt-1" style={{ fontSize: "0.7rem" }}>{t("inventory.form.crudeProteinHelp")}</small>
+                            </div>
+                          )}
                         </div>
                       </div>
 

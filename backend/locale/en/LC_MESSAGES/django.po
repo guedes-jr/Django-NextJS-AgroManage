@@ -907,3 +907,15 @@ msgstr "OpenCode Zen permits free models only in the OpenCode application. Ask t
 msgid "Nenhum modelo de IA disponível conseguiu concluir a resposta."
 msgstr "No available AI model could complete the response."
 
+
+msgid "Fórmula"
+msgstr "Formula"
+
+msgid "A ração produzida pela fórmula não pode ser ingrediente dela."
+msgstr "The feed produced by the formula cannot be one of its ingredients."
+
+msgid "Esta fórmula já tem produções registradas e não pode ser excluída."
+msgstr "This formula already has recorded productions and cannot be deleted."
+
+msgid "Use a ação de produzir ração."
+msgstr "Use the produce feed action."

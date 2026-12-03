@@ -24,8 +24,14 @@
 .metrics article > div { min-width: 0; }
 .metrics article > div > span { display: block; overflow: hidden; color: var(--muted-foreground); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
 .metrics article strong { display: block; margin-top: 3px; color: var(--foreground); font-size: 1.2rem; font-variant-numeric: tabular-nums; font-weight: 800; line-height: 1.15; }
-.launchAction { display: flex; justify-content: flex-end; margin-bottom: 12px; }
-.launchAction button { display: inline-flex; align-items: center; gap: 6px; }
+.launch { margin-bottom: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.launch h2 { margin: 0 0 8px; font-size: 1.05rem; font-weight: 700; }
+.launchOptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.launchOptions button { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); text-align: start; }
+.launchOptions button:not(:disabled):hover { border-color: var(--primary); }
+.launchOptions button:disabled { opacity: .55; }
+.launchOptions svg { flex-shrink: 0; color: var(--primary); }
+.launchOptions small { display: block; font-size: .75rem; color: var(--muted-foreground); }
 .tank { display: grid; grid-template-columns: auto minmax(140px, 250px); align-items: center; gap: 7px 12px; font-size: .8rem; margin-bottom: 16px; }
 .tank small { grid-column: 1 / -1; color: var(--muted-foreground); line-height: 1.5; }
 .forms { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 14px; }
@@ -71,6 +77,7 @@
 .pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-block: 14px; font-size: .78rem; color: var(--muted-foreground); }
 @media (max-width: 900px) { .forms, .entrySections { grid-template-columns: minmax(0, 1fr); } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
+  .launchOptions { grid-template-columns: minmax(0, 1fr); }
   .page :is(input, select, textarea), .entryForm :is(input, select, textarea) { font-size: 16px; }
   .page :is(button, a.btn, input:not([type=checkbox]), select) { min-height: 44px; }
   .dialogActions > button { min-height: 44px; }

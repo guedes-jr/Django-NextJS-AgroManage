@@ -35,3 +35,9 @@ test('a response cannot clear pending work belonging to a different farm, day, r
   for (const change of [{farm:'other'},{date:'2026-11-11'},{request_key:'other'},{saved:false},{animals:0},{received_liters:'NaN'},{received_liters:'-1'}]) assert.equal(isDairyReceipt({...receipt,...change},command),false);
   assert.equal(isDairyReceipt(null,command),false);
 });
+test('the period total uses a receipt with zero individual animals', () => {
+  const command = {mode:'total',farm:'farm',date:'2026-12-03',request_key:'total'};
+  const receipt = {saved:true,farm:command.farm,date:command.date,request_key:command.request_key,animals:0,received_liters:'40.00'};
+  assert.equal(isDairyReceipt(receipt,command),true);
+  assert.equal(isDairyReceipt({...receipt,animals:1},command),false);
+});

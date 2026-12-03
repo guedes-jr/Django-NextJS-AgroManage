@@ -16,3 +16,13 @@
 .selectedRow td{background:#ecf7ee}.composition{max-width:340px;color:var(--muted-foreground);line-height:1.5}.composition span{display:table!important;margin-top:4px}
 @media(max-width:991.98px){.formulaFields input,.formulaFields select,.compRow select,.compRow input,.searchBox input{min-height:44px;font-size:16px}.compRow button,.addRow,.linkBtn,.deleteBtn,.saveBtn,.backLink{min-height:44px}.compRow{grid-template-columns:minmax(0,1fr) 90px 44px}.compRow button{width:44px;height:44px}}
 @media(max-width:720px){.searchBox{width:100%}.reportHead>div{width:100%}}
+.success,.alert{display:flex;align-items:center;gap:8px}.success svg{width:17px;flex:none}
+.finalCard{text-align:center}.finalCard>svg{display:block;margin:0 auto 12px}.finalCard button{border-color:#fff;color:#087b2b;background:#fff}.finalCard button:disabled{opacity:.55}
+.header h1.smallTitle{font-size:1rem;font-weight:700;letter-spacing:-.01em}
+.nameField{display:flex;flex-direction:column;gap:6px;font-size:.68rem;font-weight:800}.nameField small{color:var(--muted-foreground);font-size:.6rem;font-weight:500}.nameField input{width:100%;height:40px;padding:0 12px;border:1px solid var(--primary);border-radius:8px;color:var(--foreground);background:var(--background);font-size:.86rem;font-weight:700}.nameDisplay{display:flex;align-items:center;gap:8px;min-height:40px}.nameDisplay b{font-size:.95rem;font-weight:800;letter-spacing:-.01em;overflow-wrap:anywhere}.nameDisplay b[data-default=true]{color:var(--muted-foreground)}.nameDisplay button{display:grid;width:32px;height:32px;flex:none;place-items:center;padding:0;border:1px solid var(--border);border-radius:8px;color:var(--foreground);background:var(--background)}.nameDisplay button svg{width:15px}
+@media(hover:hover){.nameDisplay button:hover{border-color:#15803d;color:#15803d}}
+@media(max-width:991.98px){.nameField input{min-height:44px;font-size:16px}.nameDisplay button{width:44px;height:44px}}
+@media(max-width:720px){.totals{grid-template-columns:repeat(2,minmax(0,1fr))}.totals article{padding:10px}.totals article:nth-child(odd){border-right:1px solid var(--border)}.totals article:nth-child(n+3){border-bottom:0!important}.tableWrap td,.tableWrap td b{white-space:nowrap}.rowActions{flex-wrap:nowrap}}
+@media(max-width:720px){.tableWrap td.composition{min-width:240px;white-space:normal}}
+.totalLine b[data-tone=neutral]{color:var(--foreground)}
+@media(max-width:720px){.tableWrap th,.tableWrap td{padding:6px 10px}}

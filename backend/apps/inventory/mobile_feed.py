@@ -11,6 +11,7 @@ from rest_framework import serializers, exceptions
 from .models import FormulaRacao, FormulaIngrediente, ItemEstoque, LoteEstoque, MovimentacaoEstoque, ProducaoRacao
 from .choices import SEGMENTO_ESPECIE, EspecieAnimal, Segmento
 from .stock_launches import authorize
+from .formula_rules import default_formula_name, ensure_final_item, follow_rename, formula_protein, sorted_ingredients
 
 CENT = Decimal('.01')
 MAX_QTY = Decimal('99999999.99')
@@ -33,18 +34,19 @@ class IngredientInput(Strict):
 class FormulaInput(Strict):
     id = serializers.UUIDField(required=False)
     expected_updated_at = serializers.DateTimeField(required=False)
-    nome = serializers.CharField(max_length=150)
+    # Blank name -> "Fórmula N"; missing final item -> created from the formula name.
+    nome = serializers.CharField(max_length=150, allow_blank=True, default='')
     descricao = serializers.CharField(max_length=5000, allow_blank=True, default='')
     especie_animal = serializers.ChoiceField(choices=EspecieAnimal.choices, allow_blank=True, default='')
     # Optional so older app versions keep working; when sent it decides the owning segment.
     segmento = serializers.ChoiceField(choices=Segmento.choices, allow_blank=True, required=False)
-    item_final = serializers.UUIDField()
+    item_final = serializers.UUIDField(required=False, allow_null=True, default=None)
     ingredientes = IngredientInput(many=True, min_length=1, max_length=50)
 
     def validate(self, data):
         ingredients = data['ingredientes']
         ids = [row['item'] for row in ingredients]
-        if len(ids) != len(set(ids)) or data['item_final'] in ids:
+        if len(ids) != len(set(ids)) or (data['item_final'] and data['item_final'] in ids):
             raise serializers.ValidationError({'ingredientes': ['Não repita ingredientes nem utilize o produto final como ingrediente.']})
         if sum(row['percentual'] for row in ingredients) != Decimal('100'):
             raise serializers.ValidationError({'ingredientes': ['Os percentuais devem somar 100%.']})
@@ -73,8 +75,12 @@ def formula_data(obj):
             'item_final': str(obj.item_final_id) if obj.item_final_id else None,
             'item_final_nome': obj.item_final.nome if obj.item_final_id else '', 'ativa': obj.ativa,
             'updated_at': obj.updated_at.isoformat(),
+            'ultima_producao': last.isoformat() if (last := getattr(obj, 'ultima_producao', None)) else None,
+            'proteina': None if (protein := formula_protein(obj.ingredientes.all())) is None else str(protein),
             'ingredientes': [{'item': str(row.item_id), 'item_nome': row.item.nome, 'unidade': row.item.unidade_medida,
-                              'ativo': row.item.ativo, 'percentual': str(row.percentual)} for row in obj.ingredientes.all()]}
+                              'ativo': row.item.ativo, 'percentual': str(row.percentual),
+                              'proteina_bruta': None if row.item.proteina_bruta is None else str(row.item.proteina_bruta)}
+                             for row in sorted_ingredients(obj.ingredientes.all())]}
 
 
 def production_data(obj):
@@ -104,25 +110,33 @@ def save_formula(user, data):
             raise exceptions.NotFound()
         if not obj.ativa or obj.updated_at != data['expected_updated_at']:
             raise Conflict()
-    ids = {str(data['item_final']), *(str(row['item']) for row in data['ingredientes'])}
+    final_id = data['item_final'] or (obj.item_final_id if obj else None)
+    ids = {*(str(row['item']) for row in data['ingredientes'])} | ({str(final_id)} if final_id else set())
     items = items_for(user, ids, lock=True)
-    final = items[str(data['item_final'])]
-    if final.categoria != 'racao' and 'racao' not in (final.categorias or []):
+    final = items[str(final_id)] if final_id else None
+    if final and final.categoria != 'racao' and 'racao' not in (final.categorias or []):
         raise serializers.ValidationError({'item_final': ['O produto final precisa ser uma ração em kg.']})
+    if final and any(str(row['item']) == str(final.pk) for row in data['ingredientes']):
+        raise serializers.ValidationError({'ingredientes': ['Não repita ingredientes nem utilize o produto final como ingrediente.']})
     if obj is None:
         obj = FormulaRacao(organization_id=user.organization_id)
-    for field in ('nome', 'descricao', 'especie_animal', 'item_final'):
-        setattr(obj, field if field != 'item_final' else 'item_final_id', data[field])
+    previous_name = obj.nome
+    obj.nome = data['nome'].strip() or obj.nome or default_formula_name(user.organization_id)
+    obj.descricao = data['descricao']
+    obj.especie_animal = data['especie_animal']
+    obj.item_final_id = final.pk if final else None
     if 'segmento' in data:
         obj.segmento = data['segmento']
     elif obj.segmento and SEGMENTO_ESPECIE[obj.segmento] != data['especie_animal']:
         # Older app changed only the species: drop the segment that no longer matches.
         obj.segmento = ''
-    if obj.segmento and final.segmento not in {'', obj.segmento}:
+    if final and obj.segmento and final.segmento not in {'', obj.segmento}:
         raise serializers.ValidationError({'item_final': ['O produto final pertence a outro segmento.']})
     obj.save()
     obj.ingredientes.all().delete()
     FormulaIngrediente.objects.bulk_create([FormulaIngrediente(formula=obj, item_id=row['item'], percentual=row['percentual']) for row in data['ingredientes']])
+    follow_rename(obj, previous_name)
+    ensure_final_item(obj)
     return {'id': str(obj.pk)}
 
 
@@ -201,7 +215,7 @@ def public_snapshot(snapshot):
     return {key: value for key, value in snapshot.items() if key in ('formula', 'nome', 'item_final', 'item_final_nome', 'quantidade_teorica', 'quantidade_real', 'saldo_final_anterior', 'saldo_final_posterior')} | {
         'ingredientes': [{key: value for key, value in row.items() if key in ('item', 'nome', 'percentual', 'quantidade', 'disponivel')} | {
             'lotes': [{key: value for key, value in lot.items() if key in ('id', 'numero', 'quantidade')} for lot in row['lotes']]
-        } for row in snapshot['ingredientes']]}
+        } for row in sorted(snapshot['ingredientes'], key=lambda row: Decimal(row['percentual']), reverse=True)]}
 
 
 def digest(snapshot):

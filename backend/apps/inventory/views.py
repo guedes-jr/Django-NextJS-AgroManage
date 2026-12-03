@@ -970,7 +970,10 @@ class FormulaRacaoViewSet(viewsets.ModelViewSet):
     def mobile(self, request):
         from . import mobile_feed as feed
         feed.authorize(request.user)
-        qs = feed.formulas(request.user).order_by('nome', 'id')
+        # Last used formula first, so the mobile list opens on it (same rule as the web factory).
+        qs = feed.formulas(request.user).annotate(
+            ultima_producao=models.Max('producoes__data_producao', filter=~Q(producoes__status='cancelada'))
+        ).order_by(models.F('ultima_producao').desc(nulls_last=True), 'nome', 'id')
         search = request.query_params.get('search', '')[:100].strip()
         if search:
             qs = qs.filter(nome__icontains=search)
@@ -1020,6 +1023,11 @@ class FormulaRacaoViewSet(viewsets.ModelViewSet):
         organization = getattr(self.request.user, 'organization', None)
         serializer.save(organization=organization)
 
+    def perform_destroy(self, instance):
+        if instance.producoes.exists():
+            raise serializers.ValidationError({"detail": translate_message("Esta fórmula já tem produções registradas e não pode ser excluída.")})
+        instance.delete()
+
 
 
 @operator_scoped
@@ -1035,6 +1043,9 @@ class ProducaoRacaoViewSet(viewsets.ModelViewSet):
     def cancel_production(self, request, pk=None):
         from . import feed_corrections
         return Response(self.get_serializer(feed_corrections.correct(request.user, self.get_object().pk)).data)
+
+    def perform_create(self, serializer):
+        raise serializers.ValidationError({"detail": translate_message("Use a ação de produzir ração.")})
 
     def perform_update(self, serializer):
         raise serializers.ValidationError({"detail": "Use a ação de correção da produção."})
