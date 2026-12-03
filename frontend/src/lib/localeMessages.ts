@@ -4,6 +4,7 @@ import { segmentFeatureMessages } from "./segmentFeatureMessages";
 import { settingsMessages } from "./settingsMessages";
 import { onboardingMessages } from "./onboardingMessages";
 import { dairyReproductionMessages } from "./dairyReproductionMessages";
+import { dairyReportMessages } from "./dairyReportMessages";
 
 export const messages = {
   "pt-BR": {
@@ -13,6 +14,7 @@ export const messages = {
     ...settingsMessages["pt-BR"],
     ...onboardingMessages["pt-BR"],
     ...dairyReproductionMessages["pt-BR"],
+    ...dairyReportMessages["pt-BR"],
     "table.selectRow": "Selecionar a linha {row}",
     "table.selectAll": "Selecionar todas as linhas da página",
     "dairy.worksheet.groupTitle": "Lançar ração por grupos",
@@ -5029,6 +5031,7 @@ export const messages = {
     ...settingsMessages["en"],
     ...onboardingMessages["en"],
     ...dairyReproductionMessages["en"],
+    ...dairyReportMessages["en"],
     "table.selectRow": "Select row {row}",
     "table.selectAll": "Select all rows on this page",
     "dairy.worksheet.groupTitle": "Feed groups",
@@ -9998,6 +10001,7 @@ export const messages = {
     ...settingsMessages["es"],
     ...onboardingMessages["es"],
     ...dairyReproductionMessages["es"],
+    ...dairyReportMessages["es"],
     "table.selectRow": "Seleccionar la fila {row}",
     "table.selectAll": "Seleccionar todas las filas de la página",
     "dairy.worksheet.groupTitle": "Alimentar por grupos",
@@ -14961,6 +14965,7 @@ export const messages = {
     ...settingsMessages["pt-PT"],
     ...onboardingMessages["pt-PT"],
     ...dairyReproductionMessages["pt-PT"],
+    ...dairyReportMessages["pt-PT"],
     "table.selectRow": "Selecionar a linha {row}",
     "table.selectAll": "Selecionar todas as linhas da página",
     "dairy.worksheet.groupTitle": "Fornecer ração por grupos",

@@ -6,6 +6,7 @@ import { DairyHome } from "./DairyHome";
 import { MilkProduction } from "./MilkProduction";
 import { DairyMilkWorkspace } from "./DairyMilkWorkspace";
 import { DairyFeedingWorkspace } from "./DairyFeedingWorkspace";
+import { DairyReports } from "./DairyReports";
 import DailyFeedingPage from "./CattleDailyFeedingPage";
 import FeedProductionPage from "./CattleFeedProductionPage";
 import { FeedFormulaManagerDashboard } from "@/components/dashboard/FeedFormulaManagerDashboard";
@@ -32,6 +33,8 @@ export function cattleSegmentPage(production: CattleProduction, view: View) {
       return <CattleOperationsWorkspace key={run ?? `${trendDay ?? ""}:${trendAnimal ?? ""}`} production={production} initialTab={tab} initialProtocolRun={run} initialTrendDay={trendDay} initialTrendAnimal={trendAnimal} />;
     }
     if (view === "daily-feeding") return production === "dairy" ? <DairyFeedingWorkspace /> : <DailyFeedingPage />;
+    // Pecuária leiteira › Relatórios: the ten-tab report of the prototype.
+    if (view === "reports" && production === "dairy") return <DairyReports />;
     if (view === "feed-production") return <FeedProductionPage />;
     if (view === "formulas") return <FeedFormulaManagerDashboard species="bovino" />;
     if (view === "milk") return production === "dairy"

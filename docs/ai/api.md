@@ -4447,3 +4447,9 @@ refusals become `conflict` and stay on the device for review.
 - GET `livestock/cattle/milk-tank-movements/deliveries/`: active collections, newest first, filters `farm`, `tank`, `start`, `end`, `buyer`; rows with `discarded_liters` (linked discards) and `balance_after` (tank ledger after the delivery and its discard). Extra keys: `totals` (`count`, `sold`, `discarded`, `average`, `by_buyer`; `value`/`average_price` for managers), `buyers` (known destinations) and `last_unit_price` (managers).
 - Cancelling a collection also cancels its linked delivery discards (same reason and time), so both volumes return to the tank.
 
+### Dairy reports (Pecuária leiteira › Relatórios)
+
+- GET `livestock/cattle/dairy-reports/<tab>/` with `tab` in `resumo`, `indicadores`, `custo`, `vacas`, `reproducao`, `leite`, `tanque`, `alimentacao`, `rebanho`, `medicamentos`; query `farm` (optional, tenant-checked → 404), `period` (`30`, `90` default, `365`, `all`); lists (`vacas`, `rebanho`) also take `search`, `page` and, for `vacas`, `filter` (`all|lactating|pregnant|open|inseminated|dry|heifers`) and `order` (`name|identifier|dim|milk|open_days|calvings`). Admin/manager with the dairy segment only (403 otherwise). Read-only.
+- Every response has `header` (animals, lactating, pregnant, cows, pregnancy rate, period). Costs come from `cattle_cost_report(..., exact_purposes=["dairy"])` (feed, sanitary, health, vaccine, semen) — the same source as `dashboard_summary`; milk revenue is the value of active tank collections in the period.
+- POST `livestock/cattle/dairy-reports/custo/` stores the monthly costs the system does not record (`labor`, `energy`, `veterinary`, `maintenance`, `other`) for `farm` or, with `farm` null, for all farms (`DairyMilkCostSetting`). The cost tab prorates them by the period days ÷ 30.
+

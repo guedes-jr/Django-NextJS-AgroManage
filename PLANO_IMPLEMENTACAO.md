@@ -149,7 +149,8 @@ Para a tela de leite, usar `fazenda_mais_demo (6) (1).html` como referência pri
 
 #### Fase 7 — Relatórios e exportações
 
-- [ ] Construir as dez abas da versão final do HTML sobre selectors/API paginados e filtros coerentes: Resumo, Indicadores, Custo do leite, Vacas, Reprodução, Leite, Tanque e vendas, Alimentação, Rebanho e Medicamentos e custos.
+- [x] Construir as dez abas da versão final do HTML sobre selectors/API paginados e filtros coerentes: Resumo, Indicadores, Custo do leite, Vacas, Reprodução, Leite, Tanque e vendas, Alimentação, Rebanho e Medicamentos e custos. Web em `DairyReports.tsx`; API `cattle/dairy-reports/<aba>/` (`dairy_reports.py`), custos pelo mesmo `cattle_cost_report` dos dashboards e receita pelas entregas do tanque; “Outros custos do leite” salvos por fazenda (`DairyMilkCostSetting`).
+- [ ] Mobile: relatórios da leiteira com as mesmas abas (hoje o app tem só os relatórios gerais de estoque baixo, validade e rebanho).
 - [ ] Documentar fórmula, granularidade, fonte e limite de cada KPI: leite, descarte, vacas ordenhadas, média, conversão alimentar, custo/L, margem/L, prenhez, qualidade, estoque e sanidade.
 - [ ] Gerar CSV/XLSX/PDF com cabeçalho de filtros, idioma organizacional, data/fuso operacional e escopo de permissão.
 - [ ] Ligar todos os pontos de atenção a uma ação ou relatório filtrado; não apresentar recomendação clínica como fato.

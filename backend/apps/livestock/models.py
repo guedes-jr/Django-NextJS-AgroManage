@@ -1221,6 +1221,24 @@ class MilkTankMovement(BaseModel):
         constraints = [models.UniqueConstraint(fields=["tank", "request_key"], name="unique_milk_tank_movement_request"), models.CheckConstraint(condition=models.Q(liters__gt=0), name="positive_milk_tank_movement"), models.CheckConstraint(condition=models.Q(kind__in=["production", "collection", "discard"]), name="valid_milk_tank_movement_kind")]
 
 
+class DairyMilkCostSetting(BaseModel):
+    """Monthly milk costs the system does not record (Relatórios › Custo do leite), per farm or for all farms."""
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="dairy_milk_costs")
+    farm = models.ForeignKey("farms.Farm", null=True, blank=True, on_delete=models.CASCADE, related_name="dairy_milk_costs")
+    labor = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    energy = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    veterinary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    maintenance = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    other = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "farm"], name="unique_dairy_milk_cost_farm"),
+            models.UniqueConstraint(fields=["organization"], condition=models.Q(farm__isnull=True), name="unique_dairy_milk_cost_all_farms"),
+        ]
+
+
 class MilkTankQuality(BaseModel):
     tank = models.ForeignKey(MilkTank, on_delete=models.PROTECT, related_name="quality_records")
     date = models.DateField()
