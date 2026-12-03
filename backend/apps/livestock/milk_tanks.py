@@ -1,4 +1,5 @@
 """Milk storage is an auditable ledger backed by recorded usable production."""
+import uuid
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum, F, DecimalField, Case, When, Value, Count, OuterRef, Subquery
@@ -133,8 +134,41 @@ def cancel_movement(user, movement, reason, *, operational_only=False):
         title.status = "cancelled"; title.save(update_fields=["status", "updated_at"])
     movement.cancelled_at = timezone.now(); movement.cancelled_by = user; movement.cancellation_reason = reason
     movement.save(update_fields=["cancelled_at", "cancelled_by", "cancellation_reason", "updated_at"])
+    # A delivery takes its discard with it: the milk of both returns to the tank.
+    movement.delivery_discards.filter(cancelled_at__isnull=True).update(
+        cancelled_at=movement.cancelled_at, cancelled_by=user, cancellation_reason=reason, updated_at=movement.cancelled_at)
     validate_ledger(tank)
     return movement
+
+
+DELIVERY_DISCARD_REASON = "Descarte na entrega"
+
+
+@transaction.atomic
+def deliver_milk(user, data):
+    """Delivery to a buyer: one collection plus, when informed, the milk discarded at delivery, atomically.
+
+    The collection carries the buyer and the price (the sale); the discard is a regular discard movement
+    linked to it, so every report that already reads collections and discards keeps the same rule.
+    A retry with the same request key returns the original delivery.
+    """
+    discarded = data.pop("discarded_liters", ZERO) or ZERO
+    collection = move_milk(user, {**data, "kind": "collection"}, match_request=True)
+    if discarded > 0 and not collection.delivery_discards.exists():
+        move_milk(user, {"tank": data["tank"], "kind": "discard", "date": data["date"], "liters": discarded,
+                         "reason": DELIVERY_DISCARD_REASON, "notes": data.get("notes", ""),
+                         "request_key": uuid.uuid5(data["request_key"], "delivery-discard"), "delivery": collection})
+    return collection
+
+
+def ledger_balances(tank_ids):
+    """Running balance after each active movement, in ledger order (same order validate_ledger enforces)."""
+    balances, running = {}, {}
+    rows = MilkTankMovement.objects.filter(tank_id__in=tank_ids, cancelled_at__isnull=True).order_by("tank_id", "date", "created_at", "id")
+    for row in rows.only("id", "tank_id", "kind", "liters"):
+        value = running.get(row.tank_id, ZERO) + (row.liters if row.kind == "production" else -row.liters)
+        running[row.tank_id] = balances[row.pk] = value
+    return balances
 
 
 @transaction.atomic

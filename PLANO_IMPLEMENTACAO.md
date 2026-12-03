@@ -798,3 +798,10 @@ Pendências conhecidas: testes de concorrência em PostgreSQL só passam isolado
 | Etapa do protocolo, conforme o quinto vídeo | A etapa abre no lançamento individual com nome e previsão. **Feito** registra a data e o custo opcional. **Não feito** registra a nova data e o motivo opcional, deslocando as próximas etapas pendentes. Na etapa final padrão, o lançamento guiado de IATF vincula a cobertura e encerra a tarefa de inseminação. |
 
 A comparação usou os quadros do vídeo, o HTML e o código local. O fluxo guiado do Web foi exercitado no Chromium em 1440 e 390 px com dados simulados, incluindo seleção, bloqueio entre fazendas, procedimentos em comum e seleção de sêmen do estoque. Passaram os testes de interface do Web, as suítes de reprodução e cobertura do Mobile e 29 testes da API em SQLite. A checagem TypeScript do Web usou os arquivos-fonte, pois a pasta gerada pelo Next ainda referencia rotas antigas. O Mobile foi validado por testes e checagem de tipos, sem execução em aparelho.
+
+#### Tanque de leite — entregas (03/12/2026)
+
+- [x] Web: aba **Entregas** no padrão do protótipo (`fazenda_mais_demo (6) (1).html`, tela “Tanque de leite”): fazenda, PDF, indicadores (estoque, descartado, vendido, valor), Lançamento de leite, Filtrar entregas, Entregas registradas, Relatório para conferir e Total no período. As abas “Tanque e movimentações” e “Qualidade” mantêm as ferramentas anteriores.
+- [x] API: `POST cattle/milk-tank-movements/deliver/` grava, de forma atômica, a coleta (venda com destino e preço) e o descarte na entrega vinculado (`delivery`); `GET …/deliveries/` lista com estoque após cada entrega, totais e relatório por destino. Cancelar a entrega cancela o descarte vinculado. Preço e valores seguem restritos a gerente/administrador.
+- [ ] Mobile: tela de entregas no mesmo formato (descarte na entrega, indicadores e relatório). Hoje o app lança coleta e descarte como movimentos separados do tanque; as coletas aparecem na lista de entregas do web.
+

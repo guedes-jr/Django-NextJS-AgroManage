@@ -1213,6 +1213,8 @@ class MilkTankMovement(BaseModel):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="cancelled_milk_tank_movements")
     cancellation_reason = models.CharField(max_length=500, blank=True)
+    # Discard registered together with a delivery (collection): listed and cancelled with it.
+    delivery = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="delivery_discards")
 
     class Meta(BaseModel.Meta):
         ordering = ["-date", "-created_at", "-id"]

@@ -4441,3 +4441,9 @@ refusals become `conflict` and stay on the device for review.
 - `ItemEstoque.proteina_bruta` (0–999.99, nullable; urea's equivalent is about 281%). Formula `proteina` = Σ(percentual × proteina_bruta)/100 over ingredients that inform it; `null` when none does. Each ingredient exposes `proteina_bruta`.
 - DELETE `/inventory/formulas/{id}/` with productions returns 400 ("Esta fórmula já tem produções registradas e não pode ser excluída."). POST `/inventory/producoes/` returns 400; production goes through `/producoes/produzir/` or the mobile preview/confirm.
 
+### Milk tank deliveries
+
+- POST `livestock/cattle/milk-tank-movements/deliver/`: `tank`, `date` (not future), `buyer`, `liters` (> 0), `discarded_liters` (≥ 0, default 0), optional `unit_price` (admin/manager only, else 403), `notes`, `request_key`. Atomically creates the `collection` (sale; `amount` = price × liters) and, when discarded > 0, a `discard` movement with reason “Descarte na entrega” linked by `delivery`. Same request key returns the original delivery. Ledger validation (stock and capacity) rolls back both.
+- GET `livestock/cattle/milk-tank-movements/deliveries/`: active collections, newest first, filters `farm`, `tank`, `start`, `end`, `buyer`; rows with `discarded_liters` (linked discards) and `balance_after` (tank ledger after the delivery and its discard). Extra keys: `totals` (`count`, `sold`, `discarded`, `average`, `by_buyer`; `value`/`average_price` for managers), `buyers` (known destinations) and `last_unit_price` (managers).
+- Cancelling a collection also cancels its linked delivery discards (same reason and time), so both volumes return to the tank.
+

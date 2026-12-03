@@ -2,7 +2,8 @@
 from decimal import Decimal
 from django.utils import timezone
 from django.conf import settings
-from django.db.models import F
+from django.db.models import F, Q, Sum, Count, Value
+from django.db.models.functions import Coalesce
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -254,11 +255,115 @@ class TankRecordViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(record).data)
 
 
+class DeliveryInput(serializers.Serializer):
+    """Delivery to a buyer (Tanque de leite → Lançamento de leite)."""
+    tank = serializers.PrimaryKeyRelatedField(queryset=MilkTank.objects.none())
+    date = serializers.DateField(validators=[past_date])
+    buyer = serializers.CharField(max_length=200)
+    liters = serializers.DecimalField(max_digits=11, decimal_places=2, min_value=Decimal(".01"))
+    discarded_liters = serializers.DecimalField(max_digits=11, decimal_places=2, min_value=Decimal("0"), default=Decimal("0"))
+    unit_price = serializers.DecimalField(max_digits=10, decimal_places=4, min_value=Decimal(".0001"), required=False, allow_null=True)
+    notes = serializers.CharField(max_length=1000, allow_blank=True, default="")
+    request_key = serializers.UUIDField()
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields["tank"].queryset = MilkTank.objects.filter(farm__organization=self.context["request"].user.organization).select_related("farm")
+        return fields
+
+    def validate_buyer(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("Informe o laticínio ou destinatário da entrega.")
+        return value.strip()
+
+
+class DeliveryQuery(serializers.Serializer):
+    farm = serializers.UUIDField(required=False)
+    tank = serializers.UUIDField(required=False)
+    start = serializers.DateField(required=False)
+    end = serializers.DateField(required=False)
+    buyer = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+    def validate(self, data):
+        if data.get("start") and data.get("end") and data["start"] > data["end"]:
+            raise serializers.ValidationError({"end": "A data final deve ser igual ou posterior à inicial."})
+        return data
+
+
+def money2(value):
+    return str(Decimal(value or 0).quantize(Decimal(".01")))
+
+
+def delivery_rows(user, data):
+    rows = MilkTankMovement.objects.filter(tank__farm__organization=user.organization, kind="collection", cancelled_at__isnull=True)
+    for key, lookup in [("farm", "tank__farm_id"), ("tank", "tank_id"), ("start", "date__gte"), ("end", "date__lte")]:
+        if data.get(key):
+            rows = rows.filter(**{lookup: data[key]})
+    if data.get("buyer"):
+        rows = rows.filter(buyer=data["buyer"])
+    return rows.select_related("tank__farm").order_by("-date", "-created_at", "-id")
+
+
 class MilkTankMovementViewSet(TankRecordViewSet):
     model = MilkTankMovement
     serializer_class = MovementSerializer
     filterset_fields = ["tank", "date", "kind"]
     action_operations = {"cancel": "edit"}
+
+    @action(detail=False, methods=["post"])
+    def deliver(self, request):
+        values = DeliveryInput(data=request.data, context=self.get_serializer_context())
+        values.is_valid(raise_exception=True)
+        delivery = services.deliver_milk(request.user, dict(values.validated_data))
+        return Response(self.delivery_page([delivery])[0], status=201)
+
+    def delivery_page(self, rows):
+        """Delivery rows; prices and amounts only for managers (same rule as collections)."""
+        manager = self.request.user.role in {"admin", "manager"}
+        ids = [row.pk for row in rows]
+        discards = {}
+        for discard in MilkTankMovement.objects.filter(delivery_id__in=ids, cancelled_at__isnull=True).only("id", "delivery_id", "liters"):
+            discards.setdefault(discard.delivery_id, []).append(discard)
+        balances = services.ledger_balances({row.tank_id for row in rows})
+        result = []
+        for row in rows:
+            linked = discards.get(row.pk, [])
+            after = [balances[item.pk] for item in [row, *linked] if item.pk in balances]
+            result.append({
+                "id": str(row.pk), "date": str(row.date), "tank": str(row.tank_id), "tank_name": row.tank.name, "farm_name": row.tank.farm.name,
+                "buyer": row.buyer, "liters": str(row.liters), "discarded_liters": str(sum((item.liters for item in linked), Decimal("0"))),
+                "balance_after": str(after[-1]) if after else None, "notes": row.notes,
+                **({"unit_price": None if row.unit_price is None else str(row.unit_price), "amount": None if row.amount is None else str(row.amount),
+                    "has_receivable": bool(row.receivable_id)} if manager else {}),
+            })
+        return result
+
+    @action(detail=False, methods=["get"])
+    def deliveries(self, request):
+        query = DeliveryQuery(data=request.query_params); query.is_valid(raise_exception=True)
+        rows = delivery_rows(request.user, query.validated_data)
+        manager = request.user.role in {"admin", "manager"}
+        totals = rows.aggregate(count=Count("id", distinct=True), sold=Coalesce(Sum("liters"), Value(Decimal("0"))), value=Sum("amount"),
+                                priced=Coalesce(Sum("liters", filter=Q(unit_price__isnull=False)), Value(Decimal("0"))))
+        discarded = MilkTankMovement.objects.filter(delivery__in=rows.values("pk"), cancelled_at__isnull=True).aggregate(total=Sum("liters"))["total"] or Decimal("0")
+        by_buyer = {}
+        for row in rows.values("buyer").annotate(count=Count("id", distinct=True), sold=Sum("liters"), value=Sum("amount")).order_by("buyer"):
+            by_buyer[row["buyer"]] = {"buyer": row["buyer"], "count": row["count"], "sold": money2(row["sold"]), "discarded": "0.00", **({"value": money2(row["value"])} if manager else {})}
+        for row in MilkTankMovement.objects.filter(delivery__in=rows.values("pk"), cancelled_at__isnull=True).values("delivery__buyer").annotate(total=Sum("liters")):
+            if row["delivery__buyer"] in by_buyer: by_buyer[row["delivery__buyer"]]["discarded"] = money2(row["total"])
+        count = totals["count"]
+        summary = {"count": count, "sold": money2(totals["sold"]), "discarded": money2(discarded),
+                   "average": str((totals["sold"] / count).quantize(Decimal(".01"))) if count else "0",
+                   **({"value": money2(totals["value"]),
+                       "average_price": str((totals["value"] / totals["priced"]).quantize(Decimal(".0001"))) if totals["value"] and totals["priced"] else None} if manager else {}),
+                   "by_buyer": list(by_buyer.values())}
+        known = MilkTankMovement.objects.filter(tank__farm__organization=request.user.organization, kind="collection").exclude(buyer="")
+        last_price = known.filter(unit_price__isnull=False).order_by("-date", "-created_at").values_list("unit_price", flat=True).first() if manager else None
+        page = self.paginate_queryset(rows)
+        response = self.get_paginated_response(self.delivery_page(page))
+        response.data.update({"totals": summary, "buyers": sorted(set(known.values_list("buyer", flat=True)))[:200],
+                              **({"last_unit_price": None if last_price is None else str(last_price)} if manager else {})})
+        return response
 
     def get_serializer_class(self):
         if self.request.query_params.get("view") == "mobile":
