@@ -14,8 +14,48 @@ from apps.farms.models import Farm
 from apps.inventory.models import ItemEstoque
 
 from .cattle_serializers import past_date
+from .cattle_selectors import cattle_reproduction_groups, with_cattle_reproduction
 from .dairy_worksheet import WorksheetConflict, _release_feed, _save_feed
 from .models import Animal, DairyWorksheetCommand
+
+FEED_CATEGORIES = {
+    "cows": ("Vaca", "Matriz"),
+    "heifers": ("Novilha",),
+    "bulls": ("Touro", "Reprodutor"),
+    "calves": ("Bezerro", "Bezerra"),
+}
+FEED_SITUATIONS = ("lactating", "dry", "open", "covered", "pregnant")
+
+
+def feeding_situations(animal):
+    if animal.gender != "F":
+        return []
+    profile = getattr(animal, "cattle_profile", None)
+    lactating = profile.is_lactating if profile else animal.reproductive_status == "lactante"
+    status = animal.reproductive_status
+    cow = animal.category in FEED_CATEGORIES["cows"]
+    return [
+        name
+        for name, matches in (
+            ("lactating", lactating),
+            ("dry", cow and not lactating and (status == "descanso" or animal.has_dry_off)),
+            ("open", cow and not lactating and status not in ("coberta", "gestante")),
+            ("covered", status == "coberta"),
+            ("pregnant", status == "gestante"),
+        )
+        if matches
+    ]
+
+
+def feeding_selection(animals, categories, situation, search):
+    if categories:
+        animals = animals.filter(category__in=[value for key in categories for value in FEED_CATEGORIES[key]])
+    if situation:
+        animals = with_cattle_reproduction(animals).filter(cattle_reproduction_groups()[situation])
+    if search:
+        from django.db.models import Q
+        animals = animals.filter(Q(identifier__icontains=search) | Q(cattle_profile__name__icontains=search))
+    return animals
 
 
 class GroupFeedInput(serializers.Serializer):
@@ -26,6 +66,7 @@ class GroupFeedInput(serializers.Serializer):
     mode = serializers.ChoiceField(
         choices=["total", "per_head_day"], default="per_head_day"
     )
+    kind = serializers.ChoiceField(choices=["roughage", "concentrate"], required=False)
 
 
 class GroupInput(serializers.Serializer):
@@ -122,7 +163,7 @@ def supply(request, values):
     ids = [pk for group in values["groups"] for pk in group["animals"]]
     animals = {
         row.pk: row
-        for row in eligible_animals(user, farm.pk)
+        for row in with_cattle_reproduction(eligible_animals(user, farm.pk))
         .select_for_update(of=("self",))
         .filter(pk__in=ids)
     }
@@ -177,6 +218,7 @@ def supply(request, values):
                     "mode": feed["mode"],
                     "quantity_kg": str(feed["quantity_kg"]),
                     "total_kg": str(quantity),
+                    **({"kind": feed["kind"]} if "kind" in feed else {}),
                 }
             )
         groups.append(
@@ -187,6 +229,8 @@ def supply(request, values):
                     for target in targets
                 ],
                 "head_count": len(targets),
+                "categories": sorted({key for key, names in FEED_CATEGORIES.items() if any(animal.category in names for animal in targets)}),
+                "situations": sorted({situation for animal in targets for situation in feeding_situations(animal)}),
                 "feeds": feeds,
             }
         )

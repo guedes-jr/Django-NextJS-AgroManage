@@ -106,3 +106,28 @@
 .groupFeed { display: grid; gap: 9px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .reviewGroup { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--border); }
 .forms + .totalPanel { margin-top: 14px; }
+/* Per-cow milk entry: compact two-column form with −/+ fields (same shape as the prototype). */
+.cowDialog { max-width: 520px; }
+.prefilled { margin: 0; padding: 9px 12px; border-radius: 8px; color: var(--foreground); font-weight: 600; background: color-mix(in srgb, var(--primary) 12%, var(--card)); font-size: .8rem; }
+.milkGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: end; }
+.milkGrid .full { grid-column: 1 / -1; }
+.stepField { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: .78rem; font-weight: 600; }
+.stepper { display: flex; min-height: 40px; overflow: hidden; border: 1px solid var(--input-border, var(--border)); border-radius: 8px; background: var(--card); }
+.stepper button { width: 38px; flex: none; border: 0; color: var(--foreground); background: var(--muted); font-size: 1.15rem; line-height: 1; }
+.stepper button:disabled { opacity: .45; }
+.stepper input { min-width: 0; flex: 1; border: 0; border-inline: 1px solid var(--border); color: var(--foreground); background: transparent; font-size: 1rem; font-weight: 650; font-variant-numeric: tabular-nums; text-align: center; }
+.stepper input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+.totalBox { display: flex; min-height: 40px; align-items: center; justify-content: center; border-radius: 8px; color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, var(--card)); font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.entryActions { display: grid; gap: 8px; }
+.saveMain, .saveNext { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 8px; border-radius: 9px; font-size: .86rem; font-weight: 750; }
+.saveMain { border: 0; color: #fff; background: var(--primary); }
+.saveNext { border: 1.5px solid var(--primary); color: var(--primary); background: var(--card); }
+.saveMain:disabled, .saveNext:disabled { opacity: .55; }
+.removeLink { display: flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; border: 0; color: #b42323; background: none; font-size: .8rem; }
+@media (hover: hover) { .stepper button:hover:not(:disabled) { color: var(--primary); } }
+@media (max-width: 991.98px) {
+  .stepper, .totalBox { min-height: 44px; }
+  .stepper button { width: 44px; }
+  .stepper input, .cowDialog :is(input, select) { font-size: 16px; }
+  .saveMain, .saveNext, .removeLink { min-height: 44px; }
+}

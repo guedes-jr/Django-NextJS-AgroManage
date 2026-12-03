@@ -64,7 +64,7 @@ import {inventoryCommandSchema,type InventoryCommand} from '../inventory/formCon
 import {canReadInventory,canWriteInventory,type InventoryQuery} from '../inventory/contracts';
 import {batchInputSchema,canEditBatch,canTransfer,transferInput,matchesPreview,type BatchInput,type TransferInput,type TransferPreview} from '../cattle/batchContracts';
 import { milkCommandSchema,milkValuesSchema,isPeriodMilkTotal,type MilkCommand,type MilkValues,type MilkQuery } from '../milk/contracts';
-import { canReadDairyFeeding,canWriteDairyFeeding,dairyFeedingCatalogQuerySchema,dairyFeedingCancellationSchema,dairyFeedingCommandSchema,type DairyFeedingCatalogQuery,type DairyFeedingWrite } from '../milk/dairyFeedingContracts';
+import { canReadDairyFeeding,canWriteDairyFeeding,dairyFeedingCatalogQuerySchema,dairyFeedingCancellationSchema,dairyFeedingCommandSchema,type DairyFeedingCatalogQuery,type DairyFeedHistoryFilters,type DairyFeedingWrite } from '../milk/dairyFeedingContracts';
 import { organizationDay } from '../workspace/contracts';
 import { canOpenModule, canLoadFinancialHome } from '../home/contracts';
 import { canWriteSwine, matchesSwineBirth, matchesSwineDiagnosis, swineBirthInputSchema, swineBatchWeightCommandSchema, swineDiagnosisInputSchema, swineMatingCommandSchema, type SwineBatchWeightCommand, type SwineBirthInput, type SwineDiagnosisInput, type SwineMatingCommand, type SwinePhase } from '../swine/contracts';
@@ -1139,9 +1139,9 @@ export class SessionController {
     return this.cattleRead(tokens=>this.api.reconcileDairyWorksheet(tokens,this.language,command));
   }
   milkDetail(mode:MilkCommand['mode'],id:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkDetail(tokens,this.language,mode,id,signal));}
-  dairyFeedingHistory(farm:string,page:number,signal?:AbortSignal){
+  dairyFeedingHistory(farm:string,page:number,signal?:AbortSignal,filters?:DairyFeedHistoryFilters){
     if(this.state.status!=='signedIn'||!canReadDairyFeeding(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
-    return this.cattleRead(tokens=>this.api.dairyFeedingHistory(tokens,this.language,farm,page,signal));
+    return this.cattleRead(tokens=>this.api.dairyFeedingHistory(tokens,this.language,farm,page,signal,filters));
   }
   dairyFeedingCatalog(query:DairyFeedingCatalogQuery,signal?:AbortSignal){
     if(this.state.status!=='signedIn'||!canReadDairyFeeding(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));

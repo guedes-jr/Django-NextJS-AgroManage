@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {randomUUID} from 'expo-crypto';
 import {Alert,KeyboardAvoidingView,Platform,ScrollView,Text,TextInput,View} from 'react-native';
 import {useLocalSearchParams,usePreventRemove,useRouter} from 'expo-router';
@@ -9,20 +9,23 @@ import {canCreateCattle,canReadCattle} from '../cattle/contracts';
 import {AgendaButton,Busy,FormField,styles as ui} from '../agenda/ui';
 import {AgendaFormShell} from '../workspace/AppShell';
 import {workspaceMessages} from '../workspace/messages';
-import {BottomSheet,ListRow,Notice} from '../../components/mobile';
+import {Notice} from '../../components/mobile';
 import {draftId,readDraft} from '../drafts/contracts';
 import {draftStore,useDraftScope} from '../drafts/useLocalDraft';
 import {notifyDrafts} from '../drafts/store';
 import {milkCalendarDate} from './contracts';
 import {milkMessages} from './messages';
-import {worksheetCommandSchema,worksheetDecimal,worksheetRoute,worksheetSessions,worksheetSlots,
- type Worksheet,type WorksheetCommand,type WorksheetRoute,type WorksheetSlot,type WorksheetValues} from './dairyWorksheetContracts';
+import {worksheetCommandSchema,worksheetDecimal,worksheetRoute,worksheetSessions,
+ type Worksheet,type WorksheetCommand,type WorksheetRoute,type WorksheetValues} from './dairyWorksheetContracts';
+import {MilkStepper,MilkTotal} from './MilkStepper';
+import {readLastCowMilk,saveLastCowMilk} from './lastMilkEntry';
 
-const pt={title:'Lançar leite e alimentação',feed:'Alimentação',concentrate:'Ração concentrada',silage:'Silagem',mineral:'Mineral',oxytocin:'Ocitocina',product:'Selecionar produto',quantity:'Quantidade',receipt:'Consultar recibo',resend:'Repetir o mesmo envio',saved:'Lançamento confirmado',online:'Este lançamento precisa de conexão.',remove:'Remover produto'};
+// Milk only: feeding is launched on its own screen (Registrar trato / Lançar ração).
+const pt={title:'Lançar produção de leite',oxytocin:'Ocitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir o mesmo envio',saved:'Lançamento confirmado',online:'Este lançamento precisa de conexão.',lastEntry:'Preenchido com o último lançamento. Confira os valores antes de salvar.'};
 export const dairyWorksheetCopy={
- 'pt-BR':pt,'pt-PT':{...pt,title:'Registar leite e alimentação',concentrate:'Ração concentrada',product:'Selecionar produto'},
- en:{title:'Record milk and feeding',feed:'Feeding',concentrate:'Concentrate',silage:'Silage',mineral:'Mineral',oxytocin:'Oxytocin',product:'Select product',quantity:'Quantity',receipt:'Check receipt',resend:'Retry the same submission',saved:'Entry confirmed',online:'This entry requires a connection.',remove:'Remove product'},
- es:{title:'Registrar leche y alimentación',feed:'Alimentación',concentrate:'Concentrado',silage:'Ensilado',mineral:'Mineral',oxytocin:'Oxitocina',product:'Seleccionar producto',quantity:'Cantidad',receipt:'Consultar recibo',resend:'Repetir el mismo envío',saved:'Registro confirmado',online:'Este registro requiere conexión.',remove:'Quitar producto'},
+ 'pt-BR':pt,'pt-PT':{...pt,title:'Registar produção de leite',saved:'Registo confirmado',online:'Este registo precisa de ligação.',lastEntry:'Preenchido com o último registo. Confira os valores antes de guardar.'},
+ en:{title:'Record milk production',oxytocin:'Oxytocin',total:'Total',receipt:'Check receipt',resend:'Retry the same submission',saved:'Entry confirmed',online:'This entry requires a connection.',lastEntry:'Filled in with the last entry. Check the values before saving.'},
+ es:{title:'Registrar producción de leche',oxytocin:'Oxitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir el mismo envío',saved:'Registro confirmado',online:'Este registro requiere conexión.',lastEntry:'Completado con el último registro. Revise los valores antes de guardar.'},
 };
 const feature='milk-worksheet' as const;
 
@@ -59,8 +62,6 @@ export function DairyWorksheetScreen(){
  </View></AgendaFormShell>;
 }
 
-type FeedDraft=Record<WorksheetSlot,{item:string;quantity_kg:string}>;
-
 function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  id:string;scope:string;context:string;route:WorksheetRoute;sheet?:Worksheet;recovered:WorksheetCommand|null;onBack:()=>void;
 }){
@@ -71,10 +72,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  const [values,setValues]=useState(()=>(initial??{
   morning:'0',afternoon:'0',evening:'0',discarded_liters:'0',oxytocin_ml:'0',discard_reason:'',notes:'',feeds:[],
  }));
- const [feeds,setFeeds]=useState(()=>Object.fromEntries(worksheetSlots.map(slot=>[
-  slot,initial?.feeds.find(item=>item.slot===slot)??{item:'',quantity_kg:''},
- ])) as FeedDraft);
- const [picker,setPicker]=useState<WorksheetSlot>();
+ const [prefilled,setPrefilled]=useState(false);
  const [preview,setPreview]=useState<WorksheetCommand>();
  const [pending,setPending]=useState(recovered);
  const [busy,setBusy]=useState(false),[saved,setSaved]=useState(false),[error,setError]=useState('');
@@ -83,6 +81,14 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  const online=state.status==='signedIn'&&!state.offline;
  const canWrite=state.status==='signedIn'&&canCreateCattle(state.session.user);
  const disabled=busy||!!pending||saved||!online||!canWrite;
+ // A cow without an entry today starts from the last entry saved on this device for the farm.
+ const fresh=!!row&&!row.recorded&&!recovered;
+ useEffect(()=>{
+  if(!fresh)return;
+  let active=true;
+  void readLastCowMilk(route.farm).then(last=>{if(active&&last){setValues(current=>({...current,...last}));setDirty(true);setPrefilled(true);}});
+  return()=>{active=false;};
+ },[fresh,route.farm]);
  usePreventRemove(busy||(dirty&&!pending&&!saved&&!leaving),({repeat})=>{
   if(lock.current)return;
   const leave=()=>{setLeaving(true);repeat();};
@@ -114,6 +120,8 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
    if(mode==='receipt')await controller.reconcileDairyWorksheet(command);
    else await controller.saveDairyWorksheet(command);
    await clearStored();
+   const sent=command.rows[0];
+   void saveLastCowMilk(command.farm,{morning:sent.morning,afternoon:sent.afternoon,evening:sent.evening,oxytocin_ml:sent.oxytocin_ml,discarded_liters:sent.discarded_liters,discard_reason:sent.discard_reason});
    setSaved(true);
    setPending(null);
    for(const key of ['milk-list','milk-summary','dairy-overview','cattle-history','milk-tanks','inventory','dairy-operations-stock'])void client.invalidateQueries({queryKey:[key]});
@@ -131,7 +139,8 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
    mode:'individual',farm:route.farm,date:route.date,tank:null,request_key:randomUUID(),
    rows:[{...values,animal:row.id,expected_version:expectedVersion,remove:false,
     ...Object.fromEntries([...worksheetSessions,'discarded_liters','oxytocin_ml'].map(field=>[field,worksheetDecimal(values[field as keyof Omit<WorksheetValues,'feeds'>])])),
-    feeds:worksheetSlots.filter(slot=>feeds[slot].item||Number(worksheetDecimal(feeds[slot].quantity_kg))!==0).map(slot=>({slot,item:feeds[slot].item,quantity_kg:worksheetDecimal(feeds[slot].quantity_kg)})),
+    // Feeding already recorded for the cow goes back unchanged; it is managed on the feeding screen.
+    feeds:initial?.feeds??[],
    }],
   });
   if(!submission.success){setError(m.invalid);return;}
@@ -139,6 +148,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
   setPreview(submission.data);
  }
  const liters=worksheetSessions.reduce((sum,key)=>sum+Number(worksheetDecimal(values[key])),0);
+ const change=(key:keyof Omit<WorksheetValues,'feeds'>,value:string)=>{setDirty(true);setPrefilled(false);setValues(current=>({...current,[key]:value}));};
  const input=(key:keyof Omit<WorksheetValues,'feeds'>,title:string,unit?:string)=>{
   const multiline=key==='notes';
   return <FormField key={key} label={title} unit={unit}><TextInput value={values[key]} accessibilityLabel={title} editable={!disabled}
@@ -146,11 +156,10 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
    onChangeText={value=>{setDirty(true);setValues(current=>({...current,[key]:value}));}} style={ui.fieldControl}/></FormField>;
  };
  const review=(command:WorksheetCommand)=><View style={ui.card}>
-  {worksheetSessions.map(session=><Text key={session} style={ui.body}>{m[session]} · {number(Number(command.rows[0][session]))} L</Text>)}
+  {worksheetSessions.filter(session=>session!=='evening'||Number(command.rows[0].evening)>0).map(session=><Text key={session} style={ui.body}>{m[session]} · {number(Number(command.rows[0][session]))} L</Text>)}
   <Text style={ui.title}>{m.produced} · {number(liters)} L</Text>
   <Text style={ui.body}>{m.discarded} · {number(Number(command.rows[0].discarded_liters))} L{command.rows[0].discard_reason?` · ${command.rows[0].discard_reason}`:''}</Text>
   <Text style={ui.body}>{t.oxytocin} · {number(Number(command.rows[0].oxytocin_ml))} mL</Text>
-  {command.rows[0].feeds.map(feed=><Text key={feed.slot} style={ui.body}>{t[feed.slot]} · {sheet?.products.find(product=>product.id===feed.item)?.name??'—'} · {number(Number(feed.quantity_kg))} kg</Text>)}
   {!!command.rows[0].notes&&<Text style={ui.muted}>{command.rows[0].notes}</Text>}
  </View>;
  return <AgendaFormShell title={t.title} backLabel={w.back} onBack={onBack}>
@@ -168,38 +177,22 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
      <AgendaButton label={m.edit} disabled={busy} onPress={()=>setPreview(undefined)}/>
      <AgendaButton label={m.save} disabled={disabled} busy={busy} variant="primary" onPress={()=>void send(preview,'new')}/>
     </>:!row||sheet?.aggregate_mode?<Notice tone="warning" text={sheet?.aggregate_mode?m.aggregate:m.blocked}/>:<>
-     {worksheetSessions.map(session=>input(session,m[session],'L'))}
-     <Text style={ui.title}>{m.produced} · {Number.isFinite(liters)?number(liters):'—'} L</Text>
-     {input('discarded_liters',m.discarded,'L')}
+     {prefilled&&<Notice tone="success" text={t.lastEntry}/>}
+     <View style={grid}>
+      {worksheetSessions.filter(session=>session!=='evening'||Number(worksheetDecimal(values.evening))>0).map(session=><MilkStepper key={session} label={m[session]} unit="L" step={0.5} value={values[session]} disabled={disabled} onChange={value=>change(session,value)}/>)}
+      <MilkTotal label={`${t.total} (L)`} value={Number.isFinite(liters)?number(liters):'—'}/>
+      <MilkStepper label={t.oxytocin} unit="mL" step={1} value={values.oxytocin_ml} disabled={disabled} onChange={value=>change('oxytocin_ml',value)}/>
+      <MilkStepper label={m.discarded} unit="L" step={0.5} value={values.discarded_liters} disabled={disabled} onChange={value=>change('discarded_liters',value)}/>
+     </View>
      {Number(worksheetDecimal(values.discarded_liters))>0&&input('discard_reason',m.reason)}
-     {input('oxytocin_ml',t.oxytocin,'mL')}
      {input('notes',m.notes)}
-     <Text accessibilityRole="header" style={ui.title}>{t.feed}</Text>
-     {worksheetSlots.map(slot=>{
-      const selected=sheet?.products.find(product=>product.id===feeds[slot].item);
-      return <View key={slot} style={ui.card}>
-       <Text style={ui.label}>{t[slot]}</Text>
-       <AgendaButton label={selected?.name??t.product} disabled={disabled} onPress={()=>setPicker(slot)}/>
-       {(selected||feeds[slot].item)&&<>
-        <FormField label={t.quantity} unit="kg"><TextInput accessibilityLabel={`${t[slot]} · ${t.quantity}`} value={feeds[slot].quantity_kg} editable={!disabled} keyboardType="decimal-pad"
-         onChangeText={quantity_kg=>{setDirty(true);setFeeds(current=>({...current,[slot]:{...current[slot],quantity_kg}}));}} style={ui.fieldControl}/></FormField>
-        <AgendaButton label={t.remove} disabled={disabled} onPress={()=>{setDirty(true);setFeeds(current=>({...current,[slot]:{item:'',quantity_kg:''}}));}}/>
-       </>}
-      </View>;
-     })}
      <AgendaButton label={m.review} variant="primary" disabled={disabled} onPress={submit}/>
     </>}
     {!online&&<Notice text={t.online}/>}
     {!canWrite&&!saved&&!pending&&<Notice text={m.readonly}/>}
     {!!error&&<Text style={ui.error} accessibilityRole="alert">{error}</Text>}
    </ScrollView>
-   <BottomSheet visible={!!picker} title={t.product} language={language} onClose={()=>setPicker(undefined)}>
-    {sheet?.products.map(product=><ListRow key={product.id} title={product.name} value={`${number(Number(product.stock_kg))} kg`} onPress={()=>{
-     if(picker){setDirty(true);setFeeds(current=>({...current,[picker]:{item:product.id,quantity_kg:current[picker].quantity_kg}}));}
-     setPicker(undefined);
-    }}/>)}
-    {!sheet?.products.length&&<Text style={ui.muted}>{m.empty}</Text>}
-   </BottomSheet>
   </KeyboardAvoidingView>
  </AgendaFormShell>;
 }
+const grid={flexDirection:'row',flexWrap:'wrap',gap:12} as const;

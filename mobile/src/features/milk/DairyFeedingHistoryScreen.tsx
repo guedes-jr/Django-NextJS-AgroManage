@@ -13,8 +13,8 @@ import { workspaceMessages } from '../workspace/messages';
 import { AgendaButton, FormField, StatusPill, styles as s } from '../agenda/ui';
 import { AgendaShell } from '../workspace/AppShell';
 import { DairyFeedingSaveUnconfirmed, authError } from '../../services/authApi';
-import { canReadDairyFeeding, canWriteDairyFeeding, dairyFeedingCancellationSchema, dairyFeedingHistoryQuerySchema, type DairyFeedingWrite } from './dairyFeedingContracts';
-import { dairyFeedingFormMessages, dairyFeedingMessages } from './dairyFeedingMessages';
+import { canReadDairyFeeding, canWriteDairyFeeding, dairyFeedingCategories, dairyFeedingSituations, dairyFeedHistoryFiltersSchema, type DairyFeedHistoryFilters, dairyFeedingCancellationSchema, dairyFeedingHistoryQuerySchema, type DairyFeedingWrite } from './dairyFeedingContracts';
+import { dairyFeedingFormMessages, dairyFeedingLayoutMessages, dairyFeedingMessages } from './dairyFeedingMessages';
 
 const routeSchema = z.object({ farm: z.uuid().optional() });
 
@@ -35,6 +35,14 @@ export function DairyFeedingHistoryScreen() {
   const client = useQueryClient();
   const t = dairyFeedingMessages[language];
   const f = dairyFeedingFormMessages[language];
+  const labels = dairyFeedingLayoutMessages[language];
+  const money = (value: string) => new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(Number(value));
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState('');
+  const [filterDraft, setFilterDraft] = useState<DairyFeedHistoryFilters>({});
+  const [filters, setFilters] = useState<DairyFeedHistoryFilters>({});
+  const parsedFilters = dairyFeedHistoryFiltersSchema.safeParse(filterDraft);
+  const changeFilter = (values: DairyFeedHistoryFilters) => setFilterDraft(current => ({...current, ...values}));
   const w = workspaceMessages[language];
   const [paging, setPaging] = useState({ farm: '', page: 1 });
   const farmId = farm?.id;
@@ -51,16 +59,21 @@ export function DairyFeedingHistoryScreen() {
   const lock = useRef(false);
 
   const query = useQuery({
-    queryKey: ['dairy-feeding-history', farmId, page],
+    queryKey: ['dairy-feeding-history', farmId, page, filters],
     enabled: allowed && !!farmId,
     staleTime: 0,
     queryFn: ({ signal }) => {
       if (!farmId) throw new Error('farm required');
       const query = dairyFeedingHistoryQuerySchema.parse({ farm: farmId, page });
-      return controller.dairyFeedingHistory(query.farm, query.page, signal);
+      return controller.dairyFeedingHistory(query.farm, query.page, signal, filters);
     },
   });
   const { refetch } = query;
+  const catalog = useQuery({
+    queryKey: ['dairy-feeding-filter-products', farmId],
+    enabled: filterOpen && allowed && !!farmId,
+    queryFn: ({signal}) => controller.dairyFeedingCatalog({farm: farmId!, page:1, search:''}, signal),
+  });
   usePreventRemove(!!cancelTarget || !!pending, ({ repeat }) => {
     if (lock.current) return;
     const body = pending ? f.leaveUncertain : f.draftWarning;
@@ -162,6 +175,10 @@ export function DairyFeedingHistoryScreen() {
             {!allowed && <EmptyState title={routeFarmChanged ? t.contextChanged : w.noAccess} />}
             {allowed && !farmId && <Notice tone="info" text={t.selectFarm} />}
             {allowed && !farmId && <Shortcut label={w.farms} onPress={() => router.push('/farms')} />}
+            {allowed && farmId && <AgendaButton label={labels.filter} onPress={() => {
+              setFilterDraft(filters);setProductSearch('');setFilterOpen(true);
+            }} disabled={busy || !!pending} />}
+            {data?.totals && <Notice tone="info" text={`${t.total}: ${number(data.totals.total_kg, language)} kg · ${labels.value}: ${money(data.totals.cost_total)}`} />}
             {!!writeMessage && <Notice tone="success" text={writeMessage} />}
             {busy && pending && <SkeletonList rows={1} />}
             {!!pending && !busy && (
@@ -185,17 +202,17 @@ export function DairyFeedingHistoryScreen() {
             </Text>
             {!!item.notes && <Text style={{ fontSize: 13, color: colors.muted }}>{t.notes}: {item.notes}</Text>}
             {item.groups.map((group, index) => (
-              <View key={`${item.request_key}:${index}`} style={{ gap: 6, borderTopWidth: 1, borderColor: colors.divider, paddingTop: 10 }}>
+              <View key={`${item.request_key}:${group.index ?? index}`} style={{ gap: 6, borderTopWidth: 1, borderColor: colors.divider, paddingTop: 10 }}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                   <Text style={{ fontSize: 15, fontWeight: '700', color: colors.forest, flexShrink: 1 }}>{group.name} · {group.head_count} {t.heads.toLowerCase()}</Text>
                   <StatusPill label={group.cancelled ? t.cancelled : t.supplied} tone={group.cancelled ? 'neutral' : 'success'} />
                 </View>
-                <InfoList rows={group.feeds.map(feed => [feed.name, `${number(feed.quantity_kg, language)} kg ${feed.mode === 'per_head_day' ? t.perHeadDay : t.periodTotal} · ${t.total}: ${number(feed.total_kg, language)} kg`] as [string, string])} />
+                <InfoList rows={group.feeds.map(feed => [feed.kind ? `${feed.name} · ${labels[feed.kind]}` : feed.name, `${number(feed.quantity_kg, language)} kg ${feed.mode === 'per_head_day' ? t.perHeadDay : t.periodTotal} · ${t.total}: ${number(feed.total_kg, language)} kg${feed.cost_total == null ? '' : ` · ${money(feed.cost_total)}`}`] as [string, string])} />
                 {writable && !group.cancelled && (
                   <AgendaButton
                     label={f.cancelGroup}
                     disabled={busy || !!pending || !!cancelTarget || query.isFetching}
-                    onPress={() => startCancellation(item.request_key, index, group.name)}
+                    onPress={() => startCancellation(item.request_key, group.index ?? index, group.name)}
                   />
                 )}
               </View>
@@ -211,6 +228,30 @@ export function DairyFeedingHistoryScreen() {
           </View>
         ) : undefined}
       />
+      <BottomSheet visible={filterOpen} title={labels.filter} onClose={() => setFilterOpen(false)} language={language}>
+        <View style={{gap:8}}>
+          <FormField label={f.start}><TextInput accessibilityLabel={f.start} style={s.fieldControl} placeholder="YYYY-MM-DD" maxLength={10} value={filterDraft.start ?? ''} onChangeText={value => changeFilter({start:value || undefined})}/></FormField>
+          <FormField label={f.end}><TextInput accessibilityLabel={f.end} style={s.fieldControl} placeholder="YYYY-MM-DD" maxLength={10} value={filterDraft.end ?? ''} onChangeText={value => changeFilter({end:value || undefined})}/></FormField>
+          <Text style={s.label}>{labels.category}</Text>
+          <View style={s.row}><AgendaButton label={labels.all} selected={!filterDraft.categories} onPress={() => changeFilter({categories:undefined})}/>
+            {dairyFeedingCategories.map(key => <AgendaButton key={key} label={labels.categories[key]} selected={filterDraft.categories===key} onPress={() => changeFilter({categories:key})}/>)}</View>
+          <Text style={s.label}>{labels.situation}</Text>
+          <View style={s.row}><AgendaButton label={labels.all} selected={!filterDraft.situation} onPress={() => changeFilter({situation:undefined})}/>
+            {dairyFeedingSituations.map(key => <AgendaButton key={key} label={labels.situations[key]} selected={filterDraft.situation===key} onPress={() => changeFilter({situation:key})}/>)}</View>
+          <FormField label={t.feed}><TextInput accessibilityLabel={t.feed} style={s.fieldControl} value={productSearch} onChangeText={setProductSearch}/></FormField>
+          <View style={s.row}><AgendaButton label={labels.all} selected={!filterDraft.item} onPress={() => changeFilter({item:undefined})}/>
+            {catalog.data?.products.filter(product => product.name.toLocaleLowerCase(language).includes(productSearch.toLocaleLowerCase(language))).slice(0,6)
+              .map(product => <AgendaButton key={product.id} label={product.name} selected={filterDraft.item===product.id} onPress={() => changeFilter({item:product.id})}/>)}</View>
+          {!parsedFilters.success && <Notice tone="warning" text={f.dateInvalid}/>}
+          <View style={s.row}>
+            <AgendaButton variant="primary" label={labels.filter} disabled={!parsedFilters.success} onPress={() => {
+              if (!parsedFilters.success) return;
+              setFilters(parsedFilters.data);setPaging({farm:farmId ?? '',page:1});setFilterOpen(false);
+            }}/>
+            <AgendaButton label={labels.clear} onPress={() => {setFilterDraft({});setProductSearch('');setFilters({});setPaging({farm:farmId ?? '',page:1});setFilterOpen(false);}}/>
+          </View>
+        </View>
+      </BottomSheet>
       <BottomSheet visible={!!cancelTarget && !pending} title={cancelTarget ? `${f.cancelGroup}: ${cancelTarget.name}` : f.cancelGroup} onClose={() => { if (!busy) setCancelTarget(null); }} language={language}>
         <View style={{ gap: 12 }}>
           <FormField label={f.cancelReason} error={writeError || undefined}>

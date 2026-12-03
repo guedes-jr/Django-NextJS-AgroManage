@@ -10,8 +10,10 @@ const feedSchema = z.object({
   item: uuid,
   name: z.string(),
   mode: z.enum(['total', 'per_head_day']),
+  kind: z.enum(['roughage','concentrate']).optional(),
   quantity_kg: decimal,
   total_kg: decimal,
+  cost_total: decimal.nullable().optional(),
 });
 const receiptGroupSchema = z.object({
   name: z.string(),
@@ -19,6 +21,9 @@ const receiptGroupSchema = z.object({
   head_count: z.number().int().positive(),
   feeds: z.array(feedSchema).min(1),
   cancelled: z.boolean().optional(),
+  index: z.number().int().min(0).max(9).optional(),
+  categories: z.array(z.string()).optional(),
+  situations: z.array(z.string()).optional(),
 }).superRefine((group, context) => {
   if (group.head_count !== group.animals.length) {
     context.addIssue({ code: 'custom', path: ['head_count'], message: 'head count' });
@@ -60,6 +65,7 @@ const historyPageSchema = z.object({
   next: z.string().nullable(),
   previous: z.string().nullable(),
   results: z.array(historyRowSchema),
+  totals: z.object({total_kg: decimal, cost_total: decimal, groups: z.number().int().nonnegative()}).optional(),
 });
 
 const catalogPageSchema = z.object({
@@ -67,16 +73,32 @@ const catalogPageSchema = z.object({
   next: z.string().nullable(),
   previous: z.string().nullable(),
   results: z.array(animalSchema),
-  products: z.array(z.object({ id: uuid, name: z.string() })),
+  products: z.array(z.object({id: uuid, name: z.string(), stock_kg: decimal.optional(), unit_cost: z.string().regex(/^\d+(?:\.\d{1,4})?$/).nullable().optional()})),
+  limit_exceeded: z.boolean().optional(),
 });
+export const dairyFeedingCategories = ['cows','heifers','bulls','calves'] as const;
+export const dairyFeedingSituations = ['lactating','dry','open','covered','pregnant'] as const;
 export const dairyFeedingCatalogQuerySchema = z.object({
   farm: uuid,
   page: z.number().int().min(1).max(100_000),
   search: z.string().trim().max(100),
+  categories: z.array(z.enum(dairyFeedingCategories)).max(4).optional(),
+  situation: z.enum(dairyFeedingSituations).optional(),
+  start: z.iso.date().optional(),
+  end: z.iso.date().optional(),
+  details: z.boolean().optional(),
+  select_all: z.boolean().optional(),
 });
+export const dairyFeedHistoryFiltersSchema = z.object({
+  start: z.iso.date().optional(), end: z.iso.date().optional(),
+  categories: z.enum(dairyFeedingCategories).optional(), situation: z.enum(dairyFeedingSituations).optional(),
+  item: uuid.optional(),
+}).refine(filters => !filters.start || !filters.end || filters.start <= filters.end);
+export type DairyFeedHistoryFilters = z.infer<typeof dairyFeedHistoryFiltersSchema>;
 export const dairyFeedingHistoryQuerySchema = z.object({
   farm: uuid,
   page: z.number().int().min(1).max(100_000),
+  filters: dairyFeedHistoryFiltersSchema.optional(),
 });
 
 const groupFeedInputSchema = z.object({
@@ -84,6 +106,7 @@ const groupFeedInputSchema = z.object({
   quantity_kg: decimal.refine(value => /^\d+(?:\.\d{1,2})?$/.test(value)
     && decimalCents(value) > 0n && decimalCents(value) <= 9_999_999_999n),
   mode: z.enum(['total', 'per_head_day']),
+  kind: z.enum(['roughage','concentrate']).optional(),
 });
 export const dairyFeedingGroupSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -157,7 +180,7 @@ const cancellationReceiptSchema = z.object({
 });
 
 export type DairyFeedingHistoryPage = z.infer<typeof historyPageSchema>;
-export type DairyFeedingCatalogQuery = { farm: string; page: number; search: string };
+export type DairyFeedingCatalogQuery = z.infer<typeof dairyFeedingCatalogQuerySchema>;
 export type DairyFeedingCatalog = z.infer<typeof catalogPageSchema>;
 export type DairyFeedingCommand = z.infer<typeof dairyFeedingCommandSchema>;
 export type DairyFeedingGroup = z.infer<typeof dairyFeedingGroupSchema>;
@@ -236,7 +259,7 @@ export function validateDairyFeedingReceipt(command: DairyFeedingCommand, value:
     }
     for (const [feedIndex, feed] of group.feeds.entries()) {
       const savedFeed = saved.feeds[feedIndex];
-      if (!savedFeed || savedFeed.item !== feed.item || savedFeed.mode !== feed.mode
+      if (!savedFeed || savedFeed.item !== feed.item || savedFeed.mode !== feed.mode || savedFeed.kind !== feed.kind
         || decimalCents(savedFeed.quantity_kg) !== decimalCents(feed.quantity_kg)
         || decimalCents(savedFeed.total_kg) !== decimalCents(dairyFeedEstimate(feed.quantity_kg, feed.mode, group.animals.length, days) ?? '0')) {
         throw new Error('dairy feeding receipt feed');

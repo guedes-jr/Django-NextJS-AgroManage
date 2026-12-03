@@ -73,7 +73,7 @@ import {productPayload,supplierPayload,type InventoryCommand} from '../features/
 import {inventoryFormChoicesSchema,inventoryQuerySchema,itemPageSchema,lotSchema,lotPageSchema,alertPageSchema,supplierPageSchema,itemSchema,supplierSchema,summarySchema,choicesSchema,type InventoryQuery} from '../features/inventory/contracts';
 import {batchPayload,transferInput,transferPreviewSchema,cattleOverviewSchema,type BatchInput,type TransferInput,type TransferPreview} from '../features/cattle/batchContracts';
 import { milkSummarySchema,milkQuerySchema,milkCowPageSchema,milkRecordPageSchema,milkTotalPageSchema,milkRecordSchema,milkTotalSchema,milkCommandSchema,milkPayload,isPeriodMilkTotal,type MilkQuery,type MilkCommand,type MilkValues } from '../features/milk/contracts';
-import { dairyFeedingCatalog,dairyFeedingCatalogQuerySchema,dairyFeedingCancellationSchema,dairyFeedingCommandSchema,dairyFeedingHistoryPage,dairyFeedingHistoryQuerySchema,validateDairyFeedingWriteReceipt,type DairyFeedingCatalogQuery,type DairyFeedingWrite } from '../features/milk/dairyFeedingContracts';
+import { dairyFeedingCatalog,dairyFeedingCatalogQuerySchema,dairyFeedingCancellationSchema,dairyFeedingCommandSchema,dairyFeedingHistoryPage,dairyFeedingHistoryQuerySchema,validateDairyFeedingWriteReceipt,type DairyFeedingCatalogQuery,type DairyFeedHistoryFilters,type DairyFeedingWrite } from '../features/milk/dairyFeedingContracts';
 import { cattleQuerySchema, productionSchema, ensureCattleScope, animalPageSchema, batchPageSchema, animalSchema, batchSchema, historyPageSchema, animalPayload, type AnimalInput, type WeightInput, type CattleQuery, type CattleKind, type Production } from '../features/cattle/contracts';
 import { farmsSchema, profileSchema, parseSearch, searchQuerySchema, type SearchQuery } from '../features/workspace/contracts';
 import {organizationContactSchema, type OrganizationContactDraft} from '../features/workspace/contracts';
@@ -907,14 +907,16 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       return result;
     },
     async milkDetail(tokens:Tokens,language:Language,mode:MilkCommand['mode'],id:string,signal?:AbortSignal){const path=z.enum(['individual','total']).parse(mode)==='individual'?'milk':'milk-totals';const data=(await http.get(`livestock/cattle/${path}/${z.uuid().parse(id)}/`,{...options(language,tokens.access),signal})).data;const record=mode==='individual'?milkRecordSchema.parse(data):milkTotalSchema.parse(data);if(record.id!==id)throw new Error('invalid milk identity');return record;},
-    async dairyFeedingHistory(tokens:Tokens,language:Language,farm:string,page:number,signal?:AbortSignal){
-      const query=dairyFeedingHistoryQuerySchema.parse({farm,page});
-      const data=(await http.get('livestock/cattle/dairy-feeding/',{...options(language,tokens.access),params:{farm:query.farm,resource:'history',page:query.page,page_size:20},signal})).data;
+    async dairyFeedingHistory(tokens:Tokens,language:Language,farm:string,page:number,signal?:AbortSignal,filters?:DairyFeedHistoryFilters){
+      const query=dairyFeedingHistoryQuerySchema.parse({farm,page,filters});
+      const data=(await http.get('livestock/cattle/dairy-feeding/',{...options(language,tokens.access),params:{farm:query.farm,resource:'history',page:query.page,page_size:20,...(query.filters?{details:1,...query.filters}:{})},signal})).data;
       return dairyFeedingHistoryPage(data,query.farm);
     },
     async dairyFeedingCatalog(tokens:Tokens,language:Language,query:DairyFeedingCatalogQuery,signal?:AbortSignal){
       const value=dairyFeedingCatalogQuerySchema.parse(query);
-      const data=(await http.get('livestock/cattle/dairy-feeding/',{...options(language,tokens.access),params:{farm:value.farm,page:value.page,page_size:20,search:value.search},signal})).data;
+      const data=(await http.get('livestock/cattle/dairy-feeding/',{...options(language,tokens.access),params:{farm:value.farm,page:value.page,page_size:20,search:value.search,
+        ...(value.categories?.length?{categories:value.categories.join(',')}:{}),...(value.situation?{situation:value.situation}:{}),
+        ...(value.start?{start:value.start}:{}),...(value.end?{end:value.end}:{}),...(value.details?{details:1}:{}),...(value.select_all?{select_all:1}:{})},signal})).data;
       return dairyFeedingCatalog(data);
     },
     async saveDairyFeeding(tokens:Tokens,language:Language,input:DairyFeedingWrite){
