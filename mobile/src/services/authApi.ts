@@ -1,5 +1,5 @@
 import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, planInvoicesSchema, invoicePaymentSchema, priceSchema, couponSchema, type PaymentMethod, type OrganizationUpdate } from '../features/organization/contracts';
-import { expirySchema, herdInventorySchema, lowStockSchema } from '../features/reports/contracts';
+import { expirySchema, herdInventorySchema, lowStockSchema, dairyReportSchema, dairyCostsSchema, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../features/reports/contracts';
 import { cattleSaleListSchema, salePayload, type CattleSaleInput } from '../features/cattle/saleContracts';
 import { createTeamEndpoints } from './teamApi';
 import {worksheetCommandSchema,worksheetReceipt,worksheetRoute,worksheetSchema,type WorksheetCommand,type WorksheetRoute} from '../features/milk/dairyWorksheetContracts';
@@ -228,6 +228,15 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async updateOrganization(tokens:Tokens,language:Language,input:OrganizationUpdate){return orgSettingsSchema.parse((await http.patch('organizations/me/',organizationUpdateSchema.parse(input),options(language,tokens.access))).data);},
     async lowStockReport(tokens:Tokens,language:Language,signal?:AbortSignal){return lowStockSchema.parse((await http.get('reports/stock/low/',{...options(language,tokens.access),signal})).data);},
     async expiryReport(tokens:Tokens,language:Language,days:number,signal?:AbortSignal){return expirySchema.parse((await http.get('reports/stock/expiry/',{...options(language,tokens.access),params:{days},signal})).data);},
+    async dairyReport(tokens:Tokens,language:Language,tab:DairyReportTab,query:DairyReportQuery,signal?:AbortSignal){
+      const params=Object.fromEntries(Object.entries(query).filter(([,value])=>value!==undefined&&value!==''));
+      const data=dairyReportSchema.parse((await http.get(`livestock/cattle/dairy-reports/${tab}/`,{...options(language,tokens.access),params,signal})).data);
+      if(data.tab!==tab)throw Error('dairy report scope');return data;
+    },
+    async saveDairyCosts(tokens:Tokens,language:Language,farm:string|null,values:DairyCosts){
+      const body=dairyCostsSchema.parse(values);
+      return dairyCostsSchema.parse((await http.post('livestock/cattle/dairy-reports/custo/',{...Object.fromEntries(Object.entries(body).map(([key,value])=>[key,value.replace(',','.')])),farm},options(language,tokens.access))).data);
+    },
     async herdInventoryReport(tokens:Tokens,language:Language,signal?:AbortSignal){return herdInventorySchema.parse((await http.get('reports/livestock/inventory/',{...options(language,tokens.access),params:{status:'active'},signal})).data);},
     async cattleSales(tokens:Tokens,language:Language,production:'beef'|'dairy',farm:string|undefined,signal?:AbortSignal){return cattleSaleListSchema.parse((await http.get('livestock/cattle/batches/sales/',{...options(language,tokens.access),params:{production,...(farm?{farm}:{})},signal})).data);},
     async registerCattleSale(tokens:Tokens,language:Language,production:'beef'|'dairy',batch:string,input:CattleSaleInput){return (await http.post(`livestock/cattle/batches/${z.uuid().parse(batch)}/register-sale/`,salePayload(input),{...options(language,tokens.access),params:{production}})).data as unknown;},

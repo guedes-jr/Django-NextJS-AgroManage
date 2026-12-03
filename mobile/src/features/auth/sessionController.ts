@@ -74,7 +74,7 @@ import { canReadAgenda, agendaQuerySchema, taskWriteAccess, taskInputSchema, typ
 import type { Language } from '../../i18n/messages';
 import { canManageMembers, canReadTeam } from '../team/contracts';
 import { canEditOrganization, canReadOrganization, type OrganizationUpdate, type PaymentMethod } from '../organization/contracts';
-import { canReadReport, type ReportKind } from '../reports/contracts';
+import { canReadReport, type ReportKind, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../reports/contracts';
 import { canReadCattleSales, canSellCattle, type CattleSaleInput } from '../cattle/saleContracts';
 import { canUseAssistant } from '../assistant/contracts';
 import { canUseSupport, type OpenTicketInput, type ReplyInput, type TicketQuery } from '../support/contracts';
@@ -454,6 +454,8 @@ export class SessionController {
   lowStockReport(signal?:AbortSignal){return this.reportRead('low-stock',tokens=>this.api.lowStockReport(tokens,this.language,signal));}
   expiryReport(days:number,signal?:AbortSignal){return this.reportRead('expiry',tokens=>this.api.expiryReport(tokens,this.language,days,signal));}
   herdInventoryReport(signal?:AbortSignal){return this.reportRead('herd',tokens=>this.api.herdInventoryReport(tokens,this.language,signal));}
+  dairyReport(tab:DairyReportTab,query:DairyReportQuery,signal?:AbortSignal){return this.reportRead('dairy',tokens=>this.api.dairyReport(tokens,this.language,tab,query,signal));}
+  saveDairyCosts(farm:string|null,values:DairyCosts){return this.reportRead('dairy',tokens=>this.api.saveDairyCosts(tokens,this.language,farm,values));}
   planInvoices(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.planInvoices(tokens,this.language,signal));}
   // First access, end of the free trial and welcome tour: the server checks the admin role and the stage.
   onboardingState(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.onboardingState(tokens,this.language,signal));}
