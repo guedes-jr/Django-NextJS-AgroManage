@@ -72,8 +72,8 @@ export const cattleService = {
     (await apiClient.post<{preview_token:string; animals:{id:string;identifier:string}[]}>(`${base}/animals/dairy-group-events/`, data)).data,
   confirmDairyGroupEvent: async (preview_token:string) =>
     (await apiClient.post<{count:number}>(`${base}/animals/dairy-group-events/`, {preview_token})).data,
-  dairyStockAlerts: async (signal?: AbortSignal) => (await apiClient.get<Page<DairyStockAlert>>("/inventory/items/", {
-    params: { view: "operational", scope: "dairy-reproduction", status: "baixo", page_size: 5 }, signal,
+  dairyStockAlerts: async (signal?: AbortSignal, scope: "dairy-reproduction" | "dairy-operations" = "dairy-reproduction") => (await apiClient.get<Page<DairyStockAlert>>("/inventory/items/", {
+    params: { view: "operational", scope, status: "baixo", page_size: 5 }, signal,
   })).data,
   reviewDairyDiagnosis: async (data: { farm: string; animals: string[]; diagnosis_date: string; result: string }) =>
     (await apiClient.post<{ preview_token: string; animals: { id: string; identifier: string }[] }>(`${base}/animals/dairy-group-diagnosis/`, data)).data,
@@ -85,7 +85,8 @@ export const cattleService = {
   recordTroughReading: async (data: Record<string, unknown>) => (await apiClient.post<CattleTroughReading>(`${base}/trough-readings/`, data)).data,
   agenda: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Page<CattleAgendaEvent>>(`${base}/agenda/`, { params, signal })).data,
   categoryCounts: async (params: CattleFilters, signal?: AbortSignal) => (await apiClient.get<Record<"all" | "cows" | "heifers" | "calves" | "bulls", number>>(`${base}/animals/category-counts/`, { params, signal })).data,
-  animal: async (id: string, params?: CattleFilters) => (await apiClient.get<CattleAnimal>(`${base}/animals/${id}/`, { params })).data,
+  animal: async (id: string, params?: CattleFilters, signal?: AbortSignal) =>
+    (await apiClient.get<CattleAnimal>(`${base}/animals/${id}/`, { params, signal })).data,
   genealogy: async (id: string, signal?: AbortSignal) => (await apiClient.get<CattleGenealogy>(`${base}/animals/${id}/genealogy/`, { signal })).data,
 
   stockItems: async () => {

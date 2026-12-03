@@ -5,7 +5,7 @@ export const productionSchema=z.enum(['beef','dairy']);
 export type Production=z.infer<typeof productionSchema>;
 export const cattleKinds=['animals','batches'] as const;
 export type CattleKind=typeof cattleKinds[number];
-export const cattleQuerySchema=z.object({production:productionSchema,kind:z.enum(cattleKinds),farm:z.uuid().optional(),batch:z.uuid().optional(),search:z.string().trim().max(100).default(''),status:z.enum(['all','active','sold','dead','finished']).default('active'),page:z.number().int().min(1).max(100000).default(1)});
+export const cattleQuerySchema=z.object({production:productionSchema,kind:z.enum(cattleKinds),farm:z.uuid().optional(),batch:z.uuid().optional(),withdrawal:z.literal('milk').optional(),search:z.string().trim().max(100).default(''),status:z.enum(['all','active','sold','dead','finished']).default('active'),page:z.number().int().min(1).max(100000).default(1)}).refine(query=>!query.withdrawal||(query.kind==='animals'&&query.production==='dairy'));
 export type CattleQuery=z.infer<typeof cattleQuerySchema>;
 const decimal=z.string().regex(/^\d+(\.\d+)?$/);
 export const animalSchema=z.object({id:z.uuid(),identifier:z.string(),name:z.string().optional(),farm:z.uuid(),farm_name:z.string(),cattle_purpose:z.string(),gender:z.string(),category:z.string(),status:z.string(),breed_name:z.string().optional(),batch:z.uuid().nullable().optional(),batch_code:z.string().optional(),birth_date:z.iso.date().nullable(),entry_date:z.iso.date().nullable(),current_weight_kg:decimal.nullable(),reproductive_status:z.string(),is_lactating:z.boolean(),milk_withdrawal_until:z.iso.date().nullable(),meat_withdrawal_until:z.iso.date().nullable(),notes:z.string()});

@@ -957,6 +957,7 @@ export class SessionController {
   milkTankMovements(query:TankMovementQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkTankMovements(tokens,this.language,query,signal));}
   milkTankMovement(id:string,tank:string,farm:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkTankMovement(tokens,this.language,id,tank,farm,signal));}
   milkTankQualities(query:TankQualityQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkTankQualities(tokens,this.language,query,signal));}
+  milkTankAntibioticAlerts(signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkTankAntibioticAlerts(tokens,this.language,signal));}
   milkTankQuality(id:string,tank:string,farm:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkTankQuality(tokens,this.language,id,tank,farm,signal));}
   tankRecordContext(input:TankWriteCommand){return this.cattleWrite(async(tokens,user,today,current)=>{
     const c=tankWriteCommandSchema.parse(input);if(!canWriteTankRecord(user,c.mode)||('date' in c&&c.date>today))throw new AuthFailure('unsupported');
@@ -1048,6 +1049,12 @@ export class SessionController {
     if(!user||!canCreateCattle(user)||!['admin','manager'].includes(user.access.role))throw new AuthFailure('unsupported');
     return this.cattleRead(tokens=>this.api.recordDairyDryOff(tokens,this.language,id,farm,date,notes));
   }
+  dairyReproductionPending(signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyReproductionPending(tokens,this.language,signal));}
+  dairySanitaryAlerts(signal?:AbortSignal){return this.managementRead(tokens=>this.api.dairySanitaryAlerts(tokens,this.language,signal));}
+  dairyAlertPreference(animal:string,values:import('../cattle/dairyReproductionContracts').DairyAlertPreference){
+    if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+    return this.cattleRead(tokens=>this.api.dairyAlertPreference(tokens,this.language,animal,values));
+  }
   dairyReproductionSummary(farm:string|undefined,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyReproductionSummary(tokens,this.language,farm,signal));}
   dairyPhaseKpis(phase:Parameters<AuthApi['dairyPhaseKpis']>[2],farm:string|undefined,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyPhaseKpis(tokens,this.language,phase,farm,signal));}
   dairyRecord(id:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyRecord(tokens,this.language,id,signal));}
@@ -1080,11 +1087,11 @@ export class SessionController {
   }
   dairyBatches(farm:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyBatches(tokens,this.language,farm,signal));}
   dairyMedicationLots(signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyMedicationLots(tokens,this.language,signal));}
-  dairyReproductionStockAlerts(signal?:AbortSignal) {
-    return this.inventoryRead(tokens=>this.api.dairyReproductionStockAlerts(tokens,this.language,signal));
+  dairyReproductionStockAlerts(signal?:AbortSignal,scope:'dairy-reproduction'|'dairy-operations'='dairy-reproduction') {
+    return this.inventoryRead(tokens=>this.api.dairyReproductionStockAlerts(tokens,this.language,signal,scope));
   }
   reproductionAnimal(id:string,query:ReproductionQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.reproductionAnimal(tokens,this.language,id,query,signal));}
-  cattleList(query:CattleQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleList(tokens,this.language,query,signal),['cattleList',[query]]);}
+  cattleList(query:CattleQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleList(tokens,this.language,query,signal),query.withdrawal?undefined:['cattleList',[query]]);}
   cattleDetail(kind:CattleKind,id:string,production:Production,farm?:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleDetail(tokens,this.language,kind,id,production,farm,signal),['cattleDetail',[kind,id,production,farm??null]]);}
   cattleHistory(id:string,production:Production,page:number,farm?:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.cattleHistory(tokens,this.language,id,production,page,farm,signal),['cattleHistory',[id,production,page,farm??null]]);}
   private cattleSaving=false;
@@ -1121,6 +1128,16 @@ export class SessionController {
   dairyOverview(date:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.dairyOverview(tokens,this.language,date,signal),['dairyOverview',[date]]);}
   milkSummary(date:string,farm?:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkSummary(tokens,this.language,date,farm,signal));}
   milkPage(query:MilkQuery,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkPage(tokens,this.language,query,signal));}
+  dairyWorksheet(route:import('../milk/dairyWorksheetContracts').WorksheetRoute,signal?:AbortSignal){
+    return this.cattleRead(tokens=>this.api.dairyWorksheet(tokens,this.language,route,signal));
+  }
+  saveDairyWorksheet(command:import('../milk/dairyWorksheetContracts').WorksheetCommand){
+    if(this.state.status!=='signedIn'||!canCreateCattle(this.state.session.user)||this.isOffline())return Promise.reject(new AuthFailure('unsupported'));
+    return this.cattleRead(tokens=>this.api.saveDairyWorksheet(tokens,this.language,command));
+  }
+  reconcileDairyWorksheet(command:import('../milk/dairyWorksheetContracts').WorksheetCommand){
+    return this.cattleRead(tokens=>this.api.reconcileDairyWorksheet(tokens,this.language,command));
+  }
   milkDetail(mode:MilkCommand['mode'],id:string,signal?:AbortSignal){return this.cattleRead(tokens=>this.api.milkDetail(tokens,this.language,mode,id,signal));}
   dairyFeedingHistory(farm:string,page:number,signal?:AbortSignal){
     if(this.state.status!=='signedIn'||!canReadDairyFeeding(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));

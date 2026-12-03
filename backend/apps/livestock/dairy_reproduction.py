@@ -9,12 +9,14 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import Count, Max, Q, Sum
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import exceptions, serializers
 
 from .cattle_operations import pending_dairy_protocol_steps
 from .cattle_selectors import cattle_reproduction_groups, dairy_reproduction_composition, dairy_reproduction_indicators, with_cattle_reproduction
-from .models import Animal, Birth, CattleMilkRecord, CattleProtocolRun, HealthRecord, HistoricoEvento, Mating, Pregnancy, VaccinationRecord, WeightRecord
+from .models import AcknowledgedOperationalAlert, Animal, Birth, CattleMilkRecord, CattleProtocolRun, HealthRecord, HistoricoEvento, Mating, Pregnancy, VaccinationRecord, WeightRecord
+from .operational_alerts import _operational_alert_key
 
 VOLUNTARY_WAITING_DAYS = 45   # after calving, before the next service
 DRY_OFF_DAYS = 60             # dry-off this many days before the expected calving
@@ -81,6 +83,7 @@ class Query(serializers.Serializer):
     batch = serializers.UUIDField(required=False)
     situation = serializers.CharField(max_length=30, allow_blank=True, default="")
     pending = serializers.BooleanField(default=False)
+    home = serializers.BooleanField(default=False)
     page = serializers.IntegerField(min_value=1, default=1)
     page_size = serializers.IntegerField(min_value=1, max_value=100, default=10)
 
@@ -472,15 +475,88 @@ def summary(user, farm=None):
     }
 
 
+def _pending_step(row, today):
+    return row.next_step and (
+        row.in_heat or (row.next_step["kind"] != "breed" and row.next_step["date"] <= today + timedelta(days=7))
+    )
+
+
+def _alert_key(row):
+    step = row.next_step
+    source = step.get("step") or (row.last_mating.pk if row.last_mating else "")
+    return _operational_alert_key("dairy-home", step["kind"], "", f"{row.animal.pk}|{source}|{step['date']}")
+
+
+def _snoozed_key(key, day):
+    return _operational_alert_key("dairy-home", "snooze", key, str(day))
+
+
+class AlertPreferenceInput(serializers.Serializer):
+    action = serializers.ChoiceField(choices=["dismiss", "snooze"])
+    alert_key = serializers.RegexField(r"^[0-9a-f]{64}$")
+    snapshot_date = serializers.DateField()
+
+
+class StaleAlert(exceptions.APIException):
+    status_code = 409
+    default_detail = "O alerta mudou. Atualize a lista e tente novamente."
+    default_code = "stale_alert"
+
+
+def save_alert_preference(user, animal_id, values):
+    today = timezone.localdate()
+    animal = get_object_or_404(segment(user), pk=animal_id)
+    row = derive([animal], today)[0]
+    if values["snapshot_date"] != today or not _pending_step(row, today) or _alert_key(row) != values["alert_key"]:
+        raise StaleAlert()
+    action, key = values["action"], values["alert_key"]
+    if action == "snooze":
+        key = _snoozed_key(key, today)
+    AcknowledgedOperationalAlert.objects.get_or_create(
+        user=user, organization_id=user.organization_id, alert_key=key,
+        defaults={"alert_text": f"dairy-home:{action}:{row.next_step['kind']}:{row.next_step['date']}"},
+    )
+    return {"action": action, "alert_key": values["alert_key"]}
+
+
 def pending(user, values):
     """Visão geral: animals whose next step is due within a week (overdue first)."""
     today = timezone.localdate()
-    soon = today + timedelta(days=7)
     rows = [row for row in phase_rows(user, {**values, "phase": "all"})
-            if row.next_step and (row.in_heat or (row.next_step["kind"] != "breed" and row.next_step["date"] <= soon))]
+            if _pending_step(row, today)]
+    keys = {}
+    if values.get("home"):
+        keys = {row.animal.pk: _alert_key(row) for row in rows}
+        snoozes = {animal: _snoozed_key(key, today) for animal, key in keys.items()}
+        hidden = set(AcknowledgedOperationalAlert.objects.filter(
+            user=user, organization_id=user.organization_id,
+            alert_key__in=[*keys.values(), *snoozes.values()],
+        ).values_list("alert_key", flat=True))
+        rows = [
+            row for row in rows if keys[row.animal.pk] not in hidden
+            and snoozes[row.animal.pk] not in hidden
+        ]
     rows.sort(key=lambda row: (row.next_step["date"], row.animal.identifier))
+    def due_bucket(row):
+        days = (row.next_step["date"] - today).days
+        if days < 0:
+            return "overdue"
+        if days == 0:
+            return "today"
+        return "soon" if days <= 3 else "later"
+
+    due_counts = dict.fromkeys(("overdue", "today", "soon", "later"), 0)
+    for row in rows:
+        due_counts[due_bucket(row)] += 1
     page, size = values.get("page", 1), values.get("page_size", 5)
-    return {"count": len(rows), "page": page, "page_size": size, "results": [row_data(row, today) for row in rows[(page - 1) * size: page * size]]}
+    return {
+        "count": len(rows), "page": page, "page_size": size, "due_counts": due_counts, "snapshot_date": today.isoformat(),
+        "results": [
+            {**row_data(row, today), "due_bucket": due_bucket(row),
+             **({"alert_key": keys[row.animal.pk]} if values.get("home") else {})}
+            for row in rows[(page - 1) * size: page * size]
+        ],
+    }
 
 
 def actions(row, user):

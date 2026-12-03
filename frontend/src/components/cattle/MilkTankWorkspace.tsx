@@ -14,7 +14,7 @@ import styles from "./cattle.module.css";
 const numeric = (name: string, label: string, required = true): CattleField => ({ name, label, type: "number", min: "0.01", step: "0.01", required });
 const clean = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
 
-export function MilkTankWorkspace() {
+export function MilkTankWorkspace({ initialTank = "", initialTab = "movements" }: { initialTank?: string; initialTab?: "movements" | "quality" }) {
   const { language, t } = useOrganizationLocale();
   const milkNumber = (value: string | number | null | undefined) => formatMilkNumber(value, language);
   const kinds = { production: t("workspace.productionIntake"), collection: t("workspace.collection"), discard: t("poultryReproduction.discard") };
@@ -27,8 +27,8 @@ export function MilkTankWorkspace() {
   const [tanks, setTanks] = useState<MilkTank[]>([]);
   const [farms, setFarms] = useState<{ id: string; name: string }[]>([]);
   const [farm, setFarm] = useState("");
-  const [tankId, setTankId] = useState("");
-  const [tab, setTab] = useState<"movements" | "quality">("movements");
+  const [tankId, setTankId] = useState(initialTank);
+  const [tab, setTab] = useState(initialTab);
   const [kind, setKind] = useState("");
   const [page, setPage] = useState(1);
   const [records, setRecords] = useState<Page<TankMovement> | null>(null);

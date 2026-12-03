@@ -15,3 +15,33 @@ test('tank GET services keep filters and local pagination URLs, without financia
 test('tank foreign farm wrong identity and mismatched status never reach UI',async()=>{const f=await fixture();f.mode('foreign');await assert.rejects(f.controller.milkTanks({farm,page:1,status:'all'}));await assert.rejects(f.controller.milkTank(id,farm));f.mode('wrongId');await assert.rejects(f.controller.milkTank(id,farm));f.mode('inactive');await assert.rejects(f.controller.milkTanks({farm,page:1,status:'active'}));await f.controller.milkTanks({farm,page:1,status:'inactive'});});
 test('tank readonly bovine operator allowed; feeder unscoped operator and logout blocked before transport',async()=>{const f=await fixture();await f.controller.milkTank(id,farm);await f.controller.signOut();const count=f.calls.length;await assert.rejects(f.controller.milkTank(id,farm));assert.equal(f.calls.length,count);for(const access of [{...user.access,role:'veterinarian' as const},{...user.access,livestock_species:[]}]){const denied=await fixture({...user,access});const before=denied.calls.length;await assert.rejects(denied.controller.milkTanks({page:1,status:'all'}));assert.equal(denied.calls.length,before);}});
 test('tank messages cover all organization locales',()=>{for(const locale of ['pt-BR','en','es','pt-PT'] as const)assert.deepEqual(Object.keys(tankMessages[locale]).sort(),Object.keys(tankMessages['pt-BR']).sort());});
+
+test('capacity alerts include an exactly full tank and reject an inconsistent response',async()=>{
+ let balance='1000.00';
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.params.at_capacity,true);
+  return {config,data:{count:1,next:null,previous:null,results:[{...tank(),balance_liters:balance}]},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+ const token={access:'test',refresh:'test'},query={status:'active' as const,page:1,atCapacity:true as const};
+ assert.equal((await api.milkTanks(token,'pt-BR',query)).count,1);
+ balance='999.99';
+ await assert.rejects(api.milkTanks(token,'pt-BR',query),/tank capacity/);
+});
+
+test('antibiotic alerts only accept one positive test per tank',async()=>{
+ const row={id,farm,tank:id,tank_name:'Tank',farm_name:'Farm',date:'2026-11-13',sample:'A',temperature_c:null,fat_percent:null,protein_percent:null,scc:null,tbc:null,antibiotics:'positive',notes:'',recorded_by:'Operator'};
+ let results=[row];
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'livestock/cattle/milk-tank-quality/');
+  assert.deepEqual(config.params,{view:'mobile',antibiotic_alerts:true,page_size:5});
+  return {config,data:{count:results.length,next:null,previous:null,results},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+ const token={access:'test',refresh:'test'};
+ assert.deepEqual((await api.milkTankAntibioticAlerts(token,'pt-BR')).results,[row]);
+ results=[row,{...row,id:uuid(3)}];
+ await assert.rejects(api.milkTankAntibioticAlerts(token,'pt-BR'),/tank antibiotic alerts/);
+ results=[{...row,antibiotics:'negative'}];
+ await assert.rejects(api.milkTankAntibioticAlerts(token,'pt-BR'),/tank antibiotic alerts/);
+});

@@ -2,6 +2,7 @@ import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, plan
 import { expirySchema, herdInventorySchema, lowStockSchema } from '../features/reports/contracts';
 import { cattleSaleListSchema, salePayload, type CattleSaleInput } from '../features/cattle/saleContracts';
 import { createTeamEndpoints } from './teamApi';
+import {worksheetCommandSchema,worksheetReceipt,worksheetRoute,worksheetSchema,type WorksheetCommand,type WorksheetRoute} from '../features/milk/dairyWorksheetContracts';
 import { createOnboardingEndpoints } from './onboardingApi';
 import { createPlatformEndpoints } from './platformApi';
 import { createAssistantEndpoints } from './assistantApi';
@@ -22,7 +23,7 @@ import {tankWriteCommandSchema,validateTankReceipt,type TankWriteCommand} from '
 import {tankFormOptionsSchema,tankFormRecordSchema,tankCommandSchema,tankFormPayload,type TankCommand} from '../features/milk/tankFormContracts';
 import {tankQualityQuerySchema,tankQualitySchema,tankQualityPageSchema,ensureTankQualityScope,type TankQualityQuery} from '../features/milk/tankQualityContracts';
 import {tankMovementQuerySchema,tankMovementSchema,tankMovementPageSchema,ensureTankMovementScope,type TankMovementQuery} from '../features/milk/tankMovementContracts';
-import {tankQuerySchema,tankSchema,tankPageSchema,ensureTankScope,type TankQuery} from '../features/milk/tankContracts';
+import {tankQuerySchema,tankSchema,tankPageSchema,ensureTankScope,tankIsAtCapacity,type TankQuery} from '../features/milk/tankContracts';
 import {costQuerySchema,costOptionsSchema,costReportSchema,costBatchPageSchema,validateCostScope,type CostQuery} from '../features/cattle/costContracts';
 import {milkTrendQuerySchema,milkTrendOptionsSchema,milkTrendReportSchema,milkTrendAnimalPageSchema,validateMilkTrendScope,type MilkTrendQuery} from '../features/cattle/milkTrendContracts';
 import {importReviewSchema,importReceiptSchema,importCheckSchema,validateImportReview,validateImportCheck,type ImportReview} from '../features/cattle/importConfirmationContracts';
@@ -55,7 +56,7 @@ import {pastureQuerySchema,pasturePageSchema,pastureSchema,ensurePastureScope,ty
 import {birthOptionsSchema,birthInputSchema,birthReviewSchema,ensureBirthScope,validateBirthReview,type BirthInput,type BirthReview} from '../features/cattle/birthContracts';
 import {matingOptionsSchema,matingSiresSchema,matingInputSchema,matingReviewSchema,ensureMatingScope,validateMatingReview,type MatingInput,type MatingReview} from '../features/cattle/matingContracts';
 import {diagnosisOptionsSchema,diagnosisInputSchema,ensureDiagnosisScope,type DiagnosisInput} from '../features/cattle/diagnosisContracts';
-import {dairySummarySchema,dairyKpisSchema,dairyRecordSchema,medicationLotSchema,dryOffInputSchema,ensureDairyRecord,dairyGoalSchema,saleInputSchema,cullInputSchema,dairyBatchSchema,dairyVaccinationInputSchema,type DairyVaccinationInput,type DairyPhase,type DryOffInput,type SaleInput,type CullInput} from '../features/cattle/dairyReproductionContracts';
+import {dairyPendingSchema,dairyAlertPreferenceSchema,type DairyAlertPreference,dairySummarySchema,dairyKpisSchema,dairyRecordSchema,medicationLotSchema,dryOffInputSchema,ensureDairyRecord,dairyGoalSchema,saleInputSchema,cullInputSchema,dairyBatchSchema,dairyVaccinationInputSchema,type DairyVaccinationInput,type DairyPhase,type DryOffInput,type SaleInput,type CullInput} from '../features/cattle/dairyReproductionContracts';
 import {reproductionQuerySchema,reproductionPageSchema,reproductionDetailSchema,ensureReproductionScope,type ReproductionQuery} from '../features/cattle/reproductionContracts';
 import {medicationOptionsSchema,medicationLotsSchema,medicationInputSchema,medicationReviewSchema,validateMedicationReview,type MedicationInput,type MedicationReview} from '../features/clinic/medicationContracts';
 import {healthOptionsSchema,healthInputSchema,type HealthInput} from '../features/clinic/healthContracts';
@@ -527,11 +528,19 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async milkTankMovements(tokens:Tokens,language:Language,query:TankMovementQuery,signal?:AbortSignal){const q=tankMovementQuerySchema.parse(query);const r=tankMovementPageSchema.parse((await http.get('livestock/cattle/milk-tank-movements/',{...options(language,tokens.access),params:{view:'mobile',tank:q.tank,farm:q.farm,kind:q.kind==='all'?undefined:q.kind,date:q.date||undefined,page:q.page,page_size:20},signal})).data);r.results.forEach(row=>{ensureTankMovementScope(row,q);if(q.kind!=='all'&&row.kind!==q.kind||q.date&&row.date!==q.date)throw Error('tank movement filters');});return r;},
     async milkTankMovement(tokens:Tokens,language:Language,id:string,tank:string,farm:string,signal?:AbortSignal){[id,tank,farm].forEach(v=>z.uuid().parse(v));const r=tankMovementSchema.parse((await http.get(`livestock/cattle/milk-tank-movements/${id}/`,{...options(language,tokens.access),params:{view:'mobile',tank,farm},signal})).data);return ensureTankMovementScope(r,{tank,farm},id);},
     async milkTankQualities(tokens:Tokens,language:Language,query:TankQualityQuery,signal?:AbortSignal){const q=tankQualityQuerySchema.parse(query);const r=tankQualityPageSchema.parse((await http.get('livestock/cattle/milk-tank-quality/',{...options(language,tokens.access),params:{view:'mobile',tank:q.tank,farm:q.farm,date:q.date||undefined,page:q.page,page_size:20},signal})).data);r.results.forEach(row=>{ensureTankQualityScope(row,q);if(q.date&&row.date!==q.date)throw Error('tank quality date');});return r;},
+    async milkTankAntibioticAlerts(tokens:Tokens,language:Language,signal?:AbortSignal){
+      const {data}=await http.get('livestock/cattle/milk-tank-quality/',{
+        ...options(language,tokens.access),params:{view:'mobile',antibiotic_alerts:true,page_size:5},signal,
+      });
+      const page=tankQualityPageSchema.parse(data);
+      if(page.results.some(row=>row.antibiotics!=='positive')||new Set(page.results.map(row=>row.tank)).size!==page.results.length)throw Error('tank antibiotic alerts');
+      return page;
+    },
     async milkTankQuality(tokens:Tokens,language:Language,id:string,tank:string,farm:string,signal?:AbortSignal){[id,tank,farm].forEach(v=>z.uuid().parse(v));const r=tankQualitySchema.parse((await http.get(`livestock/cattle/milk-tank-quality/${id}/`,{...options(language,tokens.access),params:{view:'mobile',tank,farm},signal})).data);return ensureTankQualityScope(r,{tank,farm},id);},
     async tankFormOptions(tokens:Tokens,language:Language,farm:string,signal?:AbortSignal){z.uuid().parse(farm);const r=tankFormOptionsSchema.parse((await http.get('livestock/cattle/milk-tanks/form-options/',{...options(language,tokens.access),params:{farm},signal})).data);if(r.farm.id!==farm)throw Error('tank form farm');return r;},
     async tankFormRecord(tokens:Tokens,language:Language,id:string,farm:string,signal?:AbortSignal){[id,farm].forEach(v=>z.uuid().parse(v));const r=tankFormRecordSchema.parse((await http.get(`livestock/cattle/milk-tanks/${id}/form-record/`,{...options(language,tokens.access),params:{farm},signal})).data);return ensureTankScope(r,farm,id);},
     async saveTank(tokens:Tokens,language:Language,command:TankCommand){const c=tankCommandSchema.parse(command),config={...options(language,tokens.access),params:{view:'mobile'}};let response;try{response=c.mode==='create'?await http.post('livestock/cattle/milk-tanks/',tankFormPayload(c),config):await http.patch(`livestock/cattle/milk-tanks/${c.id}/`,tankFormPayload(c),config);}catch(error){if(isAxiosError(error)&&(!error.response||error.response.status===408||error.response.status>=500))throw new TankSaveUnconfirmed();throw error;}const r=tankFormRecordSchema.safeParse(response.data);if(!r.success||r.data.farm!==c.farm||c.mode==='edit'&&r.data.id!==c.id)throw new TankSaveUnconfirmed();return r.data;},
-    async milkTanks(tokens:Tokens,language:Language,query:TankQuery,signal?:AbortSignal){const q=tankQuerySchema.parse(query);const r=tankPageSchema.parse((await http.get('livestock/cattle/milk-tanks/',{...options(language,tokens.access),params:{farm:q.farm,page:q.page,page_size:20,is_active:q.status==='all'?undefined:q.status==='active'},signal})).data);r.results.forEach(t=>{ensureTankScope(t,q.farm);if(q.status!=='all'&&t.is_active!==(q.status==='active'))throw Error('tank status');});return r;},
+    async milkTanks(tokens:Tokens,language:Language,query:TankQuery,signal?:AbortSignal){const q=tankQuerySchema.parse(query);const r=tankPageSchema.parse((await http.get('livestock/cattle/milk-tanks/',{...options(language,tokens.access),params:{farm:q.farm,page:q.page,page_size:20,is_active:q.status==='all'?undefined:q.status==='active',...(q.atCapacity?{at_capacity:true}:{})},signal})).data);r.results.forEach(t=>{ensureTankScope(t,q.farm);if(q.status!=='all'&&t.is_active!==(q.status==='active'))throw Error('tank status');if(q.atCapacity&&!tankIsAtCapacity(t))throw Error('tank capacity');});return r;},
     async milkTank(tokens:Tokens,language:Language,id:string,farm:string,signal?:AbortSignal){z.uuid().parse(id);z.uuid().parse(farm);const r=tankSchema.parse((await http.get(`livestock/cattle/milk-tanks/${id}/`,{...options(language,tokens.access),params:{farm},signal})).data);return ensureTankScope(r,farm,id);},
     async milkTrendOptions(tokens:Tokens,language:Language,farm?:string,signal?:AbortSignal){if(farm)z.uuid().parse(farm);const r=milkTrendOptionsSchema.parse((await http.get('livestock/cattle/operations/milk-trend-options/',{...options(language,tokens.access),params:{view:'mobile',production:'dairy',farm},signal})).data);if((r.farm?.id??undefined)!==farm)throw Error('milk options scope');return r;},
     async milkTrendAnimals(tokens:Tokens,language:Language,query:MilkTrendQuery,page:number,search:string,signal?:AbortSignal){const q=milkTrendQuerySchema.parse(query);z.number().int().min(1).max(100000).parse(page);search=z.string().trim().max(100).parse(search);const r=milkTrendAnimalPageSchema.parse((await http.get('livestock/cattle/operations/milk-trend-animals/',{...options(language,tokens.access),params:{...q,page,search,view:'mobile'},signal})).data);if(r.results.some(a=>q.farm&&a.farm!==q.farm))throw Error('milk choices farm');return r;},
@@ -571,13 +580,40 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
         animal:z.uuid(), farm:z.uuid(), farm_name:z.string(), title:z.string(), protocol_run:z.uuid().optional(),
       }).refine(event=>event.kind!=='protocol'||!!event.protocol_run))}).parse(response.data);
     },
-    async dairyReproductionStockAlerts(tokens:Tokens,language:Language,signal?:AbortSignal) {
+    async dairyReproductionStockAlerts(tokens:Tokens,language:Language,signal?:AbortSignal,scope:'dairy-reproduction'|'dairy-operations'='dairy-reproduction') {
       const response=await http.get('inventory/items/',{
-        ...options(language,tokens.access),params:{view:'operational',scope:'dairy-reproduction',status:'baixo',page_size:5},signal,
+        ...options(language,tokens.access),params:{view:'operational',scope,status:'baixo',page_size:5},signal,
       });
       return z.object({count:z.number(),results:z.array(z.object({
         id:z.uuid(),nome:z.string(),estoque_atual:z.coerce.number(),estoque_minimo:z.coerce.number(),unidade_display:z.string(),
       }))}).parse(response.data);
+    },
+    async dairyReproductionPending(tokens:Tokens,language:Language,signal?:AbortSignal){
+      const {data}=await http.get('livestock/cattle/dairy-reproduction/pending/',{
+        ...options(language,tokens.access),params:{production:'dairy',home:true,page:1,page_size:5},signal,
+      });
+      return dairyPendingSchema.parse(data);
+    },
+    async dairySanitaryAlerts(tokens:Tokens,language:Language,signal?:AbortSignal){
+      const {data}=await http.get('livestock/cattle/agenda/',{
+        ...options(language,tokens.access),params:{production:'dairy',kind:'sanitary',period:'attention',page_size:5},signal,
+      });
+      return z.object({
+        count:z.number().int().nonnegative(),
+        results:z.array(z.object({
+          id:z.string(),source_id:z.uuid(),title:z.string(),farm:z.uuid(),farm_name:z.string(),date:z.iso.date(),
+          kind:z.literal('sanitary'),period:z.enum(['overdue','today','upcoming']),
+        })).max(5),
+      }).parse(data);
+    },
+    async dairyAlertPreference(tokens:Tokens,language:Language,animal:string,values:DairyAlertPreference){
+      const input=dairyAlertPreferenceSchema.parse(values);
+      const {data}=await http.post(`livestock/cattle/dairy-reproduction/alert-preference/${z.uuid().parse(animal)}/`,input,{
+        ...options(language,tokens.access),params:{production:'dairy'},
+      });
+      const result=dairyAlertPreferenceSchema.pick({action:true,alert_key:true}).parse(data);
+      if(result.action!==input.action||result.alert_key!==input.alert_key)throw Error('dairy alert preference');
+      return result;
     },
     async dairyReproductionSummary(tokens:Tokens,language:Language,farm:string|undefined,signal?:AbortSignal){
       return dairySummarySchema.parse((await http.get('livestock/cattle/dairy-reproduction/summary/',{...options(language,tokens.access),params:{production:'dairy',...(farm?{farm:z.uuid().parse(farm)}:{})},signal})).data);
@@ -860,7 +896,11 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       const {kind,...params}=milkQuerySchema.parse(query);const path={cows:'milk/cows/',records:'milk/',totals:'milk-totals/'}[kind];
       const {date,...scope}=params;
       const data=(await http.get(`livestock/cattle/${path}`,{...options(language,tokens.access),params:kind==='totals'?{...scope,covering_date:date,page_size:20}:{...params,page_size:20},signal})).data;
-      if(kind==='cows')return milkCowPageSchema.parse(data);
+      if(kind==='cows'){
+        const page=milkCowPageSchema.parse(data);
+        if(page.results.some(row=>(params.farm&&row.farm!==params.farm)||(params.entry_status&&row.entry_status!==params.entry_status)))throw new Error('invalid milk scope');
+        return page;
+      }
       if(kind==='records')return milkRecordPageSchema.parse(data);
       const result=milkTotalPageSchema.parse(data);
       if(result.results.some(row=>(params.farm&&row.farm!==params.farm)||(row.period_start??row.date)>date||row.date<date))throw new Error('invalid milk scope');
@@ -898,6 +938,23 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       const receipt=(await http.get(`livestock/cattle/dairy-worksheet/${farm}/${request_key}/`,{...options(language,tokens.access),signal})).data;
       return validateDairyFeedingWriteReceipt(write,receipt);
     },
+    async dairyWorksheet(tokens:Tokens,language:Language,route:WorksheetRoute,signal?:AbortSignal){
+      const input=worksheetRoute.parse(route);
+      const {data}=await http.get('livestock/cattle/dairy-worksheet/',{...options(language,tokens.access),params:{...input,page_size:1},signal});
+      const sheet=worksheetSchema.parse(data);
+      if(sheet.farm!==input.farm||sheet.date!==input.date||sheet.results.some(row=>row.id!==input.animal||row.farm!==input.farm))throw Error('worksheet scope');
+      return sheet;
+    },
+    async saveDairyWorksheet(tokens:Tokens,language:Language,command:WorksheetCommand){
+      const input=worksheetCommandSchema.parse(command);
+      const {data}=await http.post('livestock/cattle/dairy-worksheet/',input,options(language,tokens.access));
+      return worksheetReceipt(data,input);
+    },
+    async reconcileDairyWorksheet(tokens:Tokens,language:Language,command:WorksheetCommand){
+      const input=worksheetCommandSchema.parse(command);
+      const {data}=await http.get(`livestock/cattle/dairy-worksheet/${input.farm}/${input.request_key}/`,options(language,tokens.access));
+      return worksheetReceipt(data,input);
+    },
     async saveMilk(tokens:Tokens,language:Language,command:MilkCommand,values:MilkValues){
       const value=milkCommandSchema.parse(command),path=value.mode==='individual'?'milk':'milk-totals';
       const body=milkPayload(values),config={...options(language,tokens.access),...(value.mode==='total'?{params:{view:'mobile'}}:{})};const response=value.id?await http.patch(`livestock/cattle/${path}/${value.id}/`,body,config):await http.post(`livestock/cattle/${path}/`,{...body,date:value.date,...(value.mode==='individual'?{animal:value.animal,session:value.session}:{farm:value.farm})},config);
@@ -918,7 +975,10 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       const value=cattleQuerySchema.parse(query);const {kind,status,...params}=value;
       const data=(await http.get(`livestock/cattle/${kind}/`,{...options(language,tokens.access),params:{...params,...(status==='all'?{}:{status}),view:'operational',page_size:20},signal})).data;
       const page=kind==='animals'?animalPageSchema.parse(data):batchPageSchema.parse(data);
-      page.results.forEach(record=>ensureCattleScope(record,value.production,value.farm));return page;
+      page.results.forEach(record=>{
+        ensureCattleScope(record,value.production,value.farm);
+        if(value.withdrawal&&(!('milk_withdrawal_until' in record)||!record.milk_withdrawal_until))throw Error('milk withdrawal scope');
+      });return page;
     },
     async cattleDetail(tokens:Tokens,language:Language,kind:CattleKind,id:string,production:Production,farm?:string,signal?:AbortSignal){
       const resource=z.enum(['animals','batches']).parse(kind);

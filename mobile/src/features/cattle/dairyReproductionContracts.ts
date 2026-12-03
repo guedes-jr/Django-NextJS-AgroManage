@@ -15,6 +15,21 @@ export type DairyPhase=typeof dairyPhases[number];
 export const dairyStepSchema=z.object({kind:z.enum(dairyStepKinds),date:z.iso.date(),overdue:z.boolean(),title:z.string().optional(),run:z.uuid().optional(),
  step:z.uuid().optional(),instructions:z.string().optional(),start_date:z.iso.date().optional(),is_insemination:z.boolean().optional()}).nullable();
 export type DairyStep=z.infer<typeof dairyStepSchema>;
+export const dairyDueBuckets=['overdue','today','soon','later'] as const;
+const dueCount=z.number().int().nonnegative();
+export const dairyAlertPreferenceSchema=z.object({action:z.enum(['dismiss','snooze']),alert_key:z.string().regex(/^[0-9a-f]{64}$/),snapshot_date:z.iso.date()});
+export type DairyAlertPreference=z.infer<typeof dairyAlertPreferenceSchema>;
+export const dairyPendingSchema=z.object({
+  count:z.number().int().nonnegative(),
+  snapshot_date:z.iso.date().optional(),
+  due_counts:z.record(z.enum(dairyDueBuckets),dueCount).optional(),
+  results:z.array(z.object({
+    id:z.uuid(),identifier:z.string(),name:z.string(),farm:z.uuid(),farm_name:z.string(),
+    next_step:dairyStepSchema,
+    due_bucket:z.enum(dairyDueBuckets).optional(),
+    alert_key:dairyAlertPreferenceSchema.shape.alert_key.optional(),
+  })),
+});
 export const dairyProtocolStageSchema=z.object({step:z.uuid(),date:z.iso.date(),title:z.string(),instructions:z.string().optional(),start_date:z.iso.date()});
 export type DairyProtocolStage=z.infer<typeof dairyProtocolStageSchema>;
 const stageInput=z.object({step:z.uuid(),expected_date:z.iso.date(),date:z.iso.date()});

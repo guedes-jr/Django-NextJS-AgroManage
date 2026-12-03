@@ -1,13 +1,14 @@
 """Read-only milk and cost reports with explicit source and calculation bases."""
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from django.db.models import Sum, Count, Q, F, Exists, OuterRef
 from .models import Animal, AnimalBatch, CattleMilkRecord, CattleMilkDailyTotal, CattleManagement
 from .cattle_improvements import filter_purpose
 
+DEFAULT_MILK_DROP_PERCENT = 20
 
-def milk_trends(organization, *, start, end, farm=None, animal=None, drop_percent=20):
+def milk_trends(organization, *, start, end, farm=None, animal=None, drop_percent=DEFAULT_MILK_DROP_PERCENT):
     records = CattleMilkRecord.objects.filter(animal__farm__organization=organization, animal__species__code="bovinos", date__range=(start, end))
     totals = CattleMilkDailyTotal.objects.filter(farm__organization=organization, date__range=(start, end))
     if farm:
@@ -40,6 +41,73 @@ def milk_trends(organization, *, start, end, farm=None, animal=None, drop_percen
     return {"series": series, "sessions": sessions, "drop_alert": alert, "drop_threshold": drop_percent,
             "produced": sum((point["produced"] for point in series), Decimal(0)), "days_with_records": len(series),
             "scope": "individual" if animal else "farm", "note": "Dias sem registros não são considerados produção zero. Totais diários não são distribuídos por turno ou por vaca."}
+
+
+def dairy_home_drop_alert(organization, reference_day, today):
+    """Only compare the selected closed day (or yesterday) with its predecessor."""
+    end = min(reference_day, today - timedelta(days=1))
+    if end == date.min:
+        return None
+    start = end - timedelta(days=1)
+    # Period totals are booked once and cannot be compared as daily volumes.
+    if CattleMilkDailyTotal.objects.filter(
+        farm__organization=organization, date__gte=start, period_start__lte=end,
+        period_start__lt=F("date"),
+    ).exists():
+        return None
+    alert = milk_trends(organization, start=start, end=end)["drop_alert"]
+    if alert:
+        return {key: alert[key] for key in ("date", "previous_date", "drop_percent", "threshold")}
+    return None
+
+
+def dairy_home_animal_drop_alerts(organization, reference_day, today):
+    end = min(reference_day, today - timedelta(days=1))
+    if end == date.min:
+        return {"count": 0, "results": []}
+    start = end - timedelta(days=1)
+    animals = filter_purpose(Animal.objects.filter(
+        farm__organization=organization, species__code="bovinos", status="active",
+        gender="F", category__in=["Vaca", "Matriz"],
+    ), "dairy").filter(
+        Q(cattle_profile__is_lactating=True)
+        | Q(cattle_profile__isnull=True, reproductive_status="lactante")
+    )
+    # Fetch recorded shifts in one query. Farm totals cannot stand in for animal records.
+    rows = CattleMilkRecord.objects.filter(animal__in=animals, date__in=[start, end]).order_by().values(
+        "animal_id", "animal__identifier", "animal__cattle_profile__name", "animal__farm_id",
+        "animal__farm__name", "date", "session", "liters", "discarded_liters",
+    )
+    shifts = defaultdict(lambda: defaultdict(dict))
+    details = {}
+    discard = set()
+    for row in rows.iterator(chunk_size=2000):
+        animal = row["animal_id"]
+        shifts[animal][row["date"]][row["session"]] = row["liters"]
+        details[animal] = row
+        if row["discarded_liters"] > 0:
+            discard.add(animal)
+
+    alerts = []
+    for animal, days in shifts.items():
+        if animal in discard or days[start].keys() != days[end].keys():
+            continue
+        prior = sum(days[start].values())
+        if prior <= 0:
+            continue
+        drop = (prior - sum(days[end].values())) / prior * 100
+        if drop < DEFAULT_MILK_DROP_PERCENT:
+            continue
+        detail = details[animal]
+        alerts.append({
+            "animal": str(animal), "identifier": detail["animal__identifier"],
+            "name": detail["animal__cattle_profile__name"] or "",
+            "farm": str(detail["animal__farm_id"]), "farm_name": detail["animal__farm__name"],
+            "date": str(end), "previous_date": str(start), "drop_percent": round(drop, 2),
+            "threshold": DEFAULT_MILK_DROP_PERCENT,
+        })
+    alerts.sort(key=lambda alert: (-alert["drop_percent"], alert["identifier"], alert["animal"]))
+    return {"count": len(alerts), "results": alerts[:5]}
 
 
 def allocated_cost(amount, participants, selected_ids):

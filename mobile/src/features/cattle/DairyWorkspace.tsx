@@ -29,13 +29,17 @@ import {dairyMessages} from './dairyMessages';
 import {DairyOverview} from './DairyOverview';
 import {CattleListScreen} from './CattleScreens';
 type Tab='overview'|'herd'|'routines';
-export function CattleLandingScreen(){const {production}=useLocalSearchParams();return production==='dairy'?<DairyWorkspace/>:<CattleListScreen/>;}
-function DairyWorkspace(){
- const {state,language}=useAuth(),t=dairyMessages[language],w=workspaceMessages[language];const [tab,setTab]=useState<Tab>('overview');
+export function CattleLandingScreen(){
+ const {production,withdrawal}=useLocalSearchParams();
+ const milkWithdrawal=withdrawal==='milk';
+ return production==='dairy'?<DairyWorkspace key={milkWithdrawal?'withdrawal':'default'} milkWithdrawal={milkWithdrawal}/>:<CattleListScreen/>;
+}
+function DairyWorkspace({milkWithdrawal}:{milkWithdrawal:boolean}){
+ const {state,language}=useAuth(),t=dairyMessages[language],w=workspaceMessages[language];const [tab,setTab]=useState<Tab>(milkWithdrawal?'herd':'overview');
  const allowed=state.status==='signedIn'&&canReadCattle(state.session.user);
  return <WorkspaceShell active="dairy" title={cattleMessages[language].dairy}>{!allowed?<View style={s.content}><Text style={s.error}>{w.noAccess}</Text></View>:<View style={{flex:1}}>
   <View style={d.context}><FarmContextButton/><View accessibilityRole="tablist" style={d.tabs}>{(['overview','herd','routines'] as const).map(value=><Pressable key={value} accessibilityRole="tab" accessibilityState={{selected:tab===value}} style={[d.tab,tab===value&&d.tabActive]} onPress={()=>setTab(value)}><Text style={[d.tabText,tab===value&&d.tabTextActive]}>{t[value]}</Text></Pressable>)}</View>{state.session.user.access.read_only&&<Text style={s.badge}>{t.readonly}</Text>}</View>
-  {tab==='overview'?<DairyOverview onHerd={()=>setTab('herd')} onRoutines={()=>setTab('routines')}/>:tab==='herd'?<DairyHerd/>:<Routines/>}
+  {tab==='overview'?<DairyOverview onHerd={()=>setTab('herd')} onRoutines={()=>setTab('routines')}/>:tab==='herd'?<DairyHerd initialMilkWithdrawal={milkWithdrawal}/>:<Routines/>}
  </View>}</WorkspaceShell>;
 }
 function Routines(){

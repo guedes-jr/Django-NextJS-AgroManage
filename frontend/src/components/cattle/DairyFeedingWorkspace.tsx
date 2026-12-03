@@ -21,6 +21,7 @@ export function DairyFeedingWorkspace() {
   const {t, language} = useOrganizationLocale();
   const manager = !!access && ['admin', 'manager'].includes(access.role);
   const [farm, setFarm] = useState('');
+  const [farms, setFarms] = useState<{id: string; name: string}[]>([]);
   const [date, setDate] = useState(milkToday);
   const [start, setStart] = useState(milkToday);
   const [category, setCategory] = useState('');
@@ -53,7 +54,11 @@ export function DairyFeedingWorkspace() {
   useEffect(() => {
     if (!manager) return;
     const controller = new AbortController();
-    cattleService.farms(controller.signal).then(rows => { if (!controller.signal.aborted && rows.length) setFarm(rows[0].id); })
+    cattleService.farms(controller.signal).then(rows => {
+      if (controller.signal.aborted) return;
+      setFarms(rows);
+      setFarm(current => rows.some(row => row.id === current) ? current : rows[0]?.id ?? '');
+    })
       .catch(err => { if (!controller.signal.aborted) setError(cattleError(err, language)); });
     return () => controller.abort();
   }, [manager, language]);
@@ -125,6 +130,20 @@ export function DairyFeedingWorkspace() {
     <div className={styles.filters}><label className={styles.field}>{t('dairy.worksheet.periodStart')}<input type="date" className="form-control form-control-sm" required max={date} value={start} disabled={locked || !!groups.length} onChange={event => setStart(event.target.value)}/></label><label className={styles.field}>{t('dairy.worksheet.periodEnd')}<input type="date" className="form-control form-control-sm" required min={start} max={milkToday()} value={date} disabled={locked || !!groups.length} onChange={event => setDate(event.target.value)}/></label></div>
     {error && <p className="alert alert-danger" role="alert">{error}</p>}{success && <p className="alert alert-success" role="status">{success}</p>}
     {pending && <div className="alert alert-warning"><p>{t('dairy.worksheet.uncertain')}</p><div className={styles.actions}><button className="btn btn-outline-dark btn-sm" disabled={saving} onClick={checkReceipt}>{t('dairy.worksheet.checkReceipt')}</button><button className="btn btn-outline-dark btn-sm" disabled={saving} onClick={() => execute(pending)}>{t('dairy.worksheet.sameRequest')}</button></div></div>}
+    <label className={styles.field}>{t('dairy.home.farm')}
+      <select className="form-select form-select-sm" value={farm} disabled={dirty || !!name || locked || !!cancelTarget || !farms.length} onChange={event => {
+        setCatalog(null);
+        setHistory(null);
+        setPage(1);
+        setHistoryPage(1);
+        setError('');
+        setSuccess('');
+        setFarm(event.target.value);
+      }}>
+        {!farms.length && <option value="">{t('dairy.worksheet.chooseFarm')}</option>}
+        {farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select>
+    </label>
     {!farm ? <p className="alert alert-info">{t('dairy.worksheet.chooseFarm')}</p> : <>
       <div className={styles.forms}><section className={styles.panel}><h2 className={styles.sectionTitle}>{t('dairy.worksheet.animal')}</h2><div className={styles.panelBody}>
         <div className={styles.fields}><label className={styles.field}>{t('livestock.registration.category')}<select className="form-select form-select-sm" value={category} disabled={locked} onChange={event => { setCategory(event.target.value); setPage(1); }}><option value="">{t('inventory.products.allCategories')}</option>{['Vaca','Matriz','Novilha','Bezerro','Touro','Reprodutor','Garrote'].map(value => <option key={value}>{value}</option>)}</select></label><label className={styles.field}>{t('dairy.worksheet.search')}<input className="form-control form-control-sm" value={search} disabled={locked} onChange={event => { setSearch(event.target.value); setPage(1); }}/></label></div>

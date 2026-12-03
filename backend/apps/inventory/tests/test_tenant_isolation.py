@@ -247,3 +247,12 @@ class InventoryTenantIsolationTestCase(APITestCase):
         ids = {str(item["id"]) for item in response.data}
         self.assertIn(str(combined.id), ids)
         self.assertNotIn(str(foreign.id), ids)
+
+    def test_formula_list_exposes_final_item_stock(self):
+        formula = FormulaRacao.objects.create(organization=self.org_a, nome="Lactação 22%", item_final=self.item_a)
+        FormulaRacao.objects.create(organization=self.org_a, nome="Sem produto final")
+        response = self.client.get("/api/v1/inventory/formulas/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = {row["nome"]: row for row in response.data.get("results", response.data)}
+        self.assertEqual(Decimal(rows[formula.nome]["item_final_estoque"]), Decimal("10.00"))
+        self.assertIsNone(rows["Sem produto final"]["item_final_estoque"])

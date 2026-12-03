@@ -1,10 +1,62 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {addDays,dairySummarySchema,dryOffInputSchema,dairyVaccinationInputSchema,dairyProtocolStageInputSchema,ensureDairyRecord,dairyRecordSchema,saleInputSchema,cullInputSchema} from '../src/features/cattle/dairyReproductionContracts';
+import {create,type AxiosAdapter} from 'axios';
+import {createAuthApi} from '../src/services/authApi';
+import {addDays,dairyPendingSchema,dairySummarySchema,dryOffInputSchema,dairyVaccinationInputSchema,dairyProtocolStageInputSchema,ensureDairyRecord,dairyRecordSchema,saleInputSchema,cullInputSchema} from '../src/features/cattle/dairyReproductionContracts';
 import {dairyReproductionMessages,fill} from '../src/features/cattle/dairyReproductionMessages';
 
 const id='00000000-0000-4000-8000-000000000001',lot='00000000-0000-4000-8000-000000000002';
 const index={value:'55.0',goal:'55',direction:'min',status:'met',sample:4};
+
+test('dairy home stock alerts request the wider operational scope without returning prices',async()=>{
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'inventory/items/');
+  assert.deepEqual(config.params,{view:'operational',scope:'dairy-operations',status:'baixo',page_size:5});
+  return {data:{count:1,results:[{id,nome:'Ração',estoque_atual:'1.50',estoque_minimo:'2.00',unidade_display:'kg',custo_unitario:'99.00'}]},status:200,statusText:'OK',headers:{},config};
+ };
+ const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+ const alerts=await api.dairyReproductionStockAlerts({access:'fake',refresh:'fake'},'pt-BR',undefined,'dairy-operations');
+ assert.deepEqual(alerts.results,[{id,nome:'Ração',estoque_atual:1.5,estoque_minimo:2,unidade_display:'kg'}]);
+});
+
+test('home pending list retains the animal, farm and dated action',()=>{
+ const row={id,identifier:'BR 095',name:'Mel',farm:lot,farm_name:'Fazenda',next_step:{kind:'birth',date:'2026-11-30',overdue:true}};
+ assert.deepEqual(dairyPendingSchema.parse({count:8,results:[row]}),{count:8,results:[row]});
+ assert.equal(dairyPendingSchema.safeParse({count:8,results:[{...row,farm:'invalid'}]}).success,false);
+ const grouped={count:8,due_counts:{overdue:1,today:2,soon:3,later:2},results:[{...row,due_bucket:'overdue'}]};
+ assert.deepEqual(dairyPendingSchema.parse(grouped),grouped);
+ assert.equal(dairyPendingSchema.safeParse({...grouped,results:[{...row,due_bucket:'unknown'}]}).success,false);
+});
+
+test('home alert preferences preserve the revision and reject a mismatched receipt',async()=>{
+ const values={action:'snooze' as const,alert_key:'a'.repeat(64),snapshot_date:'2026-11-30'};
+ let receipt={action:values.action as string,alert_key:values.alert_key};
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.method,'post');
+  assert.equal(config.url,`livestock/cattle/dairy-reproduction/alert-preference/${id}/`);
+  assert.deepEqual(JSON.parse(config.data),values);
+  return {config,data:receipt,status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+ const token={access:'test',refresh:'test'};
+ assert.deepEqual(await api.dairyAlertPreference(token,'pt-BR',id,values),receipt);
+ receipt={...receipt,action:'dismiss'};
+ await assert.rejects(api.dairyAlertPreference(token,'pt-BR',id,values),/dairy alert preference/);
+});
+
+test('sanitary alerts request the attention window and validate the projected event kind',async()=>{
+ const row={id:`sanitary:${id}`,source_id:id,farm:lot,farm_name:'Fazenda',title:'Retorno',date:'2026-11-30',kind:'sanitary',period:'overdue'};
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'livestock/cattle/agenda/');
+  assert.deepEqual(config.params,{production:'dairy',kind:'sanitary',period:'attention',page_size:5});
+  return {config,data:{count:1,results:[row]},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+ const token={access:'test',refresh:'test'};
+ assert.deepEqual((await api.dairySanitaryAlerts(token,'pt-BR')).results,[row]);
+ row.kind='birth';
+ await assert.rejects(api.dairySanitaryAlerts(token,'pt-BR'));
+});
 
 test('stage outcomes associate cost with execution and notes with a changed date',()=>{
  const base={step:id,date:'2026-11-30',expected_date:'2026-11-30'};

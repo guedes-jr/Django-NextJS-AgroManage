@@ -111,12 +111,20 @@ class ItemEstoqueViewSet(OperationalInventoryProjection, viewsets.ModelViewSet):
             )
 
         if self.request.query_params.get("view") == "operational":
-            if self.request.query_params.get("scope") == "dairy-reproduction":
+            scope = self.request.query_params.get("scope")
+            if scope in ("dairy-reproduction", "dairy-operations"):
                 from .choices import Segmento, segment_items_q
+                categories = Q(categoria__in=[
+                    CategoriaItem.MEDICAMENTO, CategoriaItem.MEDICAMENTO_VACINA,
+                    CategoriaItem.VACINA, CategoriaItem.SEMEN,
+                ])
+                if scope == "dairy-operations":
+                    categories |= Q(categoria__in=[
+                        CategoriaItem.RACAO, CategoriaItem.SUPLEMENTO, CategoriaItem.NUCLEO,
+                    ], unidade_medida="kg")
                 qs = qs.filter(
                     segment_items_q(Segmento.PECUARIA_LEITEIRA),
-                    categoria__in=[CategoriaItem.MEDICAMENTO, CategoriaItem.MEDICAMENTO_VACINA,
-                                   CategoriaItem.VACINA, CategoriaItem.SEMEN],
+                    categories,
                     estoque_minimo__gt=0,
                 )
             qs = with_operational_balance(qs.prefetch_related(None)).order_by("nome", "pk")
@@ -993,7 +1001,7 @@ class FormulaRacaoViewSet(viewsets.ModelViewSet):
         if self.request.user.is_authenticated and getattr(self.request.user, 'organization', None):
             qs = FormulaRacao.objects.filter(
                 organization=self.request.user.organization
-            ).prefetch_related("ingredientes__item__lotes")
+            ).select_related("item_final").prefetch_related("ingredientes__item__lotes")
             
             # Filter by species if provided: ?especie=suino | ave | bovino
             especie = self.request.query_params.get("especie")

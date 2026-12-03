@@ -20,6 +20,22 @@ test('cattle input and responses cannot silently change production or farm',()=>
   assert.equal(matchesProduction('dual','dairy'),true);assert.equal(matchesProduction('unknown','beef'),false);
   assert.throws(()=>ensureCattleScope(animalSchema.parse(animal),'dairy'));assert.throws(()=>ensureCattleScope(animalSchema.parse(animal),'beef','00000000-0000-4000-8000-000000000002'));
 });
+test('dairy milk withdrawal filters use the operational view and require a recorded end date',async()=>{
+  const filter=cattleQuerySchema.parse({production:'dairy',kind:'animals',withdrawal:'milk'});
+  assert.equal(cattleQuerySchema.safeParse({...filter,kind:'batches'}).success,false);
+  let until:string|null='2026-12-01';
+  const adapter:AxiosAdapter=async config=>{
+    assert.equal(config.params.withdrawal,'milk');
+    assert.equal(config.params.status,'active');
+    assert.equal(config.params.view,'operational');
+    return {config,data:{count:1,results:[{...animal,cattle_purpose:'dairy',milk_withdrawal_until:until}],next:null,previous:null},status:200,statusText:'OK',headers:{}};
+  };
+  const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
+  const token={access:'test',refresh:'test'};
+  assert.equal((await api.cattleList(token,'pt-BR',filter)).count,1);
+  until=null;
+  await assert.rejects(api.cattleList(token,'pt-BR',filter),/milk withdrawal scope/);
+});
 function fixture(actor=user,hold?:()=>Promise<void>){const calls:{path:string|undefined;params:unknown}[]=[];const adapter:AxiosAdapter=async config=>{calls.push({path:config.url,params:config.params});let data:unknown=config.url==='auth/login/'?{access:'fake',refresh:'fake'}:config.url==='auth/me/'?actor:config.url==='organizations/me/'?{id:'org',name:'Org',language:'pt-BR'}:{};if(config.url==='livestock/cattle/animals/'){await hold?.();data={count:1,results:[animal],next:null,previous:null};}return {data,status:200,statusText:'OK',headers:{},config};};const controller=new SessionController(createAuthApi('https://example.com/api/v1/',create({adapter})),{read:async()=>null,save:async()=>{},clear:async()=>{}},'pt-BR');return {controller,calls};}
 test('feeder, missing bovine scope and forced password cannot request rebanho',async()=>{
   for(const actor of [{...user,access:{...user.access,role:'veterinarian' as const}},{...user,access:{...user.access,livestock_species:['suinos']}},{...user,force_password_change:true}]){assert.equal(canReadCattle(actor),false);const f=fixture(actor);await f.controller.signIn('test@example.com','password');await assert.rejects(f.controller.cattleList(query));assert.equal(f.calls.some(c=>c.path?.startsWith('livestock/')),false);}

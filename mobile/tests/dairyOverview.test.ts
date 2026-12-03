@@ -23,6 +23,27 @@ test('reference date accepts leap days and rejects impossible or future dates',(
  assert.equal(dairyReferenceDate('2028-02-29','2028-03-01'),'2028-02-29');
  for(const date of ['2026-02-29','2026-11-14','13/11/2026',''])assert.equal(dairyReferenceDate(date,'2026-11-13'),null);
 });
+test('daily overview alerts only accept consecutive dates and a drop at or above the threshold',()=>{
+ const drop_alert={date:'2026-11-13',previous_date:'2026-11-12',drop_percent:'30.00',threshold:20};
+ assert.equal(dairyOverviewSchema.parse({...snapshot,drop_alert}).drop_alert?.drop_percent,30);
+ assert.equal(dairyOverviewSchema.safeParse({...snapshot,drop_alert:{...drop_alert,previous_date:'2026-11-11'}}).success,false);
+ assert.equal(dairyOverviewSchema.safeParse({...snapshot,drop_alert:{...drop_alert,drop_percent:19}}).success,false);
+});
+test('individual drop alerts retain the animal and farm for opening the report',()=>{
+ const animal='00000000-0000-4000-8000-000000000001',farm='00000000-0000-4000-8000-000000000002';
+ const row={animal,farm,identifier:'001',name:'Mel',farm_name:'Fazenda',date:'2026-11-13',previous_date:'2026-11-12',drop_percent:'30.00',threshold:20};
+ const page={count:7,results:[row]};
+ assert.equal(dairyOverviewSchema.parse({...snapshot,animal_drop_alerts:page}).animal_drop_alerts?.results[0]?.animal,animal);
+ assert.equal(dairyOverviewSchema.safeParse({...snapshot,animal_drop_alerts:{...page,results:[{...row,farm:'invalid'}]}}).success,false);
+});
+test('daily milk summary preserves measured volumes and unknown counts for aggregate entries',()=>{
+ const result=dairyOverviewSchema.parse({...snapshot,produced_liters:'124.50',discarded_liters:2,pending_cows:null,aggregate_mode:true});
+ assert.equal(result.produced_liters,'124.50');
+ assert.equal(result.discarded_liters,'2');
+ assert.equal(result.pending_cows,null);
+ assert.equal(result.aggregate_mode,true);
+ assert.equal(dairyOverviewSchema.safeParse({...snapshot,pending_cows:-1}).success,false);
+});
 test('readonly dairy summary uses the web endpoint with date and organization language, without a global farm filter',async()=>{
  const f=fixture();await f.controller.signIn('test@example.invalid','test');await f.controller.dairyOverview(snapshot.date);
  assert.deepEqual(f.calls.at(-1),{path:'livestock/cattle/dairy-overview/',params:{date:snapshot.date},language:'es'});

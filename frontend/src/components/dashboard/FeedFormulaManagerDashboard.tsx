@@ -3,17 +3,18 @@ import { ownerSegment } from "@/lib/segments";
 import { useCattleSegment } from "@/components/cattle/CattleSegmentContext";
 import { cattleHome } from "@/services/cattleNavigation";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { ChevronRight, Plus, Search, Trash2, Save } from "lucide-react";
+import { isAxiosError } from "axios";
+import { ArrowLeft, ChevronRight, Pencil, Plus, Save, Search, Trash2 } from "lucide-react";
 import { apiClient } from "@/services/api";
 import { useOrganizationLocale } from "@/lib/locale";
-import "@/app/home/estoque/estoque.css";
+import styles from "./feed-production.module.css";
 
 type FormulaIngredient = {
-  item: string | number; // ID
+  item: string | number;
   item_nome?: string;
-  percentual: number;
+  percentual: number | string;
 };
 
 type Formula = {
@@ -28,360 +29,268 @@ type Formula = {
   ingredientes: FormulaIngredient[];
 };
 
-type InventoryItem = {
-  id: number;
-  nome: string;
-};
+type InventoryItem = { id: number; nome: string };
+type Production = { id: number; formula: number | string; data_producao: string; quantidade_real: string; status: string };
 
 interface FeedFormulaManagerDashboardProps {
   species?: string;
 }
+
+const blank = (species?: string, owner?: string | null): Formula => ({
+  nome: "", descricao: "", especie_animal: species ?? "", segmento: owner ?? "", ativa: true, item_final: null, ingredientes: [],
+});
 
 export function FeedFormulaManagerDashboard({ species }: FeedFormulaManagerDashboardProps = {}) {
   const { language, t } = useOrganizationLocale();
   const segment = useCattleSegment();
   // Each segment manages only its own formulas (plus general ones).
   const owner = ownerSegment(species, segment);
-  const speciesLabel: Record<string, string> = {
-    suino: t("inventory.feed.swine"),
-    ave: t("inventory.feed.birds"),
-    bovino: t("inventory.feed.beef"),
-  };
+  const speciesLabel = species === "bovino"
+    ? (segment === "dairy" ? t("inventory.feed.dairy") : t("inventory.feed.beef"))
+    : species === "suino" ? t("inventory.feed.swine") : species === "ave" ? t("inventory.feed.birds") : "";
+  const factoryPath = species === "bovino"
+    ? `${cattleHome(segment || "beef")}/racao/producao`
+    : species ? `/home/seguimento/${species === "suino" ? "suinos" : "aves"}/racao?tab=producao` : "/home/estoque/producao-racao";
+
   const [formulas, setFormulas] = useState<Formula[]>([]);
+  const [productions, setProductions] = useState<Production[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [draft, setDraft] = useState<Formula>(() => blank(species, owner));
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  const number = (value: number, digits = 2) => value.toLocaleString(language, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-  const fetchData = async () => {
+  const fetchData = async (keepId?: number) => {
     try {
-      setLoading(true);
       const params = owner ? `?segmento=${owner}` : species ? `?especie=${species}` : "";
-      const [resFormulas, resItems] = await Promise.all([
+      const [resFormulas, resItems, resProductions] = await Promise.all([
         apiClient.get(`/inventory/formulas/${params}`),
-        apiClient.get("/inventory/items/all_items/", { params: owner ? { segmento: owner } : undefined })
+        apiClient.get("/inventory/items/all_items/", { params: owner ? { segmento: owner } : undefined }),
+        apiClient.get(`/inventory/producoes/${params}`),
       ]);
-      setFormulas(resFormulas.data.results || resFormulas.data || []);
+      const list: Formula[] = resFormulas.data.results || resFormulas.data || [];
+      setFormulas(list);
       setInventoryItems(resItems.data || []);
-    } catch (err) {
-      console.error("Erro ao buscar dados", err);
+      setProductions(resProductions.data.results || resProductions.data || []);
+      setDraft(current => {
+        const id = keepId ?? current.id;
+        const match = id ? list.find(row => row.id === id) : undefined;
+        if (match) return structuredClone(match);
+        if (!id && (current.nome || current.ingredientes.length)) return current;
+        return list[0] ? structuredClone(list[0]) : newDraft(resItems.data || []);
+      });
+    } catch {
+      setError(t("inventory.feed.failed"));
     } finally {
       setLoading(false);
     }
   };
 
-  const selected = formulas[selectedIndex];
+  useEffect(() => {
+    const timer = window.setTimeout(() => void fetchData(), 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const filteredIndexes = useMemo(() => {
-    return formulas
-      .map((f, index) => ({ f, index }))
-      .filter(({ f }) => f.nome.toLocaleLowerCase(language).includes(search.toLocaleLowerCase(language)))
-      .map(({ index }) => index);
-  }, [formulas, search, language]);
+  function newDraft(items = inventoryItems): Formula {
+    const next = blank(species, owner);
+    if (items[0]) next.ingredientes = [{ item: items[0].id, item_nome: items[0].nome, percentual: "" }];
+    return next;
+  }
 
-  const updateIngredient = (idx: number, field: "percentual" | "item", value: any) => {
-    setFormulas((prev) => {
-      const next = [...prev];
-      const formula = { ...next[selectedIndex] };
-      const ingredientes = [...formula.ingredientes];
-      ingredientes[idx] = { ...ingredientes[idx], [field]: value };
-      
-      if (field === "item") {
-        const selectedItem = inventoryItems.find(i => i.id.toString() === value.toString());
-        if (selectedItem) {
-          ingredientes[idx].item_nome = selectedItem.nome;
-        }
-      }
-      
-      formula.ingredientes = ingredientes;
-      next[selectedIndex] = formula;
-      return next;
-    });
+  const total = useMemo(() => draft.ingredientes.reduce((sum, row) => sum + (Number(String(row.percentual).replace(",", ".")) || 0), 0), [draft]);
+  const totalOk = Math.abs(total - 100) < 0.06;
+  const ready = totalOk && !!draft.nome.trim();
+
+  const change = (patch: Partial<Formula>) => { setDraft(current => ({ ...current, ...patch })); setError(""); setNotice(""); setConfirmDelete(false); };
+  const setRow = (idx: number, patch: Partial<FormulaIngredient>) => change({ ingredientes: draft.ingredientes.map((row, i) => i === idx ? { ...row, ...patch } : row) });
+  const addRow = () => {
+    const used = new Set(draft.ingredientes.map(row => String(row.item)));
+    const item = inventoryItems.find(row => !used.has(String(row.id))) ?? inventoryItems[0];
+    change({ ingredientes: [...draft.ingredientes, { item: item?.id ?? "", item_nome: item?.nome, percentual: "" }] });
   };
 
-  const addIngredient = () => {
-    setFormulas((prev) => {
-      const next = [...prev];
-      const formula = { ...next[selectedIndex] };
-      formula.ingredientes = [...formula.ingredientes, { item: "", percentual: 0 }];
-      next[selectedIndex] = formula;
-      return next;
-    });
+  const load = (formula?: Formula) => {
+    setDraft(formula ? structuredClone(formula) : newDraft());
+    setError(""); setNotice(""); setConfirmDelete(false);
+    top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const removeIngredient = (idx: number) => {
-    setFormulas((prev) => {
-      const next = [...prev];
-      const formula = { ...next[selectedIndex] };
-      formula.ingredientes = formula.ingredientes.filter((_, i) => i !== idx);
-      next[selectedIndex] = formula;
-      return next;
-    });
-  };
-
-  const handleCreateNew = () => {
-    const nova: Formula = {
-      nome: t("inventory.formulas.newFormula"),
-      descricao: "",
-      especie_animal: species ?? "",
-      segmento: owner ?? "",
-      ativa: true,
-      ingredientes: []
-    };
-    setFormulas(prev => [nova, ...prev]);
-    setSelectedIndex(0);
+  const failure = (err: unknown, fallback: string) => {
+    const data = isAxiosError(err) ? err.response?.data : undefined;
+    const detail = data?.error?.detail ?? data?.detail ?? data?.error ?? data;
+    const flat = (value: unknown): string[] => typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(flat) : value && typeof value === "object" ? Object.values(value).flatMap(flat) : [];
+    return flat(detail)[0] ?? fallback;
   };
 
   const handleSave = async () => {
-    if (!selected) return;
-    if (totals.percentual !== 100) {
-      alert(t("inventory.formulas.percentValidation"));
-      return;
-    }
-    
+    if (saving) return;
+    const name = draft.nome.trim();
+    if (!name) { setError(t("inventory.formulas.nameError")); return; }
+    if (!totalOk) { setError(t("inventory.formulas.sumError", { percent: number(total) })); return; }
+    const payload = {
+      ...draft,
+      nome: name,
+      ingredientes: draft.ingredientes
+        .filter(row => row.item !== "" && (Number(String(row.percentual).replace(",", ".")) || 0) > 0)
+        .map(row => ({ item: row.item, percentual: Number(String(row.percentual).replace(",", ".")) })),
+    };
     try {
-      setSaving(true);
-      if (selected.id) {
-        await apiClient.put(`inventory/formulas/${selected.id}/`, selected);
-        alert(t("inventory.formulas.updated"));
-      } else {
-        const res = await apiClient.post("/inventory/formulas/", selected);
-        setFormulas(prev => prev.map((f, i) => i === selectedIndex ? res.data : f));
-        alert(t("inventory.formulas.created"));
-      }
-      fetchData();
+      setSaving(true); setError("");
+      const res = draft.id
+        ? await apiClient.put(`/inventory/formulas/${draft.id}/`, payload)
+        : await apiClient.post("/inventory/formulas/", payload);
+      await fetchData(res.data.id);
+      setNotice(t("inventory.formulas.savedMessage", { name }));
     } catch (err) {
-      alert(t("inventory.formulas.saveFailed"));
-      console.error(err);
+      setError(failure(err, t("inventory.formulas.saveFailed")));
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!selected || !selected.id) {
-      setFormulas(prev => prev.filter((_, i) => i !== selectedIndex));
-      setSelectedIndex(0);
-      return;
-    }
-    
-    if (confirm(t("inventory.formulas.deleteConfirm"))) {
-      try {
-        setSaving(true);
-        await apiClient.delete(`inventory/formulas/${selected.id}/`);
-        alert(t("inventory.formulas.deleted"));
-        fetchData();
-        setSelectedIndex(0);
-      } catch (err) {
-        alert(t("inventory.formulas.deleteFailed"));
-        console.error(err);
-      } finally {
-        setSaving(false);
-      }
+    if (!draft.id || saving) return;
+    if (!confirmDelete) { setConfirmDelete(true); return; }
+    try {
+      setSaving(true); setError("");
+      await apiClient.delete(`/inventory/formulas/${draft.id}/`);
+      setDraft(blank(species, owner));
+      await fetchData();
+      setNotice(t("inventory.formulas.deletedMessage"));
+    } catch (err) {
+      setError(failure(err, t("inventory.formulas.deleteFailed")));
+    } finally {
+      setSaving(false); setConfirmDelete(false);
     }
   };
 
-  const totals = useMemo(() => {
-    if (!selected) return { percentual: 0 };
-    return {
-      percentual: selected.ingredientes.reduce((acc, i) => acc + Number(i.percentual || 0), 0),
-    };
-  }, [selected]);
+  const history = useMemo(() => {
+    const map = new Map<string, { kg: number; count: number; last: string }>();
+    productions.filter(row => row.status !== "cancelada").forEach(row => {
+      const key = String(row.formula), entry = map.get(key) ?? { kg: 0, count: 0, last: "" };
+      entry.kg += Number(row.quantidade_real) || 0; entry.count += 1;
+      if (row.data_producao > entry.last) entry.last = row.data_producao;
+      map.set(key, entry);
+    });
+    return map;
+  }, [productions]);
 
-  if (loading && formulas.length === 0) {
-    return <div className="p-5 text-center text-muted-foreground">{t("inventory.formulas.loading")}</div>;
+  const listed = useMemo(() => {
+    const query = search.toLocaleLowerCase(language).trim();
+    return formulas.filter(row => !query || row.nome.toLocaleLowerCase(language).includes(query));
+  }, [formulas, search, language]);
+
+  const itemOptions = (current: string | number) => {
+    const used = new Set(draft.ingredientes.map(row => String(row.item)).filter(id => id !== String(current)));
+    return inventoryItems.filter(row => !used.has(String(row.id)));
+  };
+
+  if (loading && formulas.length === 0 && inventoryItems.length === 0) {
+    return <p role="status" className={styles.emptyText}>{t("inventory.formulas.loading")}</p>;
   }
 
   return (
-    <div className="inventory-container pb-5">
-      <div className="mb-4">
-        <nav className="d-flex align-items-center gap-2 small text-muted-foreground mb-3">
-          <Link href="/home" className="text-decoration-none text-muted-foreground hover-text-primary">{t("inventory.formulas.breadcrumbHome")}</Link>
-          {species && (
-            <>
-              <ChevronRight size={14} />
-              <span>{speciesLabel[species] ?? species}</span>
-              <ChevronRight size={14} />
-              <Link
-                href={species === "bovino" ? `${cattleHome(segment || "beef")}/racao` : `/home/seguimento/${species === "suino" ? "suinos" : "aves"}/racao`}
-                className="text-decoration-none text-muted-foreground hover-text-primary"
-              >{t("inventory.formulas.feed")}</Link>
-            </>
-          )}
-          <ChevronRight size={14} />
-          <span className="fw-semibold text-foreground">{t("inventory.formulas.manage")}</span>
-        </nav>
-        <h1 className="fw-black mb-1" style={{ fontSize: "2.1rem", letterSpacing: "-0.03em" }}>
-          {t("inventory.formulas.title")}{species ? ` — ${speciesLabel[species] ?? species}` : ""}
-        </h1>
-        <p className="text-muted-foreground mb-0">{t("inventory.formulas.description")}</p>
-      </div>
-
-      <div className="row g-4">
-        <div className="col-12 col-xl-3">
-          <div className="dashboard-card p-3">
-            <div className="d-flex align-items-center justify-content-between mb-2">
-              <h4 className="fw-bold mb-0" style={{ fontSize: "0.95rem" }}>{t("inventory.formulas.registered")}</h4>
-              <button onClick={handleCreateNew} className="btn btn-link text-success p-0 small fw-semibold"><Plus size={14} className="me-1" />{t("inventory.formulas.new")}</button>
-            </div>
-            <div className="position-relative mb-2">
-              <Search size={14} className="position-absolute text-muted-foreground" style={{ left: 10, top: "50%", transform: "translateY(-50%)" }} />
-              <input className="form-control ps-5" placeholder={t("inventory.formulas.search")} value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-            <div className="d-flex flex-column gap-2">
-              {filteredIndexes.map((idx) => {
-                const f = formulas[idx];
-                const active = idx === selectedIndex;
-                return (
-                  <button
-                    key={f.nome}
-                    onClick={() => setSelectedIndex(idx)}
-                    className={`btn text-start p-3 rounded-3 border ${active ? "border-success bg-success-subtle" : "btn-light border-border"}`}
-                  >
-                    <div className="fw-semibold">{f.nome}</div>
-                    <div className="small text-muted-foreground">{t("inventory.formulas.ingredients", { count: f.ingredientes.length.toLocaleString(language) })}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+    <div className={styles.page} ref={top}>
+      <header className={styles.header}>
+        <div>
+          <nav><Link href={factoryPath}>{t("inventory.feed.breadcrumb")}</Link><ChevronRight /> <strong>{t("inventory.formulas.breadcrumbFormulas")}</strong></nav>
+          <h1>{t("inventory.formulas.title")}{speciesLabel ? ` — ${speciesLabel}` : ""}</h1>
+          <p>{t("inventory.formulas.description")}</p>
         </div>
+        <Link href={factoryPath} className={styles.backLink}><ArrowLeft />{t("inventory.formulas.backToFactory")}</Link>
+      </header>
 
-        <div className="col-12 col-xl-6">
-          {selected ? (
-          <div className="dashboard-card p-4">
-            <div className="row g-3 mb-3">
-              <div className="col-12">
-                <label className="small fw-semibold mb-1 d-block">{t("inventory.formulas.name")}</label>
-                <input className="form-control" value={selected.nome} onChange={(e) => setFormulas((prev) => prev.map((f, i) => i === selectedIndex ? { ...f, nome: e.target.value } : f))} />
-              </div>
-              <div className="col-12">
-                <label className="small fw-semibold mb-1 d-block">{t("inventory.formulas.optionalDescription")}</label>
-                <textarea className="form-control" rows={2} value={selected.descricao} onChange={(e) => setFormulas((prev) => prev.map((f, i) => i === selectedIndex ? { ...f, descricao: e.target.value } : f))} />
-              </div>
-              <div className="col-12">
-                <label className="small fw-semibold mb-1 d-block">{t("inventory.formulas.generatedItem")}</label>
-                <select 
-                  className="form-select" 
-                  value={selected.item_final || ""} 
-                  onChange={(e) => setFormulas((prev) => prev.map((f, i) => i === selectedIndex ? { ...f, item_final: Number(e.target.value) || null } : f))}
-                >
+      {notice && <div role="status" className={styles.success}>{notice}</div>}
+
+      <div className={styles.layout}>
+        <main>
+          <section className={styles.card}>
+            <div className={styles.formulaFields}>
+              <label>{t("inventory.formulas.name")}<input value={draft.nome} onChange={e => change({ nome: e.target.value })} /></label>
+              <label>{t("inventory.formulas.optionalDescription")}<input value={draft.descricao} onChange={e => change({ descricao: e.target.value })} /></label>
+              <label>{t("inventory.formulas.generatedItem")}
+                <select value={draft.item_final ?? ""} onChange={e => change({ item_final: Number(e.target.value) || null })}>
                   <option value="">{t("inventory.formulas.selectStockItem")}</option>
-                  {inventoryItems.map(item => (
-                    <option key={item.id} value={item.id}>{item.nome}</option>
-                  ))}
+                  {inventoryItems.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
                 </select>
-                <small className="text-muted-foreground mt-1 d-block">{t("inventory.formulas.stockEntryHelp")}</small>
-              </div>
+                <small>{t("inventory.formulas.stockEntryHelp")}</small>
+              </label>
             </div>
 
-            <h4 className="fw-bold mb-1" style={{ fontSize: "1rem" }}>{t("inventory.formulas.composition")}</h4>
-            <p className="small text-muted-foreground mb-3">{t("inventory.formulas.compositionHelp")}</p>
-            <div className="table-responsive">
-              <table className="table mb-0">
-                <thead className="bg-muted/30">
-                  <tr>
-                    <th className="px-3 py-3 border-0 small text-muted-foreground">{t("inventory.formulas.ingredient")}</th>
-                    <th className="px-3 py-3 border-0 small text-muted-foreground" style={{ width: 140 }}>{t("inventory.formulas.percent")}</th>
-                    <th className="px-3 py-3 border-0 small text-muted-foreground" style={{ width: 60 }}></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.ingredientes.map((ing, idx) => (
-                    <tr key={idx} className="border-bottom border-border">
-                      <td className="px-3 py-3 fw-semibold">
-                        <select 
-                          className="form-select bg-transparent border-0 fw-semibold" 
-                          value={ing.item} 
-                          onChange={(e) => updateIngredient(idx, "item", e.target.value)}
-                        >
-                          <option value="">{t("inventory.formulas.selectIngredient")}</option>
-                          {inventoryItems.map(item => (
-                            <option key={item.id} value={item.id}>{item.nome}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="input-group">
-                          <input type="number" step="0.1" className="form-control" value={ing.percentual} onChange={(e) => updateIngredient(idx, "percentual", Number(e.target.value || 0))} />
-                          <span className="input-group-text">%</span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-end">
-                        <button onClick={() => removeIngredient(idx)} className="btn btn-light p-2 text-danger hover-bg-danger hover-text-white transition-all"><Trash2 size={14} /></button>
-                      </td>
-                    </tr>
-                  ))}
-                  {selected.ingredientes.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="text-center py-4 text-muted-foreground small">
-                        {t("inventory.formulas.noneAdded")}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            <button onClick={addIngredient} className="btn btn-light w-100 mt-3 fw-semibold"><Plus size={14} className="me-1" />{t("inventory.formulas.addIngredient")}</button>
-
-            <div className={`mt-3 p-3 rounded-3 d-flex justify-content-between align-items-center ${totals.percentual === 100 ? 'bg-success/10 text-success' : 'bg-warning/10 text-warning'}`}>
-              <span className="fw-bold">{t("inventory.formulas.total")}</span>
-              <div className="d-flex gap-4 fw-black fs-5">
-                <span>{totals.percentual.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %</span>
+            <h2 className={styles.subTitle}>{t("inventory.formulas.composition")}</h2>
+            <p className={styles.subText}>{t("inventory.formulas.compositionHelp")}</p>
+            <div className={styles.compHead}><span>{t("inventory.formulas.ingredient")}</span><span>{t("inventory.formulas.percent")}</span><span /></div>
+            {draft.ingredientes.map((row, idx) => (
+              <div key={idx} className={styles.compRow}>
+                <select aria-label={t("inventory.formulas.ingredient")} value={String(row.item)} onChange={e => setRow(idx, { item: Number(e.target.value) || "", item_nome: inventoryItems.find(item => String(item.id) === e.target.value)?.nome })}>
+                  {row.item === "" && <option value="">{t("inventory.formulas.selectIngredient")}</option>}
+                  {!inventoryItems.some(item => String(item.id) === String(row.item)) && row.item !== "" && <option value={String(row.item)}>{row.item_nome}</option>}
+                  {itemOptions(row.item).map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
+                </select>
+                <input aria-label={t("inventory.formulas.percent")} inputMode="decimal" placeholder="0" value={String(row.percentual)} onChange={e => setRow(idx, { percentual: e.target.value })} />
+                <button type="button" title={t("inventory.products.remove")} aria-label={t("inventory.products.remove")} onClick={() => change({ ingredientes: draft.ingredientes.filter((_, i) => i !== idx) })}><Trash2 /></button>
               </div>
+            ))}
+            {draft.ingredientes.length === 0 && <p className={styles.emptyText}>{t("inventory.formulas.noneAdded")}</p>}
+            <button type="button" className={styles.addRow} onClick={addRow} disabled={!inventoryItems.length}><Plus />{t("inventory.formulas.addIngredient")}</button>
+            <div className={styles.totalLine}>
+              {t("inventory.formulas.total")} <b data-ok={totalOk}>{number(total)} %{totalOk ? " ✓" : ""}</b>
             </div>
-            {totals.percentual !== 100 && (
-              <div className="small text-danger fw-semibold mt-2 text-end">
-                {t("inventory.formulas.percentError")} ({t("inventory.formulas.missingPercent", { percent: (100 - totals.percentual).toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) })})
-              </div>
-            )}
-          </div>
-          ) : (
-            <div className="dashboard-card p-5 text-center text-muted-foreground d-flex align-items-center justify-content-center h-100">
-              {t("inventory.formulas.emptySelection")}
-            </div>
-          )}
-        </div>
-
-        <div className="col-12 col-xl-3">
-          {selected && (
-            <>
-          <div className="dashboard-card p-4 mb-4">
-            <h4 className="fw-bold mb-3" style={{ fontSize: "1rem" }}>{t("inventory.formulas.information")}</h4>
-            <div className="small text-muted-foreground mb-1">{t("inventory.formulas.status")}</div>
-            <div className="fw-semibold text-success mb-3">{selected.ativa ? t("inventory.formulas.active") : t("inventory.formulas.inactive")}</div>
-            
-            <div className="mt-4 p-3 rounded-3" style={{ background: "oklch(0.98 0.03 90)" }}>
-              <div className="small fw-bold mb-1" style={{ color: "oklch(0.55 0.14 85)" }}>{t("inventory.formulas.tip")}</div>
-              <div className="small text-muted-foreground">
-                {t("inventory.formulas.activeOnly")}
-              </div>
-            </div>
-          </div>
-
-          <div className="dashboard-card p-4">
-            <button onClick={handleDelete} disabled={saving} className="btn btn-light w-100 mb-2 text-danger fw-semibold">
-              {t("inventory.formulas.delete")}
-            </button>
-            <button 
-              onClick={handleSave} 
-              disabled={saving || totals.percentual !== 100} 
-              className={`btn w-100 fw-semibold d-flex align-items-center justify-content-center gap-2 ${totals.percentual !== 100 ? 'opacity-50' : ''}`} 
-              style={{ background: "var(--primary)", color: "white" }}
-            >
-              <Save size={16} />
-              {saving ? t("inventory.formulas.saving") : t("inventory.formulas.save")}
-            </button>
-          </div>
-          </>
-          )}
-        </div>
+          </section>
+        </main>
+        <aside>
+          <section className={styles.info}>
+            <h2>{t("inventory.formulas.information")}</h2>
+            <div className={styles.statusLine}><span>{t("inventory.formulas.status")}</span><b data-ok={ready}>{ready ? t("inventory.formulas.ready") : t("inventory.formulas.incomplete")}</b></div>
+            <div className={styles.tipBox}><b>{t("inventory.formulas.tip")}</b><p>{t("inventory.formulas.readyTip")}</p></div>
+          </section>
+          <section className={styles.info}>
+            {error && <p role="alert" className={styles.formError}>{error}</p>}
+            {draft.id && <button type="button" className={styles.deleteBtn} disabled={saving} onClick={() => void handleDelete()}>{confirmDelete ? t("inventory.formulas.confirmDelete") : t("inventory.formulas.delete")}</button>}
+            <button type="button" className={styles.saveBtn} disabled={saving} onClick={() => void handleSave()}><Save />{saving ? t("inventory.formulas.saving") : t("inventory.formulas.save")}</button>
+          </section>
+        </aside>
       </div>
+
+      <section className={styles.card}>
+        <div className={styles.reportHead}>
+          <h2>{t("inventory.formulas.registered")}</h2>
+          <div>
+            <span className={styles.searchBox}><Search /><input placeholder={t("inventory.formulas.search")} value={search} onChange={e => setSearch(e.target.value)} /></span>
+            <button type="button" className={styles.linkBtn} onClick={() => load()}><Plus />{t("inventory.formulas.new")}</button>
+          </div>
+        </div>
+        <div className={styles.tableWrap}>
+          <table>
+            <thead><tr><th>{t("inventory.formulas.colFormula")}</th><th>{t("inventory.formulas.colDescription")}</th><th>{t("inventory.formulas.colComposition")}</th><th>{t("inventory.formulas.colProduced")}</th><th /></tr></thead>
+            <tbody>
+              {listed.length ? listed.map(row => {
+                const sum = row.ingredientes.reduce((acc, item) => acc + Number(item.percentual || 0), 0);
+                const h = history.get(String(row.id));
+                return (
+                  <tr key={row.id} className={row.id === draft.id ? styles.selectedRow : undefined}>
+                    <td><b>{row.nome}</b></td>
+                    <td>{row.descricao || "—"}</td>
+                    <td className={styles.composition}>
+                      {row.ingredientes.map(item => `${item.item_nome} ${number(Number(item.percentual), 1)}%`).join(" · ") || "—"}
+                      {Math.abs(sum - 100) >= 0.06 && <span data-ok="false">{t("inventory.formulas.incomplete")}</span>}
+                    </td>
+                    <td><b>{number(h?.kg ?? 0, 0)} kg</b><small>{t("inventory.formulas.productionsCount", { count: (h?.count ?? 0).toLocaleString(language) })}{h?.last ? ` · ${t("inventory.formulas.lastProduction", { date: new Date(h.last).toLocaleDateString(language) })}` : ""}</small></td>
+                    <td><div className={styles.rowActions}><button type="button" onClick={() => load(row)}><Pencil size={13} /> {t("inventory.formulas.edit")}</button></div></td>
+                  </tr>
+                );
+              }) : <tr><td colSpan={5} className={styles.empty}>{t("inventory.formulas.notFound")}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

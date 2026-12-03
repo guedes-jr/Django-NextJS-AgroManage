@@ -49,6 +49,21 @@ class MilkProductionTests(APITestCase):
         pending = self.client.get(self.base + "milk/cows/", {"entry_status": "pending"})
         self.assertEqual([row["identifier"] for row in pending.data["results"]], ["V002"])
 
+    def test_farm_summary_and_cows_exclude_other_farms_and_their_aggregate_mode(self):
+        other = Farm.objects.create(organization=self.org, name="Segunda")
+        self.assertEqual(self.individual().status_code, 201)
+        self.assertEqual(self.total(farm=str(other.pk)).status_code, 201)
+        params = {"farm": str(self.farm.pk)}
+        summary = self.client.get(self.base + "milk/day-summary/", params).data
+        self.assertEqual(summary["produced_liters"], Decimal("12"))
+        self.assertEqual(summary["milked_cows"], 1)
+        self.assertEqual(summary["pending_cows"], 1)
+        self.assertFalse(summary["aggregate_mode"])
+        cows = self.client.get(self.base + "milk/cows/", params).data["results"]
+        self.assertEqual({row["id"] for row in cows}, {str(self.cow.pk), str(self.second.pk)})
+        foreign = self.client.get(self.base + "milk/cows/", {"farm": str(self.foreign_farm.pk)})
+        self.assertEqual(foreign.data["count"], 0)
+
     def test_individual_duplicate_session_is_rejected_and_correction_is_not_added_again(self):
         created = self.individual()
         self.assertEqual(self.individual().status_code, 400)

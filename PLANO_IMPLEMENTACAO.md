@@ -1,5 +1,171 @@
 # Plano de implementação do AgroManage
 
+## Atualização da Pecuária leiteira a partir do protótipo Fazenda Mais (01/12/2026)
+
+### Objetivo e critério de fidelidade
+
+Levar a experiência de Pecuária leiteira ao modelo operacional do arquivo de referência `fazenda_mais - 2026-12-01T183036.397.html`, sem tratar seus dados demonstrativos, textos de ajuda, permissões simplificadas ou efeitos JavaScript locais como contratos do produto. A fonte de verdade para dados, segurança, estoque, financeiro, auditoria, idempotência e autorização continua sendo o código e as APIs atuais.
+
+**Regra de aceite:** cada fluxo abaixo deve ter a mesma intenção, sequência, campos visíveis, estados, atalhos e resultado operacional do protótipo, adaptado aos contratos já existentes. Quando o protótipo propuser um efeito que hoje não existe, ele só será ativado depois de existir uma regra de domínio, persistência, permissão, auditoria e cobertura de testes. Não criar lançamentos financeiros, movimentações de estoque ou mensagens externas por mera abertura de tela ou cálculo visual.
+
+### Diagnóstico consolidado
+
+O produto atual já tem um núcleo mais seguro e mais amplo que o protótipo: registro individual de ordenha, descarte, ocitocina e alimentação; trato por grupos com baixa atômica de estoque e cancelamento justificado; tanque; reprodução guiada; protocolos; gestão sanitária; vendas; fechamento mensal; indicadores; agenda; notificações; exportação CSV; e recortes móveis. A principal diferença é de **orquestração da operação**: as funções estão distribuídas por páginas, enquanto o protótipo organiza a rotina diária por próxima ação, ficha de matriz, lançamentos combinados e relatórios temáticos.
+
+| Área do protótipo | Estado atual | Diferença a resolver |
+| --- | --- | --- |
+| Início do segmento com atalhos | Parcialmente equivalente em `DairyHome` e `DairyWorkspace` mobile | Há atalhos, porém falta o painel diário priorizado (pendências, lançamentos e atenção) e a mesma ordem operacional do protótipo. |
+| Alertas operacionais e WhatsApp | Agenda, notificações, etapas de protocolo, tendências e integrações já existem | Falta uma central leiteira única, deduplicada e explicável que reúna reprodução, ordenha ausente, queda de produção, carência, estoque, tanque e cadastro; falta configuração por tipo/canal/frequência dentro do contexto leiteiro. |
+| Leite + alimentação no mesmo lançamento | `DairyMilkWorkspace` tem ordenha individual, descarte, ocitocina e ração/silagem/mineral; `DairyFeedingWorkspace` baixa grupos separadamente | Falta o caminho único “selecionar animal → lançar leite e alimentação → revisar grade → salvar”, a opção explícita de aplicar alimentação a várias vacas e o lançamento agregado por período/lote no mesmo contexto. |
+| Produção total por período | Há `DairyTotalPanel`, totais diários, histórico e tanque | A apresentação não deixa tão claro o modo individual versus agregado, seus efeitos no tanque e suas exclusões mútuas; o protótipo pede uma revisão tabular única. |
+| Reprodução por fases | Implementada e mais rica em `DairyReproduction`, protocolos, eventos em grupo, diagnóstico, parto, secagem e metas | Faltam a jornada visual contínua da matriz, uma ação principal inequívoca por linha e a planilha consolidada de matrizes pronta para impressão/exportação. |
+| Ficha individual da matriz | Existe modal de registro com reprodução, peso e sanidade | Falta a ficha operacional imprimível/PDF com resumo de produção, médias, previsão, próxima ação e linha do tempo legível como no protótipo. |
+| Bezerreiro | Nascimento, cadastro, pesagem, desmame e manejos genéricos existem em partes | Não existe fluxo leiteiro próprio para colostro, cura de umbigo, plano de aleitamento, consumo de leite de descarte/tanque, protocolo de desmama e destino pós-desmama. |
+| Tanque e qualidade | Implementado, inclusive coleta, descarte, qualidade, recebimento da produção, cancelamento e contas a receber | Precisa de uma visão-resumo operacional por tanque e atalhos compatíveis com o painel/alertas; as regras atuais de saldo e permissões devem prevalecer. |
+| Fábrica, formulador e vendas | Rotas e funções já existem | O protótipo os põe na mesma jornada e nos relatórios; faltam links contextuais, indicadores leiteiros e confirmação da cobertura de cada relatório. |
+| Relatórios | Há exportações CSV, tendência de leite, custos por origem, fechamento e relatórios gerais | Falta uma central com as oito visões do protótipo: resumo, produção, alimentação, custos/margem, reprodução, tanque/qualidade, rebanho e sanidade; PDF/Excel devem ser exportações reais, não impressão simulada. |
+| Web/Mobile | Mobile já cobre grande parte de bovinos, leite, tanque, trato, reprodução, sanidade, vendas e tendências | O painel, central de alertas, ficha, bezerreiro e relatórios novos precisam nascer com rotas e UX móveis equivalentes, sem copiar layout web. |
+
+### Diferenças de estilo e padrão de interface
+
+| Referência | Atual | Diretriz de atualização |
+| --- | --- | --- |
+| Painel operacional verde, cabeçalhos com ícone, cartões densos, tabelas com totais destacados e ações próximas ao dado | O Web usa `app-workspace`, Bootstrap e módulos CSS compactos; o Mobile usa cartões nativos e tabs | Reutilizar esses primitivos; aproximar hierarquia, cores semânticas e densidade, sem aplicar zoom/transformação ou criar um segundo design system. |
+| Uma tela concentra contexto, formulário e revisão diária | A experiência atual separa páginas de leite, trato, tanque, operações e reprodução | Centralizar a descoberta e os atalhos, mas manter rotas profundas e serviços independentes; o formulário combinado deve ser uma composição, não duplicação de lógica. |
+| Ação primária verde, estados em chips e ícones de área | Há botões Bootstrap, badges e ícones Lucide; alguns módulos têm linguagem visual própria | Padronizar ação primária/secundária/destrutiva, chips de situação e ícones por domínio nos componentes compartilhados de bovinos. |
+| Tabelas largas com primeira identificação legível e totais de rodapé | Há DataTable e tabelas específicas, com paginação e busca | Para desktop, fixar identificação quando tecnicamente viável; para telas menores, preservar scroll horizontal controlado ou mudar para cartões no Mobile. |
+| Modais de lançamento rápido | Já há `Modal`, `CattleForm` e modal de reprodução | Usar os modais existentes, com foco inicial, Escape, validação por campo, confirmação para saída de rascunho e estado de submissão/recibo. |
+| Referência visual usa dados e tendências fictícias | Dados atuais vêm da API e podem estar vazios/parciais | Nunca preencher cards, gráficos ou relatórios com fallback fictício; exibir escopo, período, ausência de dados e motivo. |
+
+### Mapa completo de formulários e campos
+
+Os campos listados abaixo são a referência de paridade. `Manter` significa expor e ligar ao contrato atual; `Estender` significa acrescentar contrato/migração antes da tela; `Validar` significa confirmar a cobertura no levantamento da entrega.
+
+| Fluxo | Campos do protótipo | Situação e ação |
+| --- | --- | --- |
+| Lançamento individual de leite | fazenda, data, animal/brinco/nome, lote, manhã, tarde, noite, total calculado, ocitocina mL, descarte L, motivo do descarte, observação | **Manter.** Já há base no worksheet; padronizar máscara decimal, cálculo em tempo real, razões controladas e grade de revisão. |
+| Alimentação junto à ordenha | ração concentrada, silagem e mineral; item de estoque e quantidade kg por item; aplicar a todas | **Manter/estender.** Há três slots e aplicação em lote; incluir ação explícita de aplicação para animais selecionados, mostrar impacto antes de gravar e impedir duplicidade com grupos/períodos. |
+| Produção agregada | período inicial/final, lote, leite L, ração/silagem, ocitocina e observação | **Estender.** Formalizar o contrato de total por período, as restrições perante linhas individuais, histórico, reversão justificada e disponibilidade para tanque/fechamento. |
+| Trato por grupo | período, categorias/busca, animais sem sobreposição, nome do grupo, item, modo kg/cabeça/dia ou kg do período, quantidade, observação, cancelamento e motivo | **Manter.** Já é mais robusto; aproximar a apresentação da revisão em cartões/tabela do protótipo e conectar aos relatórios. |
+| Registro de cio | animal ou seleção em grupo, data, observação | **Manter.** Expor como próxima ação e registrar a origem do alerta. |
+| Ultrassom/diagnóstico | seleção múltipla, tipo, data, resultado, dias de gestação quando prenha, valor por animal, observação | **Manter/validar.** O domínio cobre diagnóstico; adicionar custo somente se o lançamento financeiro/custo for explicitamente confirmado e auditável. |
+| IATF/protocolo | seleção múltipla, data inicial, protocolo, responsável, etapas/datas, custo por animal, observação, falha/retorno | **Manter.** Protocolos atuais são a base; apresentar etapas e próximas datas na central e na ficha. |
+| Inseminação/monta | seleção múltipla, data, tipo, sêmen ou touro, doses, custo, inseminador, observação, retorno se não executada | **Manter/validar.** Reutilizar estoque de sêmen e suas permissões; não permitir item livre quando houver lote obrigatório. |
+| Confirmação de prenhez | seleção múltipla, data, resultado, encaminhamento para gestação/IATF/novilha | **Manter.** Mostrar mudança de fase e próxima previsão sem mudar historicamente dados não relacionados. |
+| Parto/nascimento | mãe, data, condição/resultado, sexo, brinco, peso ao nascer, colostro | **Estender.** Nascimento existe; consolidar o formulário leiteiro e criar a passagem para bezerreiro sem cadastro duplicado. |
+| Secagem | animal ou grupo, data, motivo/observação, data prevista de parto | **Manter.** Mostrar efeito na lactação e impedir lançamento de produção incompatível conforme a regra atual. |
+| Pesagem | animal, data, peso kg, ECC de 1 a 5, observação | **Estender.** Peso existe; ECC precisa de contrato, histórico e uso explícito em indicadores, sem inventar recomendação zootécnica. |
+| Medicação/vacina | seleção múltipla, data, vários produtos, dose por animal, observação | **Manter.** Preservar lote, baixa, carência de leite/carne e confirmação coletiva já existentes; permitir vários itens somente em uma transação atômica. |
+| Colostro/umbigo | bezerro, método, cura, quantidade L, hora/data e observação | **Novo.** Persistir eventos neonatais; regras de meta ficam informativas e configuráveis, não bloqueadoras. |
+| Aleitamento | bezerros, alimento (leite integral/sucedâneo/descarte), litros/dia, mamadas/dia, vigência e observação | **Novo.** Para leite do tanque/descarte, exigir origem e saldo; para sucedâneo, baixar estoque; criar somente movimentos confirmados. |
+| Desmama/destino | bezerros, critério, data, peso, lote/destino (recria, venda, engorda, óbito), observação | **Estender.** Reaproveitar desmame e transferência, com validação de destino e efeitos auditados. |
+| Tanque | tanque, fazenda, capacidade, recebimento de produção, coleta, descarte, comprador, motorista, veículo, documento, preço/recebível, qualidade (amostra, temperatura, gordura, proteína, CCS, CBT, antibiótico, observação), cancelamento/motivo | **Manter.** Não alterar saldo contábil; apenas reorganizar a jornada e exibir alertas de capacidade/qualidade. |
+| Venda de animal | animal, data, comprador, valor, peso/média, observação | **Manter/validar.** Preservar registro financeiro e retirada do rebanho atuais. |
+
+### Fluxos e automações que precisam ser entregues
+
+1. **Centro diário leiteiro.** A página inicial deve abrir em “o que fazer hoje”: lançar ordenha/alimentação, tratar por grupo, tanque, reprodução, cadastro, fábrica, relatórios e vendas. Acima dos atalhos, mostrar a produção do dia, vacas ordenhadas/pendentes, descarte, alimentação e espaço no tanque; abaixo, uma fila priorizada de ações.
+2. **Central de alertas leiteiros.** Consolidar fontes existentes em itens com `tipo`, `severidade`, `animal/lote/tanque`, `data devida`, `explicação`, `origem`, `ação primária`, `sonecar/dispensar` e auditoria. Cobrir: parto, diagnóstico atrasado, cio/inseminação, etapa IATF, secagem, pré-parto, ordenha ausente, queda de produção, fim de colostro, carência, vacina/manejo, estoque baixo, tanque/capacidade e animal sem lote.
+3. **Entrega de alerta.** A central só cria notificações depois de deduplicar por origem e vencimento. A Agenda é a fonte de execução. WhatsApp, push, Telegram e e-mail obedecem à política já implementada de cargos, consentimento, canal, horário, fuso e resultado incerto; configurar frequência e antecedência, nunca um disparo fixo codificado como no protótipo.
+4. **Próxima ação por animal.** Calcular no servidor, com precedência documentada e data devida. A mesma ação deve aparecer na ficha, no rebanho, na central, na Agenda e no Mobile; concluir/cancelar a origem atualiza todos os locais.
+5. **Produção fora do esperado.** Confirmar uma linha-base configurável (por animal/lote e janela de dias), dados mínimos e exclusões por pós-parto, secagem, descarte e registros agregados. Só depois ativar alerta; exibir como sinal para avaliação, não diagnóstico de saúde.
+6. **Planilha de matrizes.** Uma linha por matriz, com filtros por fase/lote/status/busca, colunas fixas de identificação, situação, reprodução, produção, próxima etapa/ação e paginação no servidor. Exportar CSV/XLSX e PDF reais, respeitando fazenda/tenant/permissão.
+7. **Ficha técnica operacional.** Unificar identificação, lote, produção atual e média, lactação, peso/ECC, reprodução, previsão de parto/secagem, sanidade/carências, alimentações, histórico e próxima ação. Usar o [padrão de PDF por plataforma](#pdf-da-ficha-e-das-exportações-leiteiras) com os dados autorizados.
+8. **Bezerreiro.** Criar a sequência nascimento → colostro/umbigo → aleitamento → peso/sanidade → desmama → destino, com timeline e alertas de pendência. A operação deve continuar possível quando parte dos dados históricos estiver ausente.
+9. **Relatórios leiteiros.** Implementar abas com filtros de fazenda/período e estados de carregamento/vazio/erro: resumo; produção; alimentação; custos e margem; reprodução; tanque e qualidade; rebanho; sanidade. Indicadores financeiros só aparecem para perfis autorizados. Cada indicador deve declarar período, fórmula, amostra e fonte.
+
+### Plano de execução, na ordem obrigatória
+
+#### Fase 0 — Descoberta e contrato de paridade
+
+- [ ] Registrar um inventário de cada ação/campo do HTML contra o endpoint, modelo, evento de auditoria e tela Web/Mobile atuais.
+- [ ] Definir com produto e veterinária as regras que o protótipo apenas sugere: critérios de queda de leite, metas de colostro, idade/peso de desmama, regras de ECC, tolerâncias de qualidade e política de soneca de alertas.
+- [ ] Produzir wireframes compactos Web e Mobile reutilizando `app-workspace`, `DairyHome`, componentes de tabela/modal e tokens móveis existentes.
+- [ ] Criar uma matriz de compatibilidade de permissões: admin, gerente, operador, veterinário, somente leitura e restrições financeiras. Nenhuma paridade visual pode ampliar acesso.
+
+#### Fase 1 — Casca de operação e navegação
+
+- [x] Exibir o resumo diário de produção, descarte e ordenhas na Web e no Mobile, com atalho para a data selecionada. Preservar a visão mensal e identificar quando o registro agregado impede a contagem individual.
+- [x] Permitir selecionar a fazenda nos lançamentos Web de leite e trato por grupo. No Mobile, os fluxos mantêm o seletor de fazenda do workspace. A API de produção respeita o filtro nas contagens, volumes e listas de vacas.
+
+- [ ] Reordenar a home leiteira Web e Mobile pela rotina diária do protótipo e manter todos os links canônicos sob `/home/seguimento/pecuaria-leiteira`.
+- [ ] Criar o centro diário com escopo explícito de fazenda e data; bloquear troca de contexto quando houver rascunho pendente.
+- [ ] Conectar cartões a páginas existentes antes de criar novas telas: leite, tratos, tanque, reprodução, cadastro, fábrica, relatórios, fechamento e vendas.
+- [ ] Implementar estados de carregamento, vazio, erro, sem permissão, somente leitura, dados antigos/offline no Mobile e responsividade compacta.
+
+#### Fase 2 — Fila de próximas ações e alertas
+
+- [x] Mostrar na home da Web e do Mobile as cinco primeiras pendências reprodutivas de todas as fazendas, com identificação, próxima ação e data, a partir da fila existente.
+- [x] Mostrar o alerta de ordenhas pendentes do dia selecionado na home da Web e do Mobile. O atalho abre a data com o filtro de pendências ativo e respeita a fazenda de trabalho.
+- [x] Exibir na central os itens abaixo do mínimo compatíveis com a pecuária leiteira, com saldo, mínimo e acesso ao estoque. O painel usa o saldo operacional atual e mantém as permissões de estoque.
+- [x] Alertar na home Web e Mobile quando um tanque ativo atinge a capacidade. Exibir o saldo atual e a capacidade e abrir a ficha do tanque correspondente.
+- [x] Mostrar na home Web e Mobile tanques ativos cuja análise conclusiva de antibióticos mais recente seja positiva. Vincular o alerta ao histórico de qualidade. Limites de CCS, CBT e outras medidas continuam sujeitos à definição de regras no produto.
+- [x] Mostrar carências de leite vigentes de animais ativos na home Web e Mobile, com fazenda, data final e acesso ao cadastro ou à ficha. A consulta reutiliza a carência de manejos confirmados e inclui o último dia registrado.
+- [x] Mostrar queda no volume registrado da organização na home Web e Mobile, comparando dois dias consecutivos encerrados e abrindo o relatório nos mesmos dias. Usar o limite padrão de 20% do relatório existente.
+- [x] Mostrar as cinco maiores quedas por vaca ou matriz ativa em lactação, quando os mesmos turnos foram registrados nos dois dias e nenhum dos registros teve descarte. Abrir o relatório do animal no período comparado. A comparação por lote e a linha de base configurável continuam pendentes.
+- [x] Organizar a central por área na Web e no Mobile, com filtros para Reprodução, Sanidade, Produção, Tanque e Estoque conforme o acesso. Exibir contagens quando a consulta da área estiver disponível.
+- [x] Agrupar a prévia de pendências reprodutivas em Atrasados, Hoje, Próximos 3 dias e Mais adiante, com o último grupo recolhido.
+- [x] Permitir dispensar ou adiar até amanhã os alertas reprodutivos da home Web e Mobile. Aplicar por usuário, com checagem de alerta desatualizado, sem concluir o manejo. As ações das outras áreas continuam pendentes.
+- [x] Mostrar os retornos sanitários pendentes e confirmados da agenda na home Web e Mobile, do vencido até os próximos sete dias, para quem pode consultar os manejos.
+
+- [ ] Criar selector/serviço server-side tenant-scoped para a fila leiteira, sem N+1 e com paginação.
+- [ ] Ligar fontes existentes (reprodução, protocolos, gestão sanitária, produção, estoque, tanque e cadastro) com chaves idempotentes de origem.
+- [ ] Expor ações diretas para os formulários existentes; registrar reconhecimento, dispensa e soneca sem apagar o evento de domínio.
+- [ ] Integrar Agenda/Notificações e os canais externos pela política vigente; cobrir duplicidade, alteração de prazo, cancelamento e resultado incerto.
+
+#### Fase 3 — Worksheet unificado de leite e alimentação
+
+- [x] Incluir lançamento combinado por animal no Mobile, com os três turnos, descarte, ocitocina e os três tipos de alimentação, revisão antes de salvar e consulta de recibo com a mesma chave após falha incerta.
+
+- [ ] Evoluir `DairyMilkWorkspace` para reproduzir o fluxo do protótipo: seleção rápida, três turnos, total, ocitocina, descarte/motivo, observação, alimentos por animal, aplicação em seleção e grade editável de revisão.
+- [ ] Definir e implementar o modo agregado por período/lote, suas regras de coexistência com linhas individuais e seu reflexo no tanque, relatórios e fechamento.
+- [ ] Manter a baixa atômica, request key, recibo durável, consulta de resultado incerto e cancelamento justificado já usados no trato por grupo.
+- [ ] Entregar o mesmo fluxo funcional no Mobile, adaptado para lista/cartões e teclado numérico; preservar a fila offline somente para operações cujo contrato já a suporte.
+
+#### Fase 4 — Reprodução, ficha e planilha de matrizes
+
+- [ ] Adicionar o caminho visual da matriz e a ação prioritária aos componentes de reprodução, sem duplicar a máquina de estados atual.
+- [ ] Entregar planilha de matrizes com filtros, pesquisa, paginação server-side, exportação e link à ficha.
+- [ ] Ampliar `DairyRecordModal` para ficha operacional e validar o PDF conforme o padrão por plataforma. Entregar as exportações autorizadas da planilha nos formatos PDF/CSV/XLSX.
+- [ ] Validar todas as ações individuais e coletivas: cio, exame, protocolo/IATF, inseminação/monta, diagnóstico, parto, secagem, pesagem/ECC, sanidade, troca de lote, venda, descarte e morte.
+- [ ] Aplicar os prazos e quantidades definidos nos [critérios de reprodução leiteira](#prazos-quantidades-e-escopo-da-reprodução-leiteira), com cálculo compartilhado no servidor e conferência no Web e no Mobile.
+
+#### Fase 5 — Bezerreiro leiteiro
+
+- [ ] Criar modelos/serviços/migrações somente para dados que não possam ser representados pelos eventos existentes: neonatal, plano de aleitamento e consumo associado.
+- [ ] Implementar colostro, umbigo, aleitamento, pesagem/ECC quando aplicável, desmama e destino como eventos auditáveis e reversíveis quando o domínio permitir.
+- [ ] Vincular consumo a tanque/estoque com prévia, capacidade/saldo, idempotência e compensação de cancelamento.
+- [ ] Exibir timeline e alertas de bezerreiro em Web/Mobile; testar dados históricos incompletos.
+
+#### Fase 6 — Tanque, fábrica, vendas e integração contextual
+
+- [ ] Reforçar o resumo do tanque, capacidade, produção disponível, coletas, descartes e qualidade no centro diário e relatórios.
+- [ ] Conectar fábrica/formulador à alimentação e ao custo, sem introduzir custos implícitos ou movimentos por navegação.
+- [ ] Garantir que venda de animais e venda/coleta de leite apareçam nas visões e permissões corretas, sem misturar recebível pendente com receita realizada.
+
+#### Fase 7 — Relatórios e exportações
+
+- [ ] Construir as oito abas leiteiras sobre selectors/API paginados e filtros coerentes; evitar cálculos duplicados no navegador.
+- [ ] Documentar fórmula, granularidade, fonte e limite de cada KPI: leite, descarte, vacas ordenhadas, média, conversão alimentar, custo/L, margem/L, prenhez, qualidade, estoque e sanidade.
+- [ ] Gerar CSV/XLSX/PDF com cabeçalho de filtros, idioma organizacional, data/fuso operacional e escopo de permissão.
+- [ ] Ligar todos os pontos de atenção a uma ação ou relatório filtrado; não apresentar recomendação clínica como fato.
+
+#### Fase 8 — Qualidade, migração e liberação
+
+- [ ] Cobrir backend com testes de tenant, fazenda, papel, validação decimal/data, concorrência, idempotência, estoque, tanque, financeiro, alertas e auditoria.
+- [ ] Cobrir Web com testes de serviço/componentes para filtros, rascunhos, recibos, estados e links contextuais; cobrir Mobile para as mesmas regras e Android/iOS.
+- [ ] Fazer migração/backfill versionado para os novos dados, com plano de rollback e sem inferir registros clínicos de históricos antigos.
+- [ ] Homologar em uma organização piloto com dados anonimizados; comparar cada linha da matriz de paridade antes da liberação gradual.
+
+### Critérios de aceite transversais
+
+- [ ] Toda consulta e mutação é filtrada por organização e, quando aplicável, fazenda; nenhuma exportação cruza tenant.
+- [ ] Web e Mobile entregam a mesma capacidade de negócio, permissões, validações e mensagens; a interface pode ser nativa em cada plataforma.
+- [ ] Nenhuma mutação financeira/estoque/tanque é reenviada com nova intenção após timeout; a mesma chave e o recibo são reutilizados.
+- [ ] Todas as telas novas mantêm loading, erro, vazio, sem acesso, somente leitura, acessibilidade por teclado/leitor e densidade compacta.
+- [ ] O cálculo de alertas e indicadores é explicável, testado e tem fonte/período visível; não usa números fictícios do protótipo.
+- [ ] Relatórios, PDF e planilhas só exportam dados já autorizados e registram a operação quando exigido pela auditoria.
+
 Este plano cobre a política de destinatários das notificações externas, um padrão único de integrações, Telegram, WhatsApp oficial, SMTP, notificações push, pagamentos da mensalidade, o primeiro acesso, o fechamento mensal do leite, o trabalho sem conexão, o checklist da primeira operação, o resumo semanal, os registros por QR Code, a revisão do Assistente IA em produção e os backups externos. O progresso considera a árvore de trabalho local.
 
 - `[x]` identifica uma entrega já implementada.
@@ -506,10 +672,32 @@ Após concluir a implementação da reprodução leiteira, comparar a página lo
 
 - [ ] Conferir painel, indicadores e seus cálculos, composição do segmento, andamento reprodutivo, alertas e próximos manejos, registrando a origem e o significado dos valores exibidos.
 - [ ] Conferir navegação, consulta de animais, filtros, ficha, procedimentos individuais e coletivos, protocolos, sêmen e estoque, confrontando cada fluxo aplicável do rascunho com o projeto local.
-- [ ] Verificar que listas, indicadores e operações usam o segmento leiteiro, incluindo animais de dupla finalidade conforme a regra existente, e respeitam organização, fazenda e permissões.
+- [ ] Verificar que listas, buscas, fichas, indicadores, alertas, agenda, protocolos e operações individuais e coletivas aceitam exclusivamente bovinos classificados para produção de leite (`cattle_purpose="dairy"`). Excluir corte, dupla finalidade e sem classificação e respeitar organização, fazenda e permissões.
 - [ ] Comparar as capacidades correspondentes em Web e Mobile e verificar carregamento, erro, lista vazia, responsividade e acessibilidade.
 - [ ] Registrar para cada item se foi atendido, adaptado ou permanece pendente, com evidências e justificativa para diferenças. Não marcar a entrega como concluída enquanto houver item necessário sem implementação ou validação.
 - [ ] Executar os testes direcionados e registrar seus resultados, inclusive limitações de ambiente e verificações visuais pendentes.
+
+### Prazos, quantidades e escopo da reprodução leiteira
+
+| Item | Critério de aceite |
+| --- | --- |
+| Próximos manejos e indicadores | A agenda inclui hoje até **45 dias** à frente. Os indicadores de partos e secagens incluem hoje até **30 dias** à frente. São duas janelas de exibição do HTML. Conferir os dias de limite e o dia seguinte em cada janela. |
+| Diagnóstico de gestação | Sugerir ultrassom **30 dias após a cobertura** quando não houver data informada. Preservar as datas lançadas e aplicar a mesma previsão na ficha, agenda, alertas e próxima ação. Os **21 dias** continuam pertinentes à previsão de retorno ao cio. O estudo da UFRRJ usou ultrassom entre 30 e 35 dias após IA/IATF. [Estudo da UFRRJ](https://rbmv.org/index.php/BJVM/article/download/892/735#page=3) · [Roda da Reprodução da Embrapa](https://www.embrapa.br/documents/1355045/17319618/Manual%2BRoda%2Bda%2BReprodu%C3%A7%C3%A3o%2B2.0/bbf8ef86-8f69-5990-ba95-febba9182943#page=16) |
+| Previsão de parto | Manter **283 dias após a cobertura** como estimativa inicial, conforme o HTML e a previsão existente no projeto. Preservar a data informada. A duração observada varia com raça e outros fatores. [Estudo sobre duração da gestação](https://www.journalofdairyscience.org/article/S0022-0302%2809%2970542-9/fulltext) |
+| Previsão de secagem | Usar **60 dias antes do parto previsto** na agenda, nos indicadores e na ficha, a partir da previsão registrada. No HTML, a ficha usa esse cálculo e a agenda usa 210 dias após a cobertura, o que equivale a 73 dias antes do parto de 283 dias. A ficha e a referência da Embrapa embasam o cálculo escolhido. [Manual da Embrapa](https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/862771/1/Manejo-reprodutivo.pdf#page=7) |
+| IATF | Manter as opções de **10 e 11 dias** e a sequência de telas do HTML. Vincular o calendário ao modelo escolhido e às etapas aprovadas para o rebanho. A Embrapa descreve ambos os dias de inseminação, com etapas intermediárias que variam pelo protocolo. [Capítulo técnico da Embrapa](https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/921068/1/Biotecnologia-aplicada-a-pecuaria-bovina.pdf#page=17) |
+| Doses de sêmen | Sugerir **1 dose por animal** na IA/IATF com sêmen de estoque, como no HTML. Permitir registrar a quantidade efetivamente usada e validar o saldo. No coletivo, mostrar o total antes de confirmar. [Inseminação artificial em bovinos, Embrapa](https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1058124/1/Documento412.pdf#page=39) |
+| Crias por parto | Usar **uma cria** como opção inicial e oferecer registro de **gêmeos e natimorto**, como no HTML. Cada cria viva recebe seus próprios dados. O registro coletivo permite um resultado por matriz, incluindo o parto gemelar. [Estudo sobre partos gemelares](https://www.journalofdairyscience.org/article/S0022-0302%2807%2971614-4/fulltext) |
+| Seleção coletiva | Manter **2 a 20 fêmeas leiteiras da mesma fazenda** por confirmação, conforme o limite operacional atual da API. Conservar a seleção na mesma lista usada para o lançamento individual, como no HTML, e apresentar o limite na interface. |
+
+Conferir no Web, no Mobile e na API a exclusão de animais de corte, de dupla finalidade e sem classificação. Usar um cenário com as quatro classificações na mesma fazenda para validar busca, ficha, composição, agenda e tentativa de lançamento por ID.
+
+### PDF da ficha e das exportações leiteiras
+
+- **Web no navegador.** A ficha individual segue **Imprimir / PDF**, com a mesma apresentação e o diálogo de impressão da [ficha técnica compartilhada](frontend/src/components/animal/AnimalTechnicalSheetModal.tsx). Planilhas e relatórios com ação **Exportar PDF** geram um arquivo para download, como no [relatório de rebanho](frontend/src/app/home/relatorios/rebanho/page.tsx).
+- **PWA instalado.** Oferecer o arquivo PDF para abrir, salvar ou compartilhar conforme o suporte do navegador. Quando o compartilhamento de arquivos estiver indisponível, oferecer download. Detectar o modo instalado pelo [padrão do PWA](frontend/src/components/pwa/PWAInstallPrompt.tsx).
+- **Mobile nativo.** Abrir o PDF no fluxo do sistema para visualização, salvamento ou compartilhamento conforme as opções do aparelho, seguindo a integração existente de [abertura e compartilhamento de arquivos](mobile/src/services/files/attachmentFiles.ts).
+- **Aceite.** Conferir o diálogo da ficha e o download de planilha ou relatório no Web, o download alternativo no PWA e a abertura do arquivo no Android e no iOS. Em cada plataforma, o documento respeita as mesmas permissões e o mesmo escopo de fazenda, animal ou filtros da tela.
 
 ### Revisão da implementação local
 
@@ -520,7 +708,7 @@ Após concluir a implementação da reprodução leiteira, comparar a página lo
 | Procedimentos e ficha | Adaptado. Cobertura, diagnóstico, parto e secagem reaproveitam operações individuais, com ficha e histórico. A secagem exige perfil autorizado e está disponível nas duas plataformas. Os atalhos e demais ações da ficha do protótipo ainda precisam de conferência em tela. |
 | Lançamentos coletivos | Web e Mobile oferecem diagnóstico com resultado comum, cobertura (IA, IATF ou monta), secagem e parto com resultado individual. Cada grupo reúne 2 a 20 fêmeas da mesma fazenda. A API revisa, confirma em uma transação e rejeita revisão desatualizada. Diferenças do protótipo: o parto registra até uma cria por matriz, o diagnóstico exige cobertura pendente e os demais procedimentos de manejo seguem nos fluxos existentes. |
 | IATF e sêmen | IA e IATF individuais e coletivas permitem selecionar um lote do estoque em Web e Mobile. A quantidade é por animal no grupo. A confirmação baixa o estoque na mesma transação da cobertura, e o protocolo pode vincular essa cobertura sem repetir a baixa. As etapas pendentes aparecem na agenda e levam à execução no protocolo de origem. |
-| Escopo e aceite | Listas, contagens e agenda usam animais leiteiros e de dupla finalidade. O diagnóstico coletivo também valida organização, fazenda, segmento e permissões no servidor. A homologação visual nas duas plataformas e a concorrência em PostgreSQL permanecem pendentes. |
+| Escopo e aceite | O critério vigente restringe listas, contagens, agenda e lançamentos a animais classificados para produção de leite. O diagnóstico coletivo também valida organização, fazenda, segmento e permissões no servidor. A homologação visual nas duas plataformas e a concorrência em PostgreSQL permanecem pendentes. |
 
 Verificação local de 29/11/2026. Passaram 37 testes direcionados de reprodução, protocolos e operações bovinas em SQLite, incluindo reversão da gravação coletiva, rejeição de confirmação repetida, limite da agenda, previsão de secagem e composição do segmento. Após ampliar as operações coletivas, passaram os 10 testes da suíte de reprodução, incluindo inseminação, reversão da secagem e parto coletivo. Os cinco testes de estoque por segmento, as suítes de autenticação e reprodução do Mobile, o TypeScript do Mobile e o lint Web também passaram. A verificação de tipos do código Web passou sem os arquivos gerados em `.next/types`, que contêm referências a rotas ausentes.
 
@@ -543,11 +731,11 @@ Regra de segmento: a reprodução leiteira considera só animais com finalidade 
 | 3 | Composição do rebanho | Atendido | Gráfico de rosca com legenda e percentuais. |
 | 4 | Indicadores | Atendido | Taxa de prenhez, protocolo, aguardando diagnóstico, partos e secagens em 30 dias. |
 | 5 | Alertas e pendências com atrasos | Atendido | Atrasos agrupados por manejo com o maior atraso ("Atrasado 6 d") e alertas de estoque. |
-| 6 | Próximos manejos | Atendido | Tabela por data e manejo com a quantidade de animais (30 dias). |
+| 6 | Próximos manejos | Validar | Tabela por data e manejo com a quantidade de animais até 45 dias à frente. Conferir o limite e a data de cada manejo aplicando os critérios acima. |
 | 7 | Lançar procedimentos guiado: busca por número ou nome, situação, último e próximo procedimento | Atendido | Aba própria com busca, cartão do animal e passo 2 com as ações. |
 | 8 | Só as ações possíveis, com destaque do próximo passo | Atendido | A API devolve as ações permitidas e a principal, marcada como "Próximo passo". |
 | 9 | Vários animais de uma vez | Atendido | Modo "Vários animais" e seleção nas fases do Rebanho (2 a 20, mesma fazenda). |
-| 10a | Inseminar ou monta, ultrassom, parto, perda, iniciar IATF | Atendido | Individuais pela ficha ou pelo lançamento guiado; coletivos para cobertura, diagnóstico, parto e secagem. |
+| 10a | Inseminar ou monta, ultrassom, parto, perda, iniciar IATF | Parcial | Os fluxos individuais e coletivos já existem. Aplicar a previsão de ultrassom em 30 dias quando a data estiver em branco e validar o registro de gêmeos e natimortos nos dois clientes, inclusive no parto coletivo. |
 | 10b | Secar a vaca com medicamento | Atendido | Medicamento do estoque opcional; a secagem confirma um manejo sanitário com baixa, carência e custo pelo caminho existente. |
 | 10c | Entrou no cio, cancelar cio, ultrassom antes de cobrir | Atendido | Cio e exame registrados no histórico; cio cancelável em até 2 dias sem cobertura; exame "apta" leva a vaca para Pronta para cobrir. |
 | 10d | Vacinação, medicação, pesagem, morte | Atendido | Abertos a partir do lançamento e da ficha com os formulários existentes. |
@@ -558,7 +746,7 @@ Regra de segmento: a reprodução leiteira considera só animais com finalidade 
 | 14 | Filtros por lote, situação e pendência | Atendido | Busca, lote, situação e "Pendente hoje ou atrasado". |
 | 15 | Pendências da visão geral com lote, fase e prazo | Atendido | Tabela paginada com olho para a ficha. |
 | 16 | Resultados da reprodução com meta | Atendido | Seis índices dos últimos 12 meses com meta, situação e base de cálculo. As metas são configuráveis por organização (gerente ou administrador), com os valores do protótipo como padrão. |
-| 17 | Ficha do animal com impressão | Atendido | Dados, números, reprodução, pesagens, sanidade, histórico, observações e ações; impressão só da ficha. "Gerar PDF" usa a opção de salvar em PDF da impressão. |
+| 17 | Ficha do animal com impressão e PDF | Parcial | A impressão Web da ficha já existe. Conferir o padrão **Imprimir / PDF** dos demais segmentos e validar a entrega do arquivo no PWA instalado e no Mobile. |
 
 Paridade no Mobile: resumo (cartões, alertas, próximos manejos e resultados com meta), indicadores da fase, situação e próximo passo em cada animal, filtro de pendentes e, no detalhe, situação, último e próximo procedimento, ficha e ações (cio, cancelar cio, exame antes de cobrir, secagem com ou sem medicamento; cobertura, diagnóstico, parto e protocolos abrem as telas existentes). O lançamento guiado por busca do Web corresponde, no app, à lista com busca seguida do detalhe do animal.
 

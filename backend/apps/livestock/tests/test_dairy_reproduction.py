@@ -92,6 +92,49 @@ class DairyReproductionTests(APITestCase):
         self.assertEqual(page["results"][0]["situation"], "postpartum")
         self.assertEqual(page["results"][0]["dim"], 10)
 
+    def test_pending_groups_use_actual_due_date_and_count_beyond_preview(self):
+        for index, offset in enumerate((-1, 0, 3, 4, 7, 8)):
+            self.pregnant(self.animal(f"P{index}"), offset)
+        first = self.get("pending", page_size=2)
+        self.assertEqual(first["count"], 5)
+        self.assertEqual(first["due_counts"], {"overdue": 1, "today": 1, "soon": 1, "later": 2})
+        self.assertEqual([row["due_bucket"] for row in first["results"]], ["overdue", "today"])
+        second = self.get("pending", page=2, page_size=2)
+        self.assertEqual([row["due_bucket"] for row in second["results"]], ["soon", "later"])
+
+    def test_home_alert_preferences_are_personal_idempotent_and_do_not_finish_the_procedure(self):
+        from unittest.mock import patch
+
+        from apps.livestock.models import AcknowledgedOperationalAlert
+
+        cow = self.animal("L1")
+        self.pregnant(cow, 3)
+        overview = self.get("pending", home="true")
+        payload = {"action": "snooze", "alert_key": overview["results"][0]["alert_key"], "snapshot_date": overview["snapshot_date"]}
+        url = f"{API}dairy-reproduction/alert-preference/{cow.pk}/?production=dairy"
+        foreign = Organization.objects.create(name="Outra", slug="foreign-dairy-alert")
+        foreign_farm = Farm.objects.create(organization=foreign, name="Outra fazenda")
+        other = self.animal("L2", farm=foreign_farm)
+        self.assertEqual(self.client.post(url.replace(str(cow.pk), str(other.pk)), payload, format="json").status_code, 404)
+        for _ in range(2):
+            response = self.client.post(url, payload, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.get("pending", home="true")["count"], 0)
+        self.assertEqual(self.get("pending")["count"], 1)
+        self.assertEqual(AcknowledgedOperationalAlert.objects.count(), 1)
+
+        peer = get_user_model().objects.create_user(email="peer-dairy@example.invalid", password="test", organization=self.org, role="manager")
+        self.client.force_authenticate(peer)
+        self.assertEqual(self.get("pending", home="true")["count"], 1)
+        self.client.force_authenticate(self.user)
+        with patch("django.utils.timezone.localdate", return_value=self.today + timedelta(days=1)):
+            self.assertEqual(self.get("pending", home="true")["count"], 1)
+            self.assertEqual(self.client.post(url, payload, format="json").status_code, 409)
+            payload.update(action="dismiss", snapshot_date=str(self.today + timedelta(days=1)))
+            self.assertEqual(self.client.post(url, payload, format="json").status_code, 200)
+            self.assertEqual(self.get("pending", home="true")["count"], 0)
+        self.assertEqual(cow.pregnancies.count(), 1)
+
     def test_heat_exam_and_cancel(self):
         cow = self.animal("L1")
         url = f"{API}animals/{cow.pk}/"

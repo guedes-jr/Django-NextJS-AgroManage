@@ -578,6 +578,9 @@ class FormulaIngredienteSerializer(serializers.ModelSerializer):
 class FormulaRacaoSerializer(serializers.ModelSerializer):
     ingredientes = FormulaIngredienteSerializer(many=True, required=False)
     item_final_nome = serializers.CharField(source="item_final.nome", read_only=True)
+    item_final_estoque = serializers.DecimalField(
+        source="item_final.estoque_atual", max_digits=10, decimal_places=2, read_only=True, default=None
+    )
     especie_animal_display = serializers.CharField(
         source="get_especie_animal_display", read_only=True
     )
@@ -586,7 +589,7 @@ class FormulaRacaoSerializer(serializers.ModelSerializer):
         model = FormulaRacao
         fields = [
             "id", "nome", "descricao", "especie_animal", "especie_animal_display", "segmento",
-            "item_final", "item_final_nome", "ativa", "ingredientes",
+            "item_final", "item_final_nome", "item_final_estoque", "ativa", "ingredientes",
         ]
 
     def validate(self, attrs):

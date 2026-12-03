@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -641,6 +641,45 @@ class CattleWorkspaceTests(APITestCase):
             self.client.get(reverse("cattle-overview")).data["agenda"][0]["date"],
             "2026-04-01",
         )
+
+    def test_dairy_sanitary_attention_returns_overdue_and_near_confirmed_follow_ups(self):
+        today = timezone.localdate()
+        self.cow.cattle_purpose = "dairy"
+        self.cow.save(update_fields=["cattle_purpose"])
+        expected = []
+        for offset in (-1, 7, 8, 1):
+            result = self.management("sanitary", next_procedure_date=str(today + timedelta(days=offset)))
+            self.assertEqual(result.status_code, 201, result.data)
+            if offset != 1:
+                confirmed = self.post("cattle-management-confirm", {}, result.data["id"])
+                self.assertEqual(confirmed.status_code, 200, confirmed.data)
+            if offset <= 7 and offset != 1:
+                expected.append(result.data["id"])
+        result = self.client.get("/api/v1/livestock/cattle/agenda/", {
+            "production": "dairy", "kind": "sanitary", "period": "attention",
+        })
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([row["source_id"] for row in result.data["results"]], expected)
+        self.assertEqual([row["period"] for row in result.data["results"]], ["overdue", "upcoming"])
+
+    def test_dairy_milk_withdrawal_alert_includes_confirmed_end_day(self):
+        from unittest.mock import patch
+
+        self.cow.cattle_purpose = "dairy"
+        self.cow.save(update_fields=["cattle_purpose"])
+        end = date(2026, 3, 5)
+        response = self.management("sanitary", milk_withdrawal_until=str(end))
+        self.assertEqual(response.status_code, 201, response.data)
+        url = reverse("cattle-animal-list")
+        params = {"production": "dairy", "status": "active", "withdrawal": "milk", "view": "operational"}
+        with patch("django.utils.timezone.localdate", return_value=end):
+            self.assertEqual(self.client.get(url, params).data["count"], 0)
+            confirm = self.post("cattle-management-confirm", {}, response.data["id"])
+            self.assertEqual(confirm.status_code, 200, confirm.data)
+            rows = self.client.get(url, params).data["results"]
+            self.assertEqual([(row["id"], row["milk_withdrawal_until"]) for row in rows], [(str(self.cow.pk), str(end))])
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 3, 6)):
+            self.assertEqual(self.client.get(url, params).data["count"], 0)
 
     def test_sanitary_cannot_silently_restrict_previously_usable_milk(self):
         self.post(

@@ -1,6 +1,15 @@
 /* Excel, PDF, image, share and print for the report and the corral list (prototype vRxOut / vAlOut). */
 export interface ExportGroup { title: string; rows: string[][] }
-export interface ExportDocument { title: string; subtitle: string[]; columns: string[]; groups: ExportGroup[]; fileName: string }
+export interface ExportDocument { title: string; subtitle: string[]; columns: string[]; groups: ExportGroup[]; fileName: string; brandPdf?: boolean }
+
+const brandLogo = "/pwa-leaf-v2-192x192.png";
+const brandWebsite = "https://fazendamais.com";
+
+async function loadPdfLogo() {
+  const response = await fetch(brandLogo);
+  if (!response.ok) throw new Error("Fazenda Mais logo unavailable");
+  return new Uint8Array(await response.arrayBuffer());
+}
 
 function download(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -29,17 +38,22 @@ export async function exportXlsx(doc: ExportDocument) {
 }
 
 async function buildPdf(doc: ExportDocument) {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+  const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([
+    import("jspdf"), import("jspdf-autotable"), doc.brandPdf ? loadPdfLogo() : undefined,
+  ]);
   const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const width = pdf.internal.pageSize.getWidth();
+  const titleLeft = logo ? 76 : 32;
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(14);
-  pdf.text(doc.title, 32, 36);
+  const title = logo ? pdf.splitTextToSize(doc.title, width - titleLeft - 32) as string[] : [doc.title];
+  if (!logo) pdf.text(doc.title, titleLeft, 36);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
   pdf.setTextColor(80);
-  let y = 52;
+  let y = (logo ? 65 : 52) + (title.length - 1) * 16;
   doc.subtitle.forEach(line => {
-    const wrapped = pdf.splitTextToSize(line, pdf.internal.pageSize.getWidth() - 64) as string[];
+    const wrapped = pdf.splitTextToSize(line, width - 64) as string[];
     pdf.text(wrapped, 32, y);
     y += wrapped.length * 11;
   });
@@ -49,9 +63,25 @@ async function buildPdf(doc: ExportDocument) {
     group.rows.forEach(row => body.push(row));
   });
   autoTable(pdf, {
-    startY: y + 4, head: [doc.columns], body, theme: "grid", margin: { left: 32, right: 32 },
+    startY: y + 4, head: [doc.columns], body, theme: "grid",
+    margin: { left: 32, right: 32, ...(logo ? { top: 60 + (title.length - 1) * 16, bottom: 48 } : {}) },
     styles: { fontSize: 7.5, cellPadding: 3, overflow: "linebreak" },
     headStyles: { fillColor: [21, 128, 61], textColor: 255, fontStyle: "bold" },
+    didDrawPage: logo ? () => {
+      const height = pdf.internal.pageSize.getHeight();
+      pdf.addImage(logo, "PNG", 30, 18, 38, 38, "fazenda-mais-logo");
+      pdf.setDrawColor(215, 224, 217);
+      pdf.setLineWidth(0.6);
+      pdf.line(32, height - 39, width - 32, height - 39);
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(14);
+      pdf.setTextColor(0);
+      pdf.text(title, titleLeft, 42);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(9);
+      pdf.setTextColor(20, 83, 45);
+      pdf.textWithLink(brandWebsite, (width - pdf.getTextWidth(brandWebsite)) / 2, height - 23, { url: brandWebsite });
+    } : undefined,
   });
   return pdf;
 }

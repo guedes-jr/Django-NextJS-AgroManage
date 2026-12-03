@@ -8,15 +8,16 @@ import { cattleService, cattleError, type CattleAgendaEvent, type CattleManageme
 import { CattleForm, type CattleFormSpec } from "./CattleForm";
 import styles from "./cattle.module.css";
 
-export function CattleAgenda({ farm, refresh, canWrite, manager, onAnimalAction, onChanged, production }: {
+export function CattleAgenda({ farm, refresh, canWrite, manager, onAnimalAction, onChanged, production, sanitaryAttention = false }: {
   farm: string; refresh: number; canWrite: boolean; manager: boolean;
   production?: "beef" | "dairy";
+  sanitaryAttention?: boolean;
   onAnimalAction: (event: CattleAgendaEvent) => void; onChanged: () => void;
 }) {
   const { language, t } = useOrganizationLocale();
   const segment = useCattleSegment() || "beef";
-  const [period, setPeriod] = useState(production === "dairy" ? "next_45_days" : "current");
-  const [kind, setKind] = useState(production === "dairy" ? "reproduction" : "all");
+  const [period, setPeriod] = useState(sanitaryAttention ? "attention" : production === "dairy" ? "next_45_days" : "current");
+  const [kind, setKind] = useState(sanitaryAttention ? "sanitary" : production === "dairy" ? "reproduction" : "all");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page<CattleAgendaEvent> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,9 +44,10 @@ export function CattleAgenda({ farm, refresh, canWrite, manager, onAnimalAction,
     } catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
   }
   return <section className={styles.panel}>
-    <div className={styles.sectionTitle}><div><span>{t("workspace.nextActions")}</span><h2>{production === "dairy" ? (language === "en" ? "Dairy reproduction agenda" : language === "es" ? "Agenda de reproducción lechera" : "Agenda da reprodução leiteira") : t("workspace.herdAgenda")}</h2></div><Link href="/home/agenda" className="btn btn-sm btn-outline-success">{t("workspace.organizationAgendaLabel")}</Link></div>
+    <div className={styles.sectionTitle}><div><span>{t("workspace.nextActions")}</span><h2>{production === "dairy" && !sanitaryAttention ? (language === "en" ? "Dairy reproduction agenda" : language === "es" ? "Agenda de reproducción lechera" : "Agenda da reprodução leiteira") : t("workspace.herdAgenda")}</h2></div><Link href="/home/agenda" className="btn btn-sm btn-outline-success">{t("workspace.organizationAgendaLabel")}</Link></div>
     <div className="d-flex flex-wrap gap-2 my-3">
       <label className="small">{t("plantations.operation.period")}<select className="form-select form-select-sm" value={period} onChange={event => { setPeriod(event.target.value); setPage(1); setLoading(true); }}>
+        {sanitaryAttention && <option value="attention">{t("dashboard.alertsAndTasks")}</option>}
         {Object.entries({ ...(production === "dairy" ? { next_45_days: language === "en" ? "Next 45 days" : language === "es" ? "Próximos 45 días" : "Próximos 45 dias" } : {}), current: "Hoje e próximos", overdue: "Atrasados", today: "Hoje", upcoming: "Futuros", all: "Todos" }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label className="small">{t("plantations.labor.workerType")}<select className="form-select form-select-sm" value={kind} onChange={event => { setKind(event.target.value); setPage(1); setLoading(true); }}>

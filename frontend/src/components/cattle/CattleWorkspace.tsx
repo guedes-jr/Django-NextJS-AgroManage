@@ -86,7 +86,7 @@ function AnimalRowActions({ compact, identifier, children }: { compact: boolean;
   </details>;
 }
 
-export function CattleWorkspace({ view = "overview", production, youngFemales = false, dairyAnimals = false, initialReproductionTab = "dashboard", initialReproductionPhase, initialMedication = false }: { initialMedication?: boolean; initialReproductionTab?: string; initialReproductionPhase?: string; view?: CattleView; production?: "beef" | "dairy"; youngFemales?: boolean; dairyAnimals?: boolean }) {
+export function CattleWorkspace({ view = "overview", production, youngFemales = false, dairyAnimals = false, initialReproductionTab = "dashboard", initialReproductionPhase, initialMedication = false, initialDairyRecord, initialWithdrawal = "", initialSearch = "", sanitaryAttention = false }: { initialMedication?: boolean; initialDairyRecord?: string; initialWithdrawal?: "" | "milk"; initialSearch?: string; sanitaryAttention?: boolean; initialReproductionTab?: string; initialReproductionPhase?: string; view?: CattleView; production?: "beef" | "dairy"; youngFemales?: boolean; dairyAnimals?: boolean }) {
   const { language, t } = useOrganizationLocale();
   const statuses = getStatuses(t);
   const categoryKeys: Record<string, TranslationKey> = { "Bezerro": "workspace.maleCalf", "Garrote": "workspace.yearlingMale", "Novilha": "workspace.heifer", "Touro": "workspace.bull", "Matriz": "swineReproduction.matrix", "Vaca": "workspace.cow", "Terminação": "swine.categoryFinishing", "Reprodutor": "swine.categoryBoar" };
@@ -127,7 +127,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [sales, setSales] = useState<Awaited<ReturnType<typeof cattleService.sales>>>([]);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState("active");
   const [category, setCategory] = useState("");
   const [reproductionPageSize, setReproductionPageSize] = useState(10);
@@ -137,7 +137,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [dairyTab, setDairyTab] = useState("all");
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
   const [farm, setFarm] = useState("");
-  const [withdrawal, setWithdrawal] = useState("");
+  const [withdrawal, setWithdrawal] = useState<string>(initialWithdrawal);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -628,7 +628,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
         onFarm={value => setFarm(value)} canWrite={canWrite} preparing={preparing} submitting={submittingDairyProcedure} onSubmitStateChange={setSubmittingDairyProcedure} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
         launchForm={inlineReproductionForm || (inlineProtocol ? protocolStart || stageForm || matingForm || vaccinationForm : null)} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
-        onDiscardLaunch={discardDairyLaunch}
+        onDiscardLaunch={discardDairyLaunch} initialRecord={initialDairyRecord}
         onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
         classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
       {view === "reproduction" && !dairyReproductionPage && <CattleReproduction key={farm} production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}
@@ -651,7 +651,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         onHistory={openHistory} onEdit={editAnimal} />}
 
 
-      {view === "health" && <CattleAgenda key={farm || "all"} farm={farm} refresh={refresh} canWrite={canWrite && !preparing} manager={manager} onAnimalAction={agendaAnimalAction} onChanged={() => setRefresh(value => value + 1)} />}
+      {view === "health" && <CattleAgenda key={farm || "all"} farm={farm} refresh={refresh} canWrite={canWrite && !preparing} manager={manager} sanitaryAttention={sanitaryAttention} production={sanitaryAttention ? "dairy" : undefined} onAnimalAction={agendaAnimalAction} onChanged={() => setRefresh(value => value + 1)} />}
       {view === "management" ? (manager ? <CattleManagementWorkspace key={initialMedication ? "medication" : "management"} initialMedication={initialMedication} production={production} farms={farms} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} /> : <p role="alert">{t("workspace.groupManagementRequiresAManagerOrAdministrator")}</p>) : ["overview", "reports"].includes(view) ? <>
         {view === "overview" && <section aria-labelledby="cattle-modules-title" className={styles.operations}>
           <div className={homeStyles.modulesHeading}><div><span>{t("swine.home.operations")}</span><h2 id="cattle-modules-title">{t("swine.home.chooseModule")}</h2></div><p>{t("workspace.chooseAnAreaToContinueManagingTheHerd")}</p></div>

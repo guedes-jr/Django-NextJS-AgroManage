@@ -16,18 +16,23 @@ import {canReadCattle} from './contracts';
 import {cattleMessages,cattleLabel} from './messages';
 import {milkTrendMessages} from './milkTrendMessages';
 import {milkTrendQuerySchema,formatMilkVolume,type MilkTrendOptions,type MilkTrendQuery,type MilkTrendAnimal} from './milkTrendContracts';
+import {dairyReferenceDate} from './dairyOverviewContracts';
 export function MilkTrendScreen(){
- const params=useLocalSearchParams(),route=z.object({production:z.literal('dairy'),farm:z.uuid().optional()}).safeParse(params),{state,controller,language}=useAuth(),{farm}=useWorkspace(),t=milkTrendMessages[language],w=workspaceMessages[language],farmId=route.success?route.data.farm??farm?.id:undefined,allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
+ const params=useLocalSearchParams(),route=z.object({production:z.literal('dairy'),farm:z.uuid().optional(),day:z.iso.date().optional(),animal:z.uuid().optional()}).safeParse(params),{state,controller,language}=useAuth(),{farm}=useWorkspace(),t=milkTrendMessages[language],w=workspaceMessages[language],farmId=route.success?(route.data.day?undefined:route.data.farm??farm?.id):undefined,allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
+ const day=route.success?route.data.day:undefined;
+ const alertAnimal=route.success?route.data.animal:undefined;
  const q=useQuery({queryKey:['milk-trend-options',farmId],enabled:allowed,staleTime:0,queryFn:({signal})=>controller.milkTrendOptions(farmId,signal)}),{refetch}=q;useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));
- return <WorkspaceShell active="dairy" title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:q.isError?<View style={ms.list}><ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/></View>:q.isPending?<View style={ms.list}><SkeletonList rows={3}/></View>:<Report key={farmId??'all'} options={q.data}/>}</WorkspaceShell>;
+ return <WorkspaceShell active="dairy" title={t.title}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:q.isError?<View style={ms.list}><ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/></View>:q.isPending?<View style={ms.list}><SkeletonList rows={3}/></View>:<Report key={`${day??farmId??'all'}:${alertAnimal??''}`} options={q.data} alertDay={day} alertAnimal={alertAnimal}/>}</WorkspaceShell>;
 }
 const shift=(day:string,delta:number)=>{const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);};
 type Period='7'|'30'|'90'|'custom';
-function Report({options}:{options:MilkTrendOptions}){
+function Report({options,alertDay,alertAnimal}:{options:MilkTrendOptions;alertDay?:string;alertAnimal?:string}){
  const {controller,language}=useAuth(),t=milkTrendMessages[language],w=workspaceMessages[language],c=cattleMessages[language];
- const [period,setPeriod]=useState<Period>('custom'),[start,setStart]=useState(options.start),[end,setEnd]=useState(options.end),[drop,setDrop]=useState(String(Number(options.drop_percent))),[animal,setAnimal]=useState<MilkTrendAnimal>(),[picker,setPicker]=useState(false);
+ const reference=alertDay&&alertDay>'0001-01-01'?dairyReferenceDate(alertDay,options.today):null;
+ const [period,setPeriod]=useState<Period>('custom'),[start,setStart]=useState(reference?shift(reference,-1):options.start),[end,setEnd]=useState(reference??options.end),[drop,setDrop]=useState(String(Number(options.drop_percent))),[animal,setAnimal]=useState<MilkTrendAnimal>(),[picker,setPicker]=useState(false);
  const choose=(p:Period)=>{setPeriod(p);if(p!=='custom'){setEnd(options.today);setStart(shift(options.today,-(Number(p)-1)));}};
- const parsed=milkTrendQuerySchema.safeParse({production:'dairy',farm:options.farm?.id,start,end,animal:animal?.id,drop_percent:drop});
+ const [initialAnimal,setInitialAnimal]=useState(reference?alertAnimal:undefined);
+ const parsed=milkTrendQuerySchema.safeParse({production:'dairy',farm:options.farm?.id,start,end,animal:animal?.id??initialAnimal,drop_percent:drop});
  const query=parsed.success?parsed.data:null;
  const q=useQuery({queryKey:['milk-trends',query],enabled:!!query,staleTime:0,queryFn:({signal})=>controller.milkTrends(query!,signal)}),{refetch}=q;useFocusEffect(useCallback(()=>{if(query)void refetch();},[query,refetch]));
  const [refreshing,setRefreshing]=useState(false);
@@ -38,7 +43,7 @@ function Report({options}:{options:MilkTrendOptions}){
   <FilterChips value={period} onChange={choose} options={[{value:'7',label:`7 ${t.days.toLowerCase()}`},{value:'30',label:`30 ${t.days.toLowerCase()}`},{value:'90',label:`90 ${t.days.toLowerCase()}`},{value:'custom',label:`${date(start)} – ${date(end)}`}]}/>
   {period==='custom'&&<View style={{gap:8}}><Text style={ui.label}>{t.start}</Text><DateStepper value={start} max={end} onChange={setStart} language={language}/><Text style={ui.label}>{t.end}</Text><DateStepper value={end} min={start} max={options.today} onChange={setEnd} language={language}/></View>}
   <View style={{gap:6}}><Text style={ui.label}>{t.drop}</Text><FilterChips value={drop} onChange={setDrop} options={drops.map(v=>({value:v,label:`${v}%`}))}/></View>
-  <View style={ms.wrap}><SelectChip label={t.all} value={animal?`${animal.identifier}`:undefined} active={!!animal} onPress={()=>setPicker(true)}/>{animal&&<Shortcut label={t.all} onPress={()=>setAnimal(undefined)}/>}</View>
+  <View style={ms.wrap}><SelectChip label={t.all} value={animal?.identifier??data?.animal?.identifier} active={!!(animal||initialAnimal)} onPress={()=>setPicker(true)}/>{(animal||initialAnimal)&&<Shortcut label={t.all} onPress={()=>{setAnimal(undefined);setInitialAnimal(undefined);}}/>}</View>
   {!query&&<Notice tone="danger" text={t.invalid}/>}
   {q.isFetching&&!data?<SkeletonList rows={2}/>:q.isError?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:data&&<>
    {data.animal&&<Notice tone="info" text={`${data.animal.identifier} · ${cattleLabel(c,data.animal.purpose)}`}/>}
@@ -54,7 +59,7 @@ function Report({options}:{options:MilkTrendOptions}){
   renderItem={({item})=><ListRow meta={item.aggregate?t.aggregate:`${t.individual} · ${t.cows}: ${item.milked_cows}`} title={date(item.date)} subtitle={`${t.discarded}: ${volume(item.discarded)} · ${t.usable}: ${volume(item.usable)}`} value={volume(item.produced)} status={data?.drop_alert?.date===item.date?{label:t.alert,tone:'danger'}:undefined}/>}
   ListEmptyComponent={data&&!data.series.length?<EmptyState title={t.empty}/>:undefined}
   ListFooterComponent={<Notice tone="neutral" text={`${t.scope} ${t.note}`}/>}/>
-  {picker&&query&&<AnimalPicker query={query} onClose={()=>setPicker(false)} onSelect={row=>{setAnimal(row);setPicker(false);}}/>}</>;
+  {picker&&query&&<AnimalPicker query={query} onClose={()=>setPicker(false)} onSelect={row=>{setAnimal(row);setInitialAnimal(undefined);setPicker(false);}}/>}</>;
 }
 function AnimalPicker({query,onClose,onSelect}:{query:MilkTrendQuery;onClose:()=>void;onSelect:(row:MilkTrendAnimal)=>void}){
  const {controller,language}=useAuth(),t=milkTrendMessages[language],w=workspaceMessages[language],c=cattleMessages[language],[search,setSearch]=useState('');

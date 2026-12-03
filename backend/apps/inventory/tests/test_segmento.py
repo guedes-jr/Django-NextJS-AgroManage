@@ -49,7 +49,10 @@ class SegmentoTests(APITestCase):
         general = item("Vacina geral", "vacina")
         item("Sêmen de corte", "semen", "gado-de-corte")
         item("Vacina suína", "vacina", "suinos")
-        item("Ração leiteira", "racao", "pecuaria-leiteira")
+        feed = self.item("Ração leiteira", segmento="pecuaria-leiteira", estoque_minimo=2)
+        self.item("Ração de corte", segmento="gado-de-corte", estoque_minimo=2)
+        self.item("Ração inativa", segmento="pecuaria-leiteira", estoque_minimo=2, ativo=False)
+        item("Ração em doses", "racao", "pecuaria-leiteira")
         other = Organization.objects.create(name="Outra", slug="outra-dairy-stock")
         item("Vacina de outra organização", "vacina", org=other)
         sufficient = item("Medicamento com saldo", "medicamento")
@@ -61,6 +64,16 @@ class SegmentoTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual({str(row["id"]) for row in response.data["results"]}, {str(dairy.pk), str(general.pk)})
         self.assertTrue(all("custo_unitario" not in row for row in response.data["results"]))
+
+        operations = self.client.get("/api/v1/inventory/items/", {
+            "view": "operational", "scope": "dairy-operations", "status": "baixo",
+        })
+        self.assertEqual(operations.status_code, 200, operations.data)
+        self.assertEqual(
+            {str(row["id"]) for row in operations.data["results"]},
+            {str(dairy.pk), str(general.pk), str(feed.pk)},
+        )
+        self.assertTrue(all("custo_unitario" not in row for row in operations.data["results"]))
 
     def test_produced_feed_belongs_to_the_formula_segment(self):
         corn = self.item("Milho")

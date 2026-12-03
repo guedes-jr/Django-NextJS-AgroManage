@@ -1,4 +1,10 @@
 const pt={context:'Fazenda e filtros',filter:'Situação dos tanques',storage:'Armazenamento',actions:'Movimentos e operações',selectFarm:'Selecione uma fazenda para cadastrar um tanque.',readonlyAccess:'Acesso somente leitura',title:'Tanques de leite',open:'Consultar tanques de leite',detail:'Ficha do tanque',capacity:'Capacidade',balance:'Leite armazenado',active:'Ativos',inactive:'Inativos',all:'Todos',enabled:'Ativo',disabled:'Inativo',empty:'Nenhum tanque neste filtro.',notes:'Observações',readOnly:'A ordenha só entra no saldo após confirmação no tanque. Consulte movimentos e qualidade na ficha.',refresh:'Atualizar',view:'Abrir tanque',warning:'Saldo superior à capacidade. Confira o histórico de movimentos.'};
+export const tankCapacityAlert={
+ 'pt-BR':'Tanques sem espaço disponível',
+ 'pt-PT':'Depósitos sem espaço disponível',
+ en:'Tanks at capacity',
+ es:'Tanques sin espacio disponible',
+};
 export const tankMessages={
  'pt-BR':pt,
  'pt-PT':{...pt,title:'Depósitos de leite',open:'Consultar depósitos de leite',detail:'Ficha do depósito',empty:'Nenhum depósito neste filtro.',view:'Abrir depósito',readOnly:'A ordenha só entra no saldo após confirmação no depósito. Consulte movimentos e qualidade na ficha.'},

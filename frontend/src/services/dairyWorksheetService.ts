@@ -37,7 +37,7 @@ export type DairyWorksheetReceipt = {
 };
 const path = '/livestock/cattle/dairy-worksheet/';
 export const dairyWorksheetService = {
-  get: async (params: {farm: string; date: string; batch?: string; search?: string; page: number; page_size: number}, signal?: AbortSignal) =>
+  get: async (params: {farm: string; date: string; batch?: string; search?: string; pending_only?: boolean; page: number; page_size: number}, signal?: AbortSignal) =>
     (await api.get<DairyWorksheet>(path, {params, signal})).data,
   save: async (command: DairyWorksheetCommand) => (await api.post<DairyWorksheetReceipt>(path, command)).data,
   receipt: async (farm: string, key: string) => (await api.get<DairyWorksheetReceipt>(`${path}${farm}/${key}/`)).data,

@@ -56,13 +56,14 @@ function useLaunchScroll(enabled:boolean,listRef:RefObject<FlatList<Reproduction
  return {setTarget,setProceduresTop,setFormTop};
 }
 export function ReproductionScreen(){
- const params=useLocalSearchParams(),route=z.object({production:productionSchema,farm:z.uuid().optional()}).safeParse(params);
+ const params=useLocalSearchParams(),route=z.object({production:productionSchema,farm:z.uuid().optional(),pending:z.literal('1').optional()}).safeParse(params);
  const {state,controller,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=reproductionMessages[language],c=cattleMessages[language],w=workspaceMessages[language];
  const queryClient=useQueryClient();
  const production=route.success?route.data.production:'beef',farmId=route.success?route.data.farm??farm?.id:undefined;const allowed=route.success&&state.status==='signedIn'&&canReadCattle(state.session.user);
- const [group,setGroup]=useState<ReproductionQuery['group']>('all'),[search,setSearch]=useState(''),[pending,setPending]=useState(false);
+ const startPending=route.success&&production==='dairy'&&route.data.pending==='1';
+ const [group,setGroup]=useState<ReproductionQuery['group']>('all'),[search,setSearch]=useState(''),[pending,setPending]=useState(startPending);
  const [animalPicker,setAnimalPicker]=useState(false);
- const [mode,setMode]=useState<'summary'|'launch'|'browse'>('summary');
+ const [mode,setMode]=useState<'summary'|'launch'|'browse'>(startPending?'browse':'summary');
  const dairy=production==='dairy';
  const summary=dairy&&mode==='summary';
  const launching=dairy&&mode==='launch';

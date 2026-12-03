@@ -3,7 +3,7 @@ import {tankMessages} from './tankMessages';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../auth/AuthProvider';
@@ -20,8 +20,10 @@ import { canReadCattle,canCreateCattle } from '../cattle/contracts';
 import { milkCalendarDate,isPeriodMilkTotal,milkKinds,type MilkQuery,type MilkCow,type MilkRecord,type MilkTotal } from './contracts';
 import { milkMessages } from './messages';
 import { MilkPeriodDetails } from './MilkPeriodDetails';
+import { dairyReferenceDate } from '../cattle/dairyOverviewContracts';
 const denied=(error:unknown)=>isAxiosError(error)&&[401,403,404].includes(error.response?.status??0);
 export function MilkScreen(){
+ const params=useLocalSearchParams<{date?:string;pending?:string}>();
  const {state,controller,language}=useAuth();const w=workspaceMessages[language];const t=milkMessages[language];
  const allowed=state.status==='signedIn'&&canReadCattle(state.session.user);
  const options=useQuery({queryKey:['milk-options'],enabled:allowed,queryFn:async({signal})=>{const value=await controller.agendaOptions(signal);return {...value,today:organizationDay(value.timezone)};}});
@@ -30,13 +32,18 @@ export function MilkScreen(){
  if(!allowed)return <WorkspaceShell active="milk" title={t.title}><Text style={s.error}>{w.noAccess}</Text></WorkspaceShell>;
  if(options.isPending)return <WorkspaceShell active="milk" title={t.title}><Busy label={w.loading}/></WorkspaceShell>;
  if(!options.data||options.isError)return <WorkspaceShell active="milk" title={t.title}><View style={s.content}><Text style={s.error}>{w.error}</Text><AgendaButton label={w.retry} onPress={()=>void options.refetch()}/></View></WorkspaceShell>;
- return <MilkContents today={options.data.today} readOnly={options.data.read_only||state.status!=='signedIn'||options.data.user_id!==state.session.user.id}/>;
+ const today=options.data.today;
+ const initialDate=typeof params.date==='string' ? dairyReferenceDate(params.date,today) : null;
+ const pendingOnly=params.pending==='1';
+ return <MilkContents key={`${initialDate??'default'}:${pendingOnly}`} today={today} initialDate={initialDate??today} initialPendingOnly={pendingOnly} readOnly={options.data.read_only||state.status!=='signedIn'||options.data.user_id!==state.session.user.id}/>;
 }
-function MilkContents({today,readOnly}:{today:string;readOnly:boolean}){
+function MilkContents({today,initialDate,initialPendingOnly,readOnly}:{today:string;initialDate:string;initialPendingOnly:boolean;readOnly:boolean}){
  const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const t=milkMessages[language],w=workspaceMessages[language];
- const [date,setDate]=useState(today),[kind,setKind]=useState<MilkQuery['kind']>('cows'),[search,setSearch]=useState(''),[details,setDetails]=useState(false);
+ const [date,setDate]=useState(initialDate),[kind,setKind]=useState<MilkQuery['kind']>('cows'),[search,setSearch]=useState(''),[details,setDetails]=useState(false);
  const summary=useQuery({queryKey:['milk-summary',date,farm?.id],queryFn:({signal})=>controller.milkSummary(date,farm?.id,signal)});
- const list=useInfinitePages<MilkCow|MilkRecord|MilkTotal>({queryKey:['milk-list','infinite',date,farm?.id,kind,search],enabled:true,fetchPage:(page,signal)=>controller.milkPage({date,farm:farm?.id,kind,search,page},signal)});
+ const [pendingOnly,setPendingOnly]=useState(initialPendingOnly);
+ const entryStatus=kind==='cows'&&pendingOnly?'pending':undefined;
+ const list=useInfinitePages<MilkCow|MilkRecord|MilkTotal>({queryKey:['milk-list','infinite',date,farm?.id,kind,search,entryStatus],enabled:true,fetchPage:(page,signal)=>controller.milkPage({date,farm:farm?.id,kind,search,page,entry_status:entryStatus},signal)});
  const {refetch:refreshSummary}=summary,{refetch:refreshList}=list;useFocusEffect(useCallback(()=>{void refreshSummary();void refreshList();},[refreshSummary,refreshList]));
  const total=denied(summary.error)?undefined:summary.data,blocked=denied(list.error);
  const writable=!readOnly&&state.status==='signedIn'&&canCreateCattle(state.session.user),editable=writable&&state.status==='signedIn'&&['admin','manager'].includes(state.session.user.access.role);
@@ -56,6 +63,7 @@ function MilkContents({today,readOnly}:{today:string;readOnly:boolean}){
   </>}
   <View style={ms.wrap}><Shortcut label={tankMessages[language].open} icon={<HomeIcon name="box" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/tanks')}/>{editable&&<Shortcut label={closingMessages[language].open} icon={<HomeIcon name="chart" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/closing')}/>}</View>
   <Segmented value={kind} onChange={value=>{setKind(value);setSearch('');}} options={milkKinds.map(value=>({value,label:t[value]}))}/>
+  {kind==='cows'&&<AgendaButton label={t.pendingEntry} selected={pendingOnly} onPress={()=>setPendingOnly(value=>!value)}/>}
   {kind!=='totals'?<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>:writable&&<Notice text={farm?t.modeHint:t.selectFarm}/>}
   {writable&&kind==='totals'&&!farm&&<Shortcut label={w.farms} onPress={()=>router.push('/farms')}/>}
   {list.isError&&!!list.rows.length&&<ErrorState message={t.stale} language={language} onRetry={()=>void refreshList()}/>}

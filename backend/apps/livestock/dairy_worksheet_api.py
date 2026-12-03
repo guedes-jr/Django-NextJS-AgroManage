@@ -21,8 +21,10 @@ class WorksheetQuery(serializers.Serializer):
         validators=[service.past_date], default=timezone.localdate
     )
     batch = serializers.UUIDField(required=False)
+    animal = serializers.UUIDField(required=False)
     search = serializers.CharField(max_length=100, allow_blank=True, default="")
     recorded_only = serializers.BooleanField(default=False)
+    pending_only = serializers.BooleanField(default=False)
 
 
 class DairyWorksheetView(APIView):
@@ -37,6 +39,8 @@ class DairyWorksheetView(APIView):
         )
         day = values["date"]
         rows = service.worksheet_rows(request.user.organization, day, farm.pk)
+        if values.get("animal"):
+            rows = rows.filter(pk=values["animal"])
         if values.get("batch"):
             rows = rows.filter(batch_id=values["batch"])
         if values["search"]:
@@ -48,6 +52,13 @@ class DairyWorksheetView(APIView):
             rows = rows.filter(
                 Q(milk_records__date=day) | Q(dairy_worksheets__date=day)
             ).distinct()
+        if values["pending_only"]:
+            from .cattle_milk import milk_cows
+
+            pending = milk_cows(request.user.organization, day, farm.pk).filter(
+                has_milk=False, has_daily_total=False
+            )
+            rows = rows.filter(pk__in=pending.values("pk"))
         pager = StandardResultsPagination()
         page = pager.paginate_queryset(rows, request, view=self)
         response = pager.get_paginated_response(

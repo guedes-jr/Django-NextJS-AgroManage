@@ -306,6 +306,40 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["id"], str(self.cow.pk))
 
+    def test_worksheet_can_open_one_animal_by_id_in_its_farm(self):
+        other_farm = Farm.objects.create(organization=self.org, name="Outra fazenda")
+        outside = self.animal("003", farm=other_farm)
+        selected = self.get(animal=str(self.second.pk), page_size=1)
+        self.assertEqual(selected.status_code, 200, selected.data)
+        self.assertEqual(selected.data["count"], 1)
+        self.assertEqual(selected.data["results"][0]["id"], str(self.second.pk))
+        self.assertEqual(self.get(animal=str(outside.pk)).data["count"], 0)
+        self.assertEqual(self.get(animal="invalid").status_code, 400)
+
+    def test_pending_filter_uses_milk_records_not_feed_only_entries(self):
+        self.assertEqual(self.save([self.row()]).status_code, 200)
+        self.assertEqual(
+            self.save([self.row(self.second, morning="0", afternoon="0", discarded_liters="0")]).status_code,
+            200,
+        )
+        other_farm = Farm.objects.create(organization=self.org, name="Outra fazenda")
+        self.animal("003", farm=other_farm)
+
+        response = self.get(pending_only=True, page_size=1)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["id"], str(self.second.pk))
+        self.assertTrue(response.data["results"][0]["recorded"])
+
+    def test_pending_filter_excludes_day_covered_by_aggregate_period(self):
+        CattleMilkDailyTotal.objects.create(
+            farm=self.farm, date=self.day, period_start=self.day - timedelta(days=1), liters=50
+        )
+        response = self.get(date=str(self.day - timedelta(days=1)), pending_only=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["aggregate_mode"])
+        self.assertEqual(response.data["count"], 0)
+
     def total_command(self, **changes):
         return {
             "mode": "total",

@@ -157,6 +157,10 @@ def dairy_overview(organization, day, farm=None):
         date__gte=day.replace(day=1),
         date__lte=day,
     )
+    if farm:
+        animals = animals.filter(farm_id=farm)
+        milk = milk.filter(animal__farm_id=farm)
+        monthly_milk = monthly_milk.filter(animal__farm_id=farm)
     animals = animals.filter(cattle_purpose__in=["dairy", "dual"])
     lactating = Q(gender="F") & (Q(cattle_profile__is_lactating=True) | Q(cattle_profile__isnull=True, reproductive_status="lactante"))
     cows = Q(gender="F", category__in=["Vaca", "Matriz"])
@@ -169,6 +173,8 @@ def dairy_overview(organization, day, farm=None):
     )
     volumes = milk.aggregate(produced=Sum("liters"), discarded=Sum("discarded_liters"), milked_cows=Count("animal_id", distinct=True))
     daily_totals = CattleMilkDailyTotal.objects.filter(farm__organization=organization, date=day)
+    if farm:
+        daily_totals = daily_totals.filter(farm_id=farm)
     aggregate_totals = daily_totals.aggregate(produced=Sum("liters"), discarded=Sum("discarded_liters"), total_count=Count("pk"))
     has_total = aggregate_totals["total_count"] > 0
     volumes["produced"] = (volumes["produced"] or Decimal(0)) + (aggregate_totals["produced"] or Decimal(0))
@@ -181,6 +187,8 @@ def dairy_overview(organization, day, farm=None):
         date__gte=day.replace(day=1),
         date__lte=day,
     )
+    if farm:
+        monthly_totals = monthly_totals.filter(farm_id=farm)
     monthly_aggregate_totals = monthly_totals.aggregate(produced=Sum("liters"), discarded=Sum("discarded_liters"))
     monthly_produced = (monthly_volumes["produced"] or Decimal(0)) + (monthly_aggregate_totals["produced"] or Decimal(0))
     monthly_discarded = (monthly_volumes["discarded"] or Decimal(0)) + (monthly_aggregate_totals["discarded"] or Decimal(0))

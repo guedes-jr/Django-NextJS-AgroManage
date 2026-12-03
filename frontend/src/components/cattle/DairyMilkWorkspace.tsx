@@ -18,15 +18,22 @@ const root = '/home/seguimento/pecuaria-leiteira';
 const sessionKeys = {morning: 'dairy.worksheet.morning', afternoon: 'dairy.worksheet.afternoon', evening: 'dairy.worksheet.evening'} as const;
 const slotKeys = {concentrate: 'dairy.worksheet.concentrate', silage: 'dairy.worksheet.silage', mineral: 'dairy.worksheet.mineral'} as const;
 
-export function DairyMilkWorkspace() {
+export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: { initialDate?: string; initialPendingOnly?: boolean }) {
   const access = useOrganizationAccess();
   const { t, language } = useOrganizationLocale();
   const canWrite = !!access && !access.read_only && ['admin', 'manager', 'operator'].includes(access.role);
   const manager = !!access && ['admin', 'manager'].includes(access.role);
   const [farm, setFarm] = useState('');
-  const [date, setDate] = useState(milkToday);
+  const [farms, setFarms] = useState<{id: string; name: string}[]>([]);
+  const [date, setDate] = useState(() => {
+    const today = milkToday();
+    if (!initialDate || !/^\d{4}-\d{2}-\d{2}$/.test(initialDate) || initialDate > today) return today;
+    const parsed = new Date(`${initialDate}T00:00:00Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === initialDate ? initialDate : today;
+  });
   const [batch, setBatch] = useState('');
   const [search, setSearch] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(initialPendingOnly);
   const [tank, setTank] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DairyWorksheet | null>(null);
@@ -64,7 +71,8 @@ export function DairyMilkWorkspace() {
     cattleService.farms(controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setFarmError('');
-      if (result.length) setFarm(result[0].id);
+      setFarms(result);
+      setFarm(current => result.some(row => row.id === current) ? current : result[0]?.id ?? '');
     }).catch(err => { if (!controller.signal.aborted) setFarmError(cattleError(err, language)); })
       .finally(() => { if (!controller.signal.aborted) setFarmsLoading(false); });
     return () => controller.abort();
@@ -77,7 +85,7 @@ export function DairyMilkWorkspace() {
       setLoading(true); setError(''); setData(null); setSummary(null);
       try {
         const [result, totals] = await Promise.all([
-          service.get({farm, date, ...(batch ? {batch} : {}), search, page, page_size: 20}, controller.signal),
+          service.get({farm, date, ...(batch ? {batch} : {}), search, ...(pendingOnly ? {pending_only: true} : {}), page, page_size: 20}, controller.signal),
           milkProductionService.summary(date, farm, controller.signal),
         ]);
         if (controller.signal.aborted) return;
@@ -86,7 +94,7 @@ export function DairyMilkWorkspace() {
       finally { if (!controller.signal.aborted) setLoading(false); }
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [farm, date, batch, search, page, revision, language]);
+  }, [farm, date, batch, search, pendingOnly, page, revision, language]);
 
   useEffect(() => {
     if (!entryOpen) return;
@@ -228,6 +236,28 @@ export function DairyMilkWorkspace() {
       <button className="btn btn-outline-secondary btn-sm" disabled={locked || dirty || loading} onClick={() => setRevision(value => value+1)} aria-label={t('dairy.home.refresh')}><RefreshCw size={15}/></button>
     </div></header>
     <section className={styles.filters} aria-label={t('workspace.filters')}>
+      <button type="button" className={`btn btn-sm ${pendingOnly ? 'btn-success' : 'btn-outline-secondary'}`} aria-pressed={pendingOnly} disabled={locked || dirty || entryOpen} onClick={() => {
+        setData(null);
+        setPage(1);
+        setChecked({});
+        setSelectedId('');
+        setPendingOnly(value => !value);
+      }}>{t('inventory.alerts.pending')}</button>
+      <label className={styles.field}>{t('dairy.home.farm')}
+        <select className="form-select form-select-sm" value={farm} disabled={locked || dirty || entryOpen || farmsLoading} onChange={event => {
+          setData(null);
+          setSummary(null);
+          setFarm(event.target.value);
+          setBatch('');
+          setPage(1);
+          setChecked({});
+          setSelectedId('');
+          setTank('');
+        }}>
+          {!farms.length && <option value="">{t('dairy.worksheet.chooseFarm')}</option>}
+          {farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select>
+      </label>
       <label className={styles.field}>{t('dairy.home.referenceDate')}<input className="form-control form-control-sm" type="date" max={milkToday()} required value={date} disabled={locked || dirty} onChange={event => { if (event.target.value) { setData(null); setDate(event.target.value); setPage(1); setSelectedId(''); } }}/></label>
       <label className={styles.field}>{t('reproduction.batch')}<select className="form-select form-select-sm" value={batch} disabled={locked || dirty || loading || !data} onChange={event => { setData(null); setBatch(event.target.value); setPage(1); setSelectedId(''); }}><option value="">{t('dairy.worksheet.allBatches')}</option>{data?.batches.map(row => <option key={row.id} value={row.id}>{row.batch_code}{row.name ? ` · ${row.name}` : ''}</option>)}</select></label>
       <label className={`${styles.field} ${styles.search}`}>{t('dairy.worksheet.search')}<input className="form-control form-control-sm" value={search} disabled={locked || dirty || !farm} onChange={event => { setData(null); setSearch(event.target.value); setPage(1); setSelectedId(''); }}/></label>

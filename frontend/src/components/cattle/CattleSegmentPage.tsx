@@ -27,15 +27,25 @@ export function cattleSegmentPage(production: CattleProduction, view: View) {
     if (view === "overview" && production === "dairy") return <DairyHome />;
     if (view === "operations") {
       const run = production === "dairy" && tab === "protocols" && typeof params.run === "string" ? params.run : undefined;
-      return <CattleOperationsWorkspace key={run} production={production} initialTab={tab} initialProtocolRun={run} />;
+      const trendDay = production === "dairy" && tab === "milk-trends" && typeof params.day === "string" ? params.day : undefined;
+      const trendAnimal = trendDay && typeof params.animal === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.animal) ? params.animal : undefined;
+      return <CattleOperationsWorkspace key={run ?? `${trendDay ?? ""}:${trendAnimal ?? ""}`} production={production} initialTab={tab} initialProtocolRun={run} initialTrendDay={trendDay} initialTrendAnimal={trendAnimal} />;
     }
     if (view === "daily-feeding") return production === "dairy" ? <DairyFeedingWorkspace /> : <DailyFeedingPage />;
     if (view === "feed-production") return <FeedProductionPage />;
     if (view === "formulas") return <FeedFormulaManagerDashboard species="bovino" />;
-    if (view === "milk") return production === "dairy" ? <DairyMilkWorkspace /> : <MilkProduction />;
+    if (view === "milk") return production === "dairy"
+      ? <DairyMilkWorkspace key={`${typeof params.date === "string" ? params.date : ""}:${params.pending === "1"}`} initialDate={typeof params.date === "string" ? params.date : undefined} initialPendingOnly={params.pending === "1"} />
+      : <MilkProduction />;
     const selected = tab && ["dashboard", "heifers", "cows", "pregnant", "lactating", "dry", ...(production === "dairy" ? ["covered", "all", "calves", "launch", "herd"] : [])].includes(tab) ? tab : "dashboard";
     const phase = typeof params.phase === "string" ? params.phase : undefined;
-    return <CattleWorkspace key={production} view={view} production={production}
+    const record = view === "reproduction" && production === "dairy" && typeof params.record === "string"
+      && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.record) ? params.record : undefined;
+    const milkWithdrawal = production === "dairy" && view === "animals" && params.withdrawal === "milk";
+    const search = milkWithdrawal && typeof params.search === "string" ? params.search.slice(0, 100) : "";
+    const sanitaryAttention = production === "dairy" && view === "health" && params.agenda === "sanitary";
+    return <CattleWorkspace key={record ?? (milkWithdrawal ? `dairy:milk:${search}` : sanitaryAttention ? "dairy:sanitary" : production)} view={view} production={production} initialDairyRecord={record} sanitaryAttention={sanitaryAttention}
+      initialWithdrawal={milkWithdrawal ? "milk" : ""} initialSearch={search}
       initialMedication={view === "management" && params.launch === "medication"}
       dairyAnimals={view === "animals" && production === "dairy"}
       youngFemales={params.group === "young-females"} initialReproductionTab={selected} initialReproductionPhase={phase} />;

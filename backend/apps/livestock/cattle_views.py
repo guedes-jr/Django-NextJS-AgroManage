@@ -67,6 +67,14 @@ class DairyReproductionView(APIView):
     """Dairy reproduction page: summary, animals by phase, pending list, record and guided-launch context."""
     permission_classes = [CattlePermission]
 
+    def post(self, request, kind, pk=None):
+        from . import dairy_reproduction as reads
+        if kind != "alert-preference" or pk is None:
+            raise serializers.ValidationError("Operação desconhecida.")
+        values = reads.AlertPreferenceInput(data=request.data)
+        values.is_valid(raise_exception=True)
+        return Response(reads.save_alert_preference(request.user, pk, values.validated_data))
+
     def get(self, request, kind, pk=None):
         from . import dairy_reproduction as reads
         values = reads.Query(data=request.query_params); values.is_valid(raise_exception=True)
@@ -107,9 +115,16 @@ class CattleDairyOverviewView(APIView):
 
     def get(self, request):
         from django.utils import timezone
-        from .cattle_selectors import dairy_overview
-        day = serializers.DateField(validators=[past_date]).run_validation(request.query_params.get("date", str(timezone.localdate())))
-        return Response(dairy_overview(request.user.organization, day, None))
+        from .cattle_milk import milk_day_summary
+        from .cattle_analytics import dairy_home_animal_drop_alerts, dairy_home_drop_alert
+        today = timezone.localdate()
+        day = serializers.DateField(validators=[past_date]).run_validation(request.query_params.get("date", str(today)))
+        organization = request.user.organization
+        return Response({
+            **milk_day_summary(organization, day),
+            "drop_alert": dairy_home_drop_alert(organization, day, today),
+            "animal_drop_alerts": dairy_home_animal_drop_alerts(organization, day, today),
+        })
 
 
 class CattleAgendaView(APIView):

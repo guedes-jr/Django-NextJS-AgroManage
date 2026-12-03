@@ -6,6 +6,12 @@ export type TankQuality = { id: string; tank: string; tank_name: string; farm_na
 export type AvailableMilk = { date: string; produced_usable: string; allocated: string; available: string };
 const base = "/livestock/cattle";
 export const milkTankService = {
+  antibioticAlerts: async (signal?: AbortSignal) =>
+    (await api.get<Page<TankQuality>>(`${base}/milk-tank-quality/`, {
+      params: { view: "mobile", antibiotic_alerts: true, page_size: 5 }, signal,
+    })).data,
+  atCapacity: async (signal?: AbortSignal) =>
+    (await api.get<Page<MilkTank>>(`${base}/milk-tanks/`, { params: { at_capacity: true, page_size: 5 }, signal })).data,
   tanks: async (signal?: AbortSignal) => {
     const rows: MilkTank[] = [];
     for (let page = 1; ; page++) {

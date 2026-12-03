@@ -33,6 +33,14 @@ export type DairySummary = {
   indices: Record<DairyIndexKey, DairyIndex> & { period_start: string; period_end: string };
 };
 export type DairyAnimalsPage = { count: number; page: number; page_size: number; kpis: Record<string, number | string | null>; results: DairyAnimalRow[] };
+export const dairyDueBuckets = ["overdue", "today", "soon", "later"] as const;
+type DairyDueBucket = typeof dairyDueBuckets[number];
+export type DairyPendingPage = Omit<DairyAnimalsPage, "results"> & {
+  due_counts?: Record<DairyDueBucket, number>;
+  snapshot_date?: string;
+  results: (DairyAnimalRow & { due_bucket?: DairyDueBucket; alert_key?: string })[];
+};
+export type DairyAlertAction = "dismiss" | "snooze";
 export type DairyActions = { primary: DairyAction | null; items: DairyAction[] };
 export type DairyContext = Pick<DairyAnimalRow, "id" | "identifier" | "name" | "farm" | "farm_name" | "batch_code" | "category" | "gender"
   | "reproductive_status" | "is_lactating" | "situation" | "next_step" | "expected_birth_date" | "dim" | "gestation_days" | "days_to_calving" | "in_heat">
@@ -44,7 +52,7 @@ export type DairyRecord = DairyAnimalRow & {
   weights: { current: string | null; last_date: string | null; gain: { kg: string; per_day: string } | null };
   health: { date: string | null; title: string; kind: string }[];
 };
-export type DairyAnimalsQuery = { farm?: string; phase?: DairyPhase; search?: string; batch?: string; situation?: string; pending?: boolean; page?: number; page_size?: number };
+export type DairyAnimalsQuery = { farm?: string; phase?: DairyPhase; search?: string; batch?: string; situation?: string; pending?: boolean; home?: boolean; page?: number; page_size?: number };
 export type DairyGoal = { key: DairyIndexKey; value: string; default: string; direction: "min" | "max"; min: string; max: string };
 export type DairyCullReason = "low_production" | "reproductive" | "health" | "age" | "behavior" | "other";
 export type MedicationLot = StockLotOption & { withdrawal_days: number };
@@ -67,7 +75,9 @@ export const dairyReproduction = {
   animals: async (query: DairyAnimalsQuery, signal?: AbortSignal) =>
     (await apiClient.get<DairyAnimalsPage>(`${base}/dairy-reproduction/animals/`, { params: { ...clean(query), production: "dairy" }, signal })).data,
   pending: async (query: DairyAnimalsQuery, signal?: AbortSignal) =>
-    (await apiClient.get<DairyAnimalsPage>(`${base}/dairy-reproduction/pending/`, { params: { ...clean(query), production: "dairy" }, signal })).data,
+    (await apiClient.get<DairyPendingPage>(`${base}/dairy-reproduction/pending/`, { params: { ...clean(query), production: "dairy" }, signal })).data,
+  alertPreference: async (animal: string, action: DairyAlertAction, alert_key: string, snapshot_date: string) =>
+    (await apiClient.post(`${base}/dairy-reproduction/alert-preference/${animal}/`, { action, alert_key, snapshot_date }, { params: scope() })).data,
   record: async (id: string, signal?: AbortSignal) =>
     (await apiClient.get<DairyRecord>(`${base}/dairy-reproduction/record/${id}/`, { params: scope(), signal })).data,
   context: async (id: string, signal?: AbortSignal) =>

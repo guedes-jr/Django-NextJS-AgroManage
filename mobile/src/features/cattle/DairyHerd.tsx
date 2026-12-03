@@ -11,11 +11,14 @@ import {dairyMessages} from './dairyMessages';
 import {CattleRow} from './CattleScreens';
 import {EmptyState,ErrorState,FilterChips,HeaderAction,ListFooter,SearchBar,Segmented,SkeletonList,mobileStyles as ms} from '../../components/mobile';
 import {useInfinitePages} from '../../components/mobile/useInfinitePages';
+import {AgendaButton} from '../agenda/ui';
 type Row=CattleAnimal|CattleBatch;
-export function DairyHerd(){
+export function DairyHerd({initialMilkWithdrawal=false}:{initialMilkWithdrawal?:boolean}){
  const {state,controller,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=dairyMessages[language],c=cattleMessages[language],w=workspaceMessages[language];
  const [kind,setKind]=useState<CattleKind>('animals'),[search,setSearch]=useState(''),[status,setStatus]=useState<CattleQuery['status']>('active');
- const list=useInfinitePages<Row>({queryKey:['cattle','dairy','infinite',kind,farm?.id??null,search,status],enabled:true,fetchPage:(page,signal)=>controller.cattleList({production:'dairy',kind,farm:farm?.id,search,status,page},signal)}),{refetch}=list;
+ const [milkWithdrawal,setMilkWithdrawal]=useState(initialMilkWithdrawal);
+ const withdrawal=kind==='animals'&&milkWithdrawal?'milk':undefined;
+ const list=useInfinitePages<Row>({queryKey:['cattle','dairy','infinite',kind,farm?.id??null,search,status,withdrawal],enabled:true,fetchPage:(page,signal)=>controller.cattleList({production:'dairy',kind,farm:farm?.id,search,status,page,withdrawal},signal)}),{refetch}=list;
  useFocusEffect(useCallback(()=>{void refetch();},[refetch]));
  const writable=state.status==='signedIn'&&canCreateCattle(state.session.user);
  const number=(value:number)=>new Intl.NumberFormat(language).format(value);
@@ -24,6 +27,7 @@ export function DairyHerd(){
    {writable&&<HeaderAction label={kind==='animals'?t.newAnimal:t.newBatch} onPress={()=>router.push(kind==='animals'?{pathname:'/cattle/[production]/form',params:{production:'dairy',mode:'create'}}:{pathname:'/cattle/[production]/batch-form',params:{production:'dairy'}})}/>}</View>
   <Segmented value={kind} onChange={value=>{setKind(value);setStatus('active');}} options={(['animals','batches'] as const).map(value=>({value,label:c[value]}))}/>
   <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>
+  {kind==='animals'&&<AgendaButton label={c.milkWithdrawal} selected={milkWithdrawal} onPress={()=>setMilkWithdrawal(value=>!value)}/>}
   <FilterChips label={c.status} value={status} onChange={setStatus} options={(['active','all','sold',kind==='animals'?'dead':'finished'] as CattleQuery['status'][]).map(value=>({value,label:c[value]}))}/>
   {list.isError&&!!list.rows.length&&<ErrorState message={c.cachedError} language={language} onRetry={()=>void refetch()}/>}
  </View>;

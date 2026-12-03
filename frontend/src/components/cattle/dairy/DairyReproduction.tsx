@@ -17,18 +17,18 @@ export type DairyTab = "dashboard" | "launch" | "herd";
 export type DairyAnimalRef = { id: string; farm: string; identifier: string; nextStep?: DairyNextStep };
 
 /** Reproduction of the dairy segment only (cattle_purpose="dairy"): summary, guided launch, herd by phase and animal record. */
-export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, canWrite, preparing, submitting, onSubmitStateChange, manager, canUseSemenStock, initialTab, initialPhase, onNavigate, onDiscardLaunch, onAction, launchForm, onEditGoals, classificationHref, protocolsHref }: {
+export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, canWrite, preparing, submitting, onSubmitStateChange, manager, canUseSemenStock, initialTab, initialPhase, initialRecord, onNavigate, onDiscardLaunch, onAction, launchForm, onEditGoals, classificationHref, protocolsHref }: {
   farm: string; farms: { id: string; name: string }[]; onFarm: (farm: string) => void; refresh: number; onRefresh: () => void;
   canWrite: boolean; preparing: boolean; submitting: boolean; onSubmitStateChange: (busy: boolean) => void; manager: boolean; canUseSemenStock: boolean; initialTab: DairyTab; initialPhase: DairyPhase;
   onNavigate: (tab: DairyTab, phase?: DairyPhase) => void; onDiscardLaunch: () => void; onAction: (action: DairyAction, animal: DairyAnimalRef) => void; launchForm?: ReactNode; onEditGoals: () => void;
-  classificationHref: string; protocolsHref: string;
+  classificationHref: string; protocolsHref: string; initialRecord?: string;
 }) {
   const { language, t } = useOrganizationLocale();
   const [tab, setTab] = useState<DairyTab>(initialTab);
   const [phase, setPhase] = useState<DairyPhase>(initialPhase);
   const [summary, setSummary] = useState<DairySummary | null>(null);
   const [error, setError] = useState("");
-  const [record, setRecord] = useState<string | null>(null);
+  const [record, setRecord] = useState<string | null>(initialRecord ?? null);
   const [launchVersion, setLaunchVersion] = useState(0);
   const [group, setGroup] = useState<{ mode: GroupMode; animals: GroupAnimal[] } | null>(null);
   useEffect(() => {

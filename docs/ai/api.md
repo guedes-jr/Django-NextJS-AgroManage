@@ -1879,8 +1879,10 @@ remain the separately specified increments C/D from the research document.
 
 `GET /api/v1/livestock/cattle/agenda/` returns the standard paginated envelope.
 Filters: optional organization-scoped `farm`, `kind=all|birth|diagnosis|sanitary`,
-`period=all|current|overdue|today|upcoming`, and normal page/page_size. `current`
-includes today and future dates. Events include a stable kind/source ID, source
+`period=all|current|overdue|today|upcoming|next_45_days|attention`, and normal page/page_size.
+`current` includes today and future dates. `attention` includes overdue, today,
+and the following seven days. The dairy home combines it with
+`production=dairy&kind=sanitary` for confirmed and unresolved follow-ups. Events include a stable kind/source ID, source
 record UUID, date, farm/name, animal when applicable and temporal classification.
 Births, pending diagnoses and unresolved confirmed sanitary follow-ups are united
 before pagination. The overview retains a bounded preview with separate room for
@@ -2034,21 +2036,32 @@ feeders enter directly here and receive a dedicated sidebar entry.
 
 ### Dairy landing indicators
 
-`GET /api/v1/livestock/cattle/dairy-overview/?date=YYYY-MM-DD&farm=UUID`
+`GET /api/v1/livestock/cattle/dairy-overview/?date=YYYY-MM-DD`
 returns daily produced/discarded/usable liters, distinct milked cows and the
 average production per **cow with an actual milking record**, plus current
 identified active cattle counts: lactating females, cows/matrices, non-lactating
 cows, young females and bulls. Date defaults to today and cannot be future.
 The selected date filters milk records, not current herd counts (`herd_as_of`).
-All queries remain organization/farm scoped; no estimated revenue or price is
-inferred. Counts use the shared bovine registry, not a separate dairy herd.
-Zero milk records return zero volumes and a null average.
+The landing summarizes all farms of the organization. It includes
+`expected_cows`, `pending_cows` and `aggregate_mode`, using the same rules as
+the production summary. A total covering the selected day leaves individual
+milked and pending counts and the per-cow average unknown. Period volume is
+booked on the last day. Zero milk records return zero volumes and a null average.
+The optional `drop_alert` reports the organization-wide change between the
+selected closed day (yesterday when today is selected) and its predecessor.
+Both days need recorded volumes and the drop must reach the existing report's
+default threshold of 20%. Overlapping multi-day totals suppress the comparison.
+The `animal_drop_alerts` preview returns the total number of matches and up to
+five rows ordered by reported drop. Only active lactating dairy and dual-purpose
+cows with matching recorded shifts on the two closed days and no discards enter
+the comparison. Each result includes the animal and farm identities and dates
+for opening its individual production report.
 
 `GET /livestock/cattle/animals/?young_females=true` limits the existing authorized
 queryset to females categorized Bezerro or Novilha. The dairy home shortcut
 opens `/home/seguimento/pecuaria-leiteira/cadastro?group=young-females`; CSV export preserves
-this filter. The dairy landing uses existing milk, reproduction, health, feeding,
-feed factory and report routes. Milk tank management remains explicitly planned.
+this filter. The dairy landing links to milk, reproduction, feeding, feed
+factory, tank management and reports.
 
 
 ### Dairy animal list and optional bovine name
@@ -2165,6 +2178,14 @@ lactation and cows with an existing record on the requested date are included;
 this is not a historical herd census. Existing individual `/cattle/milk/` entries
 remain unique by animal/date/session, retain withdrawal/discard checks and are
 corrected with PATCH rather than another POST.
+
+`GET /livestock/cattle/dairy-worksheet/?pending_only=true` limits the farm and
+date worksheet to cows with no individual milking recorded and no aggregate
+covering the selected day. Feed-only entries remain eligible if the cow is
+still expected to be milked. The filter applies before pagination.
+`animal=UUID` selects an exact row within the requested farm and date. The
+mobile individual worksheet uses the same versioned command and receipt as the
+Web, retaining the original request before dispatch for explicit reconciliation.
 
 `/livestock/cattle/milk-totals/` provides tenant-scoped daily aggregate CRUD and
 filters by farm/date. Livestock migration 0041 adds CattleMilkDailyTotal with one
@@ -2346,6 +2367,16 @@ shared group. Current animal/batch purpose defines the segment filter.
 ### Milk tanks (livestock migration 0044)
 
 `/livestock/cattle/milk-tanks/` provides tenant/farm-scoped tank GET/POST/PATCH.
+On the list, `at_capacity=true` returns active tanks whose current confirmed
+ledger balance is at least their registered capacity. It composes with the farm
+filter and applies before pagination. The home alert uses the current balance,
+independently of the date selected for milk production.
+
+`GET /livestock/cattle/milk-tank-quality/?view=mobile&antibiotic_alerts=true`
+returns the latest conclusive test for each active, authorized tank when that
+test is positive. Tests marked `not_tested` do not replace a conclusive result.
+Sample date, registration time and ID break ties in that order. The query
+is read-only and does not change tank volume or movement permissions.
 Manager/admin creates and edits equipment; operators with bovine scope can read.
 There is no writable balance or delete endpoint. Capacity is positive and cannot
 change after movement history; an occupied tank cannot be deactivated.
@@ -2675,6 +2706,10 @@ the summary totals for the selected farm or segment.
 The panel reads `GET /inventory/items/?view=operational&scope=dairy-reproduction&status=baixo`
 to show dairy-compatible medicine, vaccine, and semen items below the minimum
 balance. The list uses organization-level inventory and existing inventory access.
+The dairy home reads the same projection with `scope=dairy-operations`. This
+adds dairy-compatible feed, supplements and premixes stocked in kg. Only active
+items with a configured minimum are considered, and the alert uses the current
+organization stock, independently of the date selected for milk production.
 
 `GET livestock/cattle/animals/{id}/mobile-reproduction/` requires the same production
 and optional farm scope and adds notes, entry and birth dates. Projections select
@@ -2715,6 +2750,16 @@ plus the dairy segment), read-only and cost-free:
   number, DIM, milk today, gestation, dry-off date, days dry, days to calving, dam), plus
   `kpis` for the whole filtered phase.
 - `pending`: animals whose next step is overdue, due within 7 days or in heat.
+  Each row has a `due_bucket` (`overdue`, `today`, `soon` for days 1–3,
+  `later` from day 4). `due_counts` describes the full filtered result before
+  pagination. Buckets use the same server date as the pending list.
+  With `home=true` the page excludes that user's hidden alerts and returns
+  each row's `alert_key` along with the page's `snapshot_date`. POST
+  `alert-preference/{animal}/` with these two fields and
+  `action=dismiss|snooze`. Snooze expires the next operational day. Dismiss
+  applies to the given alert identity. Both writes are idempotent and personal,
+  and a stale date or changed action returns 409. The underlying procedure and
+  the full pending list remain unchanged.
 - `record/{id}` and `context/{id}`: the animal record (identification, numbers,
   reproduction, weights, health, last procedure) and the allowed `actions`
   (`primary` first).

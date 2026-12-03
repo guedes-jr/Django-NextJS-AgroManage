@@ -99,12 +99,15 @@ export function VetReport({ ctx }: { ctx: VetContext }) {
     columns: table?.columns || [],
     groups: (table?.groups || []).map(g => ({ title: g.title, rows: g.rows.map(r => r.cells) })),
     fileName: "relatorio_veterinario",
+    brandPdf: true,
   });
   const run = async (action: (doc: ExportDocument) => Promise<unknown>) => {
     setBusy(true);
     try {
       const shared = await action(buildDocument());
       if (shared === false) ctx.notify(t("vet.export.shareFallback"));
+    } catch {
+      ctx.notify(t("vet.export.failed"));
     } finally {
       setBusy(false);
     }

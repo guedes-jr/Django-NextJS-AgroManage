@@ -73,3 +73,19 @@ test('total queries include the selected day and reject responses outside farm o
  const result=await api.milkPage({access:'fake',refresh:'fake'},'pt-BR',query);assert.equal(result.results.length,1);assert.deepEqual(params,{farm:id,page:1,search:'',covering_date:query.date,page_size:20});
  farm=foreign;await assert.rejects(api.milkPage({access:'fake',refresh:'fake'},'pt-BR',query));farm=id;end='2026-11-10';await assert.rejects(api.milkPage({access:'fake',refresh:'fake'},'pt-BR',query));
 });
+
+test('pending cow queries preserve the date and reject records that do not match the filter',async()=>{
+ let params:unknown;
+ let status='pending';
+ const adapter:AxiosAdapter=async config=>{
+  params=config.params;
+  assert.equal(config.url,'livestock/cattle/milk/cows/');
+  return {data:{count:1,next:null,previous:null,results:[{id,farm:id,identifier:'0007',name:'Mel',farm_name:'Fazenda',is_lactating:true,liters:null,entry_status:status}]},status:200,statusText:'OK',headers:{},config};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ const token={access:'fake',refresh:'fake'},query={kind:'cows' as const,date:'2026-11-11',farm:id,page:1,search:'',entry_status:'pending' as const};
+ assert.equal((await api.milkPage(token,'pt-BR',query)).count,1);
+ assert.deepEqual(params,{date:query.date,farm:id,page:1,search:'',entry_status:'pending',page_size:20});
+ status='recorded';
+ await assert.rejects(api.milkPage(token,'pt-BR',query),/invalid milk scope/);
+});

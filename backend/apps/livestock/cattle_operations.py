@@ -53,6 +53,7 @@ def cattle_agenda(organization, farm=None, period="all", kind="all", production=
         today = timezone.localdate()
         if period == "current": query = query.filter(_day__gte=today)
         elif period == "next_45_days": query = query.filter(_day__range=(today, today + timedelta(days=45)))
+        elif period == "attention": query = query.filter(_day__lte=today + timedelta(days=7))
         elif period == "overdue": query = query.filter(_day__lt=today)
         elif period == "today": query = query.filter(_day=today)
         elif period == "upcoming": query = query.filter(_day__gt=today)

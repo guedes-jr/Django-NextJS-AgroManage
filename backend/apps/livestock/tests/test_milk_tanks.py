@@ -47,6 +47,20 @@ class MilkTankTests(APITestCase):
         self.assertEqual(self.client.get(self.base+"milk-tanks/", {"farm":str(self.foreign.pk)}).data["count"], 0)
         self.assertEqual(self.client.get(self.base+"milk-tanks/", {"is_active":"false"}).data["results"][0]["id"], str(inactive.pk))
 
+    def test_capacity_alert_uses_current_active_tank_balance(self):
+        self.tank.capacity_liters = 600
+        self.tank.save(update_fields=["capacity_liters"])
+        self.assertEqual(self.move().status_code, 201)
+        url = self.base + "milk-tanks/"
+        params = {"at_capacity": "true", "page_size": 5}
+        result = self.client.get(url, params)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([row["id"] for row in result.data["results"]], [str(self.tank.pk)])
+        self.assertEqual(self.client.get(url, {**params, "farm": str(self.foreign.pk)}).data["count"], 0)
+        self.assertEqual(self.move(kind="collection", liters="0.01", buyer="Laticínio").status_code, 201)
+        self.assertEqual(self.client.get(url, params).data["count"], 0)
+        self.assertEqual(self.client.get(url, {"at_capacity": "invalid"}).status_code, 400)
+
     def test_mobile_tank_reads_respect_bovine_operator_scope(self):
         self.user.role = "operator"
         self.user.save(update_fields=["role"])
@@ -100,6 +114,31 @@ class MilkTankTests(APITestCase):
         self.assertEqual(self.client.get(self.base+"milk-tank-movements/", {"view":"mobile"}).status_code, 200)
         self.user.allowed_livestock.clear()
         self.assertEqual(self.client.get(self.base+"milk-tank-movements/", {"view":"mobile"}).status_code, 403)
+
+    def test_antibiotic_alert_tracks_latest_conclusive_result_per_active_tank(self):
+        def sample(tank, outcome, days_ago=0):
+            return MilkTankQuality.objects.create(
+                tank=tank, date=self.today - timedelta(days=days_ago), antibiotics=outcome,
+                request_key=uuid4(), created_by=self.user,
+            )
+
+        sample(self.tank, "positive", days_ago=3)
+        positive = sample(self.tank, "positive", days_ago=2)
+        sample(self.tank, "not_tested")
+        inactive = MilkTank.objects.create(farm=self.farm, name="Inativo", capacity_liters=500, is_active=False)
+        foreign = MilkTank.objects.create(farm=self.foreign, name="Externo", capacity_liters=500)
+        sample(inactive, "positive")
+        sample(foreign, "positive")
+
+        url = self.base + "milk-tank-quality/"
+        params = {"view": "mobile", "antibiotic_alerts": "true"}
+        first = self.client.get(url, params)
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual([row["id"] for row in first.data["results"]], [str(positive.pk)])
+        self.assertEqual(self.client.get(url, {**params, "farm": str(self.foreign.pk)}).data["count"], 0)
+        sample(self.tank, "negative", days_ago=2)
+        self.assertEqual(self.client.get(url, params).data["count"], 0)
+        self.assertEqual(self.client.get(url, {**params, "antibiotic_alerts": "invalid"}).status_code, 400)
 
     def test_mobile_quality_read_projection_preserves_null_zero_and_legacy(self):
         from django.db import connection

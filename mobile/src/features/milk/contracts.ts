@@ -11,7 +11,7 @@ export function isPeriodMilkTotal(value:Pick<MilkTotal,'period_start'|'date'>){r
 export function milkCalendarDate(date:string,language:string){return new Intl.DateTimeFormat(language,{dateStyle:'long',timeZone:'UTC'}).format(new Date(`${date}T12:00:00Z`));}
 export function milkTotalDateLabel(value:Pick<MilkTotal,'period_start'|'date'>,language:string){return isPeriodMilkTotal(value)?`${milkCalendarDate(value.period_start!,language)} — ${milkCalendarDate(value.date,language)}`:milkCalendarDate(value.date,language);}
 export const milkKinds=['cows','records','totals'] as const;
-export const milkQuerySchema=z.object({kind:z.enum(milkKinds),date:z.iso.date(),farm:z.uuid().optional(),page:z.number().int().min(1).max(100000),search:z.string().trim().max(100).default('')});
+export const milkQuerySchema=z.object({kind:z.enum(milkKinds),date:z.iso.date(),farm:z.uuid().optional(),page:z.number().int().min(1).max(100000),search:z.string().trim().max(100).default(''),entry_status:z.literal('pending').optional()}).refine(query=>!query.entry_status||query.kind==='cows');
 export type MilkQuery=z.infer<typeof milkQuerySchema>;
 export const milkCommandSchema=z.discriminatedUnion('mode',[
  z.object({mode:z.literal('individual'),date:z.iso.date(),farm:z.uuid(),animal:z.uuid(),session:z.enum(['morning','afternoon','evening']),id:z.uuid().optional()}),

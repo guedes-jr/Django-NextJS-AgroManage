@@ -63,14 +63,14 @@ export function DraftsScreen(){
      {item.state==='unconfirmed'&&<StatusPill label={t.unconfirmedTag} tone="warning"/>}
      {item.state==='pending'&&<StatusPill label={o.pendingTag} tone="neutral"/>}
      {item.state==='conflict'&&<StatusPill label={o.conflictTag} tone="danger"/>}
-     <StatusPill label={t.expires.replace('{days}',String(draftDaysLeft(item,now)))} tone={draftExpiringSoon(item,now)?'warning':'neutral'}/>
+     {!(item.feature==='milk-worksheet'&&item.state==='unconfirmed')&&<StatusPill label={t.expires.replace('{days}',String(draftDaysLeft(item,now)))} tone={draftExpiringSoon(item,now)?'warning':'neutral'}/>}
     </View>
     {item.state==='pending'&&<Text style={{...typo.meta,color:colors.muted}}>{o.pendingNote}</Text>}
     {item.state==='conflict'&&<Text style={{...typo.meta,color:colors.danger}} accessibilityRole="alert">{conflictReason(item)||o.conflictNote}</Text>}
     <View style={{flexDirection:'row',flexWrap:'wrap',gap:space.sm}}>
      {item.state==='conflict'&&<AgendaButton variant="secondary" style={{flexGrow:1}} label={o.retry} onPress={()=>void retryConflict(draftStore,item).then(()=>notifyDrafts())}/>}
      {item.feature!=='cattle-weight'&&<AgendaButton variant="secondary" style={{flexGrow:1}} label={t.resume} onPress={()=>resume(item)}/>}
-     <AgendaButton style={{flexGrow:1}} label={t.discard} onPress={()=>discard(item)}/>
+     {!(item.feature==='milk-worksheet'&&item.state==='unconfirmed')&&<AgendaButton style={{flexGrow:1}} label={t.discard} onPress={()=>discard(item)}/>}
     </View>
    </View>}/>
  </WorkspaceShell>;

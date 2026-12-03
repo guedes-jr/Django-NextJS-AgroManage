@@ -19,7 +19,7 @@ export function useDraftScope(){
 /** Removes expired drafts and the oldest ones beyond the limit (retention is shown in the drafts center). */
 export async function purgeDrafts(scope:string){
  // Weighings waiting to send or in conflict are never purged: the user decides what happens to them.
- const ids=draftsToPurge((await draftStore.list(scope)).filter(record=>record.state!=='pending'&&record.state!=='conflict'),Date.now());
+ const ids=draftsToPurge((await draftStore.list(scope)).filter(record=>record.state!=='pending'&&record.state!=='conflict'&&!(record.feature==='milk-worksheet'&&record.state==='unconfirmed')),Date.now());
  for(const id of ids)await draftStore.remove(id);
  if(ids.length)notifyDrafts();
 }

@@ -1,7 +1,7 @@
 """Milk storage is an auditable ledger backed by recorded usable production."""
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Sum, F, DecimalField, Case, When, Value, Count
+from django.db.models import Sum, F, DecimalField, Case, When, Value, Count, OuterRef, Subquery
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied, APIException
 from apps.farms.models import Farm
@@ -13,6 +13,16 @@ ZERO = Decimal("0")
 def tanks(organization):
     return MilkTank.objects.filter(farm__organization=organization).select_related("farm").annotate(
         balance_liters=Sum(Case(When(movements__cancelled_at__isnull=True, movements__kind="production", then=F("movements__liters")), When(movements__cancelled_at__isnull=True, movements__kind__in=["collection", "discard"], then=-F("movements__liters")), default=Value(0), output_field=DecimalField(max_digits=14, decimal_places=2)), default=0)).order_by("farm__name", "name", "id")
+
+
+def positive_antibiotic_alerts(rows):
+    """Keep one alert per active tank with a positive latest conclusive test."""
+    latest = MilkTankQuality.objects.filter(
+        tank_id=OuterRef("tank_id"), antibiotics__in=["positive", "negative"]
+    ).order_by("-date", "-created_at", "-id")
+    return rows.filter(
+        tank__is_active=True, antibiotics="positive", pk=Subquery(latest.values("pk")[:1])
+    )
 
 
 def production_available(farm, day):

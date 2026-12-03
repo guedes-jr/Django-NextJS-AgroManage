@@ -17,7 +17,7 @@ import styles from "./cattle-operations.module.css";
 const date = (value: unknown, language = "pt-BR") => value ? new Date(`${String(value).slice(0,10)}T12:00:00`).toLocaleDateString(language) : "—";
 const ids = (rows: OperationRow[]) => rows.map(row => row.id);
 
-export function CattleOperationsWorkspace({ initialTab = "classification", production = "beef", initialProtocolRun }: { initialTab?: string; production?: CattleProduction; initialProtocolRun?: string }) {
+export function CattleOperationsWorkspace({ initialTab = "classification", production = "beef", initialProtocolRun, initialTrendDay, initialTrendAnimal }: { initialTab?: string; production?: CattleProduction; initialProtocolRun?: string; initialTrendDay?: string; initialTrendAnimal?: string }) {
   const { language, t } = useOrganizationLocale();
 const purposeLabels: Record<string, string> = { unknown: t("lotReport.notInformed"), beef: t("workspace.beef"), dairy: t("workspace.milk"), dual: t("workspace.dualPurpose") };
 const occurrenceKinds = {animal:t("clinical.animal"),water:t("plantations.operation.water"),fence:"Cerca",pasture:"Pasto",other:t("reproduction.other")};
@@ -47,17 +47,31 @@ const purposeOptions = Object.entries(purposeLabels).map(([value,label]) => ({va
   const [review,setReview] = useState<{data:Record<string,unknown>;snapshot:Record<string,unknown>} | null>(null);
   const [importRows,setImportRows] = useState<Record<string,string>[]>([]);
   const [preview,setPreview] = useState<{line:number;valid:boolean;data:Record<string,string>;errors:Record<string,unknown>}[]>([]);
-  const [start,setStart] = useState(() => { const date=new Date(); date.setDate(date.getDate()-29); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`; });
-  const [end,setEnd] = useState(milkToday);
+  const validTrendDay = initialTrendDay && /^\d{4}-\d{2}-\d{2}$/.test(initialTrendDay) && initialTrendDay > "0001-01-01"
+    && initialTrendDay <= milkToday() && new Date(`${initialTrendDay}T00:00:00Z`).toJSON()?.slice(0, 10) === initialTrendDay ? initialTrendDay : undefined;
+  const [start,setStart] = useState(() => {
+    if (validTrendDay) return new Date(Date.parse(validTrendDay) - 86400000).toISOString().slice(0, 10);
+    const date=new Date(); date.setDate(date.getDate()-29); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+  });
+  const [end,setEnd] = useState(() => validTrendDay ?? milkToday());
+  const trendFarm = validTrendDay ? "" : farm;
   const [drop,setDrop] = useState("20");
   const [animalSearch,setAnimalSearch] = useState("");
-  const [animal,setAnimal] = useState("");
+  const [animal,setAnimal] = useState(() => validTrendDay ? initialTrendAnimal ?? "" : "");
   const [animalOptions,setAnimalOptions] = useState<CattleAnimal[]>([]);
   const [trend,setTrend] = useState<MilkTrend | null>(null);
   const [costs,setCosts] = useState<CostReport | null>(null);
   const [costBatch,setCostBatch] = useState("");
   const [batchOptions,setBatchOptions] = useState<CattleBatch[]>([]);
   const [costPurpose,setCostPurpose] = useState("all");
+  useEffect(() => {
+    if (!validTrendDay || !initialTrendAnimal) return;
+    const controller = new AbortController();
+    cattleService.animal(initialTrendAnimal, {production: "dairy", view: "operational"}, controller.signal).then(row => {
+      if (!controller.signal.aborted) setAnimalOptions(current => current.some(option => option.id === row.id) ? current : [...current, row]);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [validTrendDay, initialTrendAnimal]);
   useEffect(() => { const controller=new AbortController(); cattleService.farms(controller.signal).then(rows => { if(!controller.signal.aborted && rows.length) setFarm(rows[0].id); }).catch(error => {if(!controller.signal.aborted)setError(cattleError(error, language));}); return () => controller.abort(); },[language]);
   useEffect(() => {
     const controller=new AbortController();
@@ -68,7 +82,7 @@ const purposeOptions = Object.entries(purposeLabels).map(([value,label]) => ({va
         if(tab==="classification" && targetType!=="purpose-history") {
           const data=await cattleService.list<OperationRow>(targetType as "animals"|"batches",{...params,search,production:purpose},controller.signal); if(!controller.signal.aborted){setRows(data.results);setCount(data.count);}
         } else if(tab==="milk-trends") {
-          const result=await service.read<MilkTrend>(tab,{start,end,...(farm?{farm}:{}),...(animal?{animal}:{}),drop_percent:drop},controller.signal); if(!controller.signal.aborted)setTrend(result);
+          const result=await service.read<MilkTrend>(tab,{start,end,...(trendFarm?{farm:trendFarm}:{}),...(animal?{animal}:{}),drop_percent:drop},controller.signal); if(!controller.signal.aborted)setTrend(result);
         } else if(tab==="costs" && manager) {
           const result=await service.read<CostReport>(tab,{start,end,...(farm?{farm}:{}),...(costBatch?{batch:costBatch}:{}),production:costPurpose},controller.signal); if(!controller.signal.aborted)setCosts(result);
         } else if(tab!=="import") {
@@ -81,15 +95,15 @@ const purposeOptions = Object.entries(purposeLabels).map(([value,label]) => ({va
       finally{if(!controller.signal.aborted)setLoading(false);}
     },200);
     return () => {controller.abort();window.clearTimeout(timer);};
-  },[tab,targetType,protocolView,protocolRun,farm,page,search,purpose,revision,occurrenceStatus,start,end,drop,animal,manager,costBatch,costPurpose, language,production]);
+  },[tab,targetType,protocolView,protocolRun,farm,trendFarm,page,search,purpose,revision,occurrenceStatus,start,end,drop,animal,manager,costBatch,costPurpose, language,production]);
   useEffect(() => {
     if(tab!=="milk-trends" && tab!=="costs")return;
     const controller=new AbortController();
     const timer=window.setTimeout(() => {
-      if(tab==="milk-trends") cattleService.list<CattleAnimal>("animals",{...(farm?{farm}:{}),search:animalSearch,page_size:20},controller.signal).then(data=>setAnimalOptions(current=>[...data.results,...current.filter(row=>row.id===animal&&!data.results.some(item=>item.id===row.id))])).catch(error=>{if(!controller.signal.aborted)setError(cattleError(error, language));});
+      if(tab==="milk-trends") cattleService.list<CattleAnimal>("animals",{...(trendFarm?{farm:trendFarm}:{}),search:animalSearch,page_size:20},controller.signal).then(data=>setAnimalOptions(current=>[...data.results,...current.filter(row=>row.id===animal&&!data.results.some(item=>item.id===row.id))])).catch(error=>{if(!controller.signal.aborted)setError(cattleError(error, language));});
       else cattleService.all<CattleBatch>("batches",farm?{farm}:{},controller.signal).then(setBatchOptions).catch(error=>{if(!controller.signal.aborted)setError(cattleError(error, language));});
     },200); return()=>{controller.abort();window.clearTimeout(timer);};
-  },[tab,farm,animalSearch,animal, language]);
+  },[tab,farm,trendFarm,animalSearch,animal, language]);
   useEffect(() => {
     if (!access || manager || !["costs","import","transfers","classification"].includes(tab)) return;
     const timer=window.setTimeout(()=>setTab("occurrences"),0); return()=>window.clearTimeout(timer);
@@ -164,6 +178,7 @@ const purposeOptions = Object.entries(purposeLabels).map(([value,label]) => ({va
     {saving&&!form&&!review&&<p role="status" className="small text-muted-foreground">{t("workspace.preparingOperation")}</p>}
     {error&&<div role="alert" className="alert alert-danger">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
     <section className={styles.panel}>
+      {tab==="milk-trends"&&validTrendDay&&!animal&&<p className="small">{t("dairy.home.allFarms")}</p>}
       {tab==="classification"&&<><p>{t("workspace.purposeDefinesTheSegmentLactationAndAptitudeAreIndependentDual")}</p><div className={styles.controls}><label>{t("workspace.records")}<select className="form-select form-select-sm" value={targetType} onChange={event=>{setTargetType(event.target.value);setPage(0);}}><option value="animals">{t("notifications.category.animal")}</option><option value="batches">{t("lotReport.batches")}</option><option value="purpose-history">{t("workspace.classificationHistory")}</option></select></label>{targetType!=="purpose-history"&&<label>{t("crops.purpose")}<select className="form-select form-select-sm" value={purpose} onChange={event=>{setPurpose(event.target.value);setPage(0);}}><option value="all">{t("notifications.all")}</option>{purposeOptions.map(row=><option key={row.value} value={row.value}>{row.label}</option>)}</select></label>}</div></>}
       {tab==="transfers"&&<div className={styles.sectionHeading}><p>{t("workspace.transfersWithPreviewSourceAndDestinationConfirmedInTheSame")}</p>{manager&&<div className={styles.controls}><button className="btn btn-outline-secondary btn-sm" disabled={saving} onClick={()=>void movePasture()}>{t("workspace.moveBatchToAnotherPasture")}</button><button className="btn btn-success btn-sm" disabled={saving} onClick={()=>void newTransfer()}><Plus size={16}/>  {t("workspace.newTransfer")}</button></div>}</div>}
       {tab==="occurrences"&&<div className={styles.sectionHeading}><div className={styles.controls}><label>{t("structure.dedicated.status")}<select className="form-select form-select-sm" value={occurrenceStatus} onChange={event=>{setOccurrenceStatus(event.target.value);setPage(0);}}><option value="open">{t("inventory.alerts.pending")}</option><option value="done">{t("workspace.resolvedLabel")}</option><option value="all">{t("notifications.all")}</option></select></label><Link href="/home/agenda">{t("workspace.openAgenda")}</Link></div>{canWrite&&<button className="btn btn-success btn-sm" disabled={saving} onClick={()=>void newOccurrence()}><Plus size={16}/>  {t("workspace.recordOccurrence")}</button>}</div>}

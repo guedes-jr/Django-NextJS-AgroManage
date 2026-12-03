@@ -2,6 +2,7 @@
 from decimal import Decimal
 from django.utils import timezone
 from django.conf import settings
+from django.db.models import F
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -193,7 +194,13 @@ class MilkTankViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["farm", "is_active"]
 
-    def get_queryset(self): return services.tanks(self.request.user.organization)
+    def get_queryset(self):
+        tanks = services.tanks(self.request.user.organization)
+        if self.action == "list" and "at_capacity" in self.request.query_params:
+            at_capacity = serializers.BooleanField().run_validation(self.request.query_params["at_capacity"])
+            if at_capacity:
+                return tanks.filter(is_active=True, balance_liters__gte=F("capacity_liters"))
+        return tanks
 
     def get_serializer_class(self):
         if self.request.query_params.get("view") == "mobile" and self.action in {"create", "partial_update"}:
@@ -280,6 +287,14 @@ class MilkTankMovementViewSet(TankRecordViewSet):
 class MilkTankQualityViewSet(TankRecordViewSet):
     model = MilkTankQuality
     serializer_class = QualitySerializer
+
+    def get_queryset(self):
+        rows = super().get_queryset()
+        params = self.request.query_params
+        if self.action == "list" and "antibiotic_alerts" in params:
+            if serializers.BooleanField().run_validation(params["antibiotic_alerts"]):
+                rows = services.positive_antibiotic_alerts(rows)
+        return rows
 
     def get_serializer_class(self):
         if self.request.query_params.get("view") == "mobile":
