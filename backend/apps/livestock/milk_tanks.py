@@ -108,15 +108,22 @@ def move_milk(user, data, *, match_request=False):
     movement = MilkTankMovement.objects.create(**data, created_by=user)
     validate_ledger(tank)
     if financial:
-        from apps.finance.models import FinancialCategory, Transaction
-        from .models import Species
-        category, _ = FinancialCategory.objects.get_or_create(organization=user.organization, name="Venda de leite", category_type="revenue")
-        species, _ = Species.objects.get_or_create(code="bovinos", defaults={"name":"Bovinos"})
-        movement.receivable = Transaction.objects.create(organization=user.organization, farm=tank.farm, species=species, category=category,
-            description=f"Coleta de leite · {tank.name} · {movement.buyer}", amount=movement.amount, due_date=due or movement.date,
-            status="pending", reference=f"SALE-MILK-TANK-{movement.pk}", created_by=user, notes=movement.document)
-        movement.save(update_fields=["receivable", "updated_at"])
+        create_receivable(user, movement, due)
     return movement
+
+
+def create_receivable(user, movement, due=None):
+    """Pending "Venda de leite" title of a priced collection (segment derived from SALE-MILK-TANK-)."""
+    from apps.finance.models import FinancialCategory, Transaction
+    from .models import Species
+    tank = movement.tank
+    category, _ = FinancialCategory.objects.get_or_create(organization=tank.farm.organization, name="Venda de leite", category_type="revenue")
+    species, _ = Species.objects.get_or_create(code="bovinos", defaults={"name":"Bovinos"})
+    movement.receivable = Transaction.objects.create(organization=tank.farm.organization, farm=tank.farm, species=species, category=category,
+        description=f"Coleta de leite · {tank.name} · {movement.buyer}", amount=movement.amount, due_date=due or movement.date,
+        status="pending", reference=f"SALE-MILK-TANK-{movement.pk}", created_by=user, notes=movement.document)
+    movement.save(update_fields=["receivable", "updated_at"])
+    return movement.receivable
 
 
 @transaction.atomic
@@ -153,7 +160,10 @@ def deliver_milk(user, data):
     A retry with the same request key returns the original delivery.
     """
     discarded = data.pop("discarded_liters", ZERO) or ZERO
-    collection = move_milk(user, {**data, "kind": "collection"}, match_request=True)
+    # A priced delivery is a sale: it always creates the receivable (due on the delivery date), so the
+    # Financeiro and the dashboards count the same revenue as the reports.
+    priced = data.get("unit_price") is not None
+    collection = move_milk(user, {**data, "kind": "collection", "generate_receivable": priced, **({"due_date": data["date"]} if priced else {})}, match_request=True)
     if discarded > 0 and not collection.delivery_discards.exists():
         move_milk(user, {"tank": data["tank"], "kind": "discard", "date": data["date"], "liters": discarded,
                          "reason": DELIVERY_DISCARD_REASON, "notes": data.get("notes", ""),

@@ -4,6 +4,7 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
+from apps.finance.models import Transaction
 from apps.livestock.models import MilkTankMovement
 from apps.livestock.tests import test_milk_tanks as tank_tests
 
@@ -95,3 +96,27 @@ class MilkDeliveryTests(APITestCase):
         self.client.force_authenticate(outsider)
         self.assertEqual(self.deliveries()["count"], 0)
         self.assertEqual(self.deliver().status_code, 400)
+
+    def test_priced_delivery_creates_receivable_and_cancel_cancels_it(self):
+        self.assertEqual(self.move().status_code, 201)
+        delivery = self.deliver().data
+        sale = MilkTankMovement.objects.get(pk=delivery["id"])
+        title = Transaction.objects.get(pk=sale.receivable_id)
+        self.assertEqual((title.amount, title.status, title.due_date, title.segmento), (Decimal("705.00"), "pending", self.today, "pecuaria-leiteira"))
+        self.assertTrue(self.deliveries()["results"][0]["has_receivable"])
+        self.assertEqual(self.cancel(delivery).status_code, 200)
+        title.refresh_from_db()
+        self.assertEqual(title.status, "cancelled")
+
+    def test_backfill_command_creates_missing_titles_only_with_apply(self):
+        from io import StringIO
+        from django.core.management import call_command
+        self.assertEqual(self.move().status_code, 201)
+        old = MilkTankMovement.objects.create(tank=self.tank, kind="collection", date=self.today, liters=Decimal("10"), buyer="Antigo",
+                                              unit_price=Decimal("2"), amount=Decimal("20.00"), request_key=uuid4(), created_by=self.user)
+        out = StringIO(); call_command("milk_delivery_receivables", stdout=out)
+        self.assertIn("Seriam criados 1", out.getvalue())
+        old.refresh_from_db(); self.assertIsNone(old.receivable_id)
+        call_command("milk_delivery_receivables", "--apply", stdout=StringIO())
+        old.refresh_from_db(); self.assertEqual(old.receivable.amount, Decimal("20.00"))
+

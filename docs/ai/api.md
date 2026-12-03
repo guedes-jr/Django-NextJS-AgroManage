@@ -4443,9 +4443,10 @@ refusals become `conflict` and stay on the device for review.
 
 ### Milk tank deliveries
 
-- POST `livestock/cattle/milk-tank-movements/deliver/`: `tank`, `date` (not future), `buyer`, `liters` (> 0), `discarded_liters` (≥ 0, default 0), optional `unit_price` (admin/manager only, else 403), `notes`, `request_key`. Atomically creates the `collection` (sale; `amount` = price × liters) and, when discarded > 0, a `discard` movement with reason “Descarte na entrega” linked by `delivery`. Same request key returns the original delivery. Ledger validation (stock and capacity) rolls back both.
+- POST `livestock/cattle/milk-tank-movements/deliver/`: `tank`, `date` (not future), `buyer`, `liters` (> 0), `discarded_liters` (≥ 0, default 0), optional `unit_price` (admin/manager only, else 403), `notes`, `request_key`. Atomically creates the `collection` (sale; `amount` = price × liters; when priced, also the pending `Venda de leite` receivable due on the delivery date, segment `pecuaria-leiteira`) and, when discarded > 0, a `discard` movement with reason “Descarte na entrega” linked by `delivery`. Same request key returns the original delivery. Ledger validation (stock and capacity) rolls back both.
 - GET `livestock/cattle/milk-tank-movements/deliveries/`: active collections, newest first, filters `farm`, `tank`, `start`, `end`, `buyer`; rows with `discarded_liters` (linked discards) and `balance_after` (tank ledger after the delivery and its discard). Extra keys: `totals` (`count`, `sold`, `discarded`, `average`, `by_buyer`; `value`/`average_price` for managers), `buyers` (known destinations) and `last_unit_price` (managers).
-- Cancelling a collection also cancels its linked delivery discards (same reason and time), so both volumes return to the tank.
+- Cancelling a collection also cancels its linked delivery discards (same reason and time), so both volumes return to the tank; its receivable is cancelled (a paid one must be reversed in Finance first).
+- `python manage.py milk_delivery_receivables [--organization UUID] [--since AAAA-MM-DD] [--apply]` lists (dry run) or creates the missing receivables of priced collections recorded without one.
 
 ### Dairy reports (Pecuária leiteira › Relatórios)
 
