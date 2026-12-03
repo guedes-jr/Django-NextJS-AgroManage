@@ -168,3 +168,6 @@
 @media (max-width: 650px) { .animalSections { grid-template-columns: 1fr; } .animalSection { padding: 14px; } .animalSection .fields, .animalSection:first-child .fields { grid-template-columns: 1fr; } .checkField { min-height: 44px; } }
 .animalSection:last-child { grid-column: auto; }
 .animalSection legend { background: color-mix(in srgb, var(--primary), var(--card) 92%); border-radius: 8px; padding: 6px 10px; }
+
+/* Money and quantities in table cells. */
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }

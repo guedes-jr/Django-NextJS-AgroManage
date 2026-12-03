@@ -2379,6 +2379,14 @@ notes?, request_key} sells the animals through the individual sale (one revenue 
 animal, total split evenly, leftover cents on the last) and replays the same request_key;
 `DELETE dairy-sales/{event}/` cancels the revenue (refused when paid), returns the animal
 to the active herd and its lot and removes the sale from the history.
+`cattle/animals/` accepts `origin` ("born"/"purchased"), `purchase_value` and `supplier`
+(stored in `CattleAnimalProfile`). A purchased animal with a value opens one pending payable
+`PURCHASE-ANIMAL-<animal id>` in "Compra de Animais", due on `entry_date`, with the segment of
+the animal's purpose (`apps/livestock/animal_purchase.py`). Edits update a pending title,
+moving away from "purchased" cancels it, a paid title refuses value/origin changes, and an
+animal delete cancels only an unpaid title. Value and supplier are admin/manager data: the
+operator platform strips `purchase_value`, refuses it in payloads, and the serializer
+blanks `supplier`. Mobile responses keep no prices, so the app sends the value only at creation.
 On the list, `at_capacity=true` returns active tanks whose current confirmed
 ledger balance is at least their registered capacity. It composes with the farm
 filter and applies before pagination. The home alert uses the current balance,

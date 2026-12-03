@@ -69,7 +69,7 @@ import { canReadDairyFeeding,canWriteDairyFeeding,dairyFeedingCatalogQuerySchema
 import { organizationDay } from '../workspace/contracts';
 import { canOpenModule, canLoadFinancialHome } from '../home/contracts';
 import { canWriteSwine, matchesSwineBirth, matchesSwineDiagnosis, swineBirthInputSchema, swineBatchWeightCommandSchema, swineDiagnosisInputSchema, swineMatingCommandSchema, type SwineBatchWeightCommand, type SwineBirthInput, type SwineDiagnosisInput, type SwineMatingCommand, type SwinePhase } from '../swine/contracts';
-import { canReadCattle, canCreateCattle, canEditCattle, canWeighCattle, animalInputSchema, weightInputSchema, type AnimalInput, type WeightInput, type CattleQuery, type CattleKind, type Production } from '../cattle/contracts';
+import { canReadCattle, canCreateCattle, canEditCattle, canWeighCattle, canSeeCattleValues, animalInputSchema, weightInputSchema, type AnimalInput, type WeightInput, type CattleQuery, type CattleKind, type Production } from '../cattle/contracts';
 import { canSearch, type SearchQuery } from '../workspace/contracts';
 import { canReadAgenda, agendaQuerySchema, taskWriteAccess, taskInputSchema, type TaskInput, type AgendaQuery, type AgendaEvent, shiftDay } from '../agenda/contracts';
 import type { Language } from '../../i18n/messages';
@@ -1118,7 +1118,8 @@ export class SessionController {
   }
   saveCattleAnimal(values:AnimalInput,production:Production,farm?:string,id?:string){
     return this.cattleWrite(async(tokens,user,today,assertCurrent)=>{
-      const payload=animalInputSchema(today).parse(values);
+      const parsed=animalInputSchema(today).parse(values);
+      const payload=canSeeCattleValues(user)?parsed:{...parsed,purchase_value:undefined,supplier:undefined};
       if(id){const record=await this.api.cattleDetail(tokens,this.language,'animals',id,production,farm);assertCurrent();if(!('identifier' in record)||!canEditCattle(user,record))throw new AuthFailure('unsupported');}
       assertCurrent();return this.api.saveCattleAnimal(tokens,this.language,payload,production,farm,id);
     });

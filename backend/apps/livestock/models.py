@@ -94,6 +94,11 @@ class CattleAnimalProfile(BaseModel):
     is_castrated = models.BooleanField(default=False)
     weaning_date = models.DateField(null=True, blank=True)
     management_group = models.CharField(max_length=100, blank=True)
+    # "De onde veio?" of the registration: a purchased animal with a paid value opens a
+    # payable titled PURCHASE-ANIMAL-<animal id> (apps/livestock/animal_purchase.py).
+    origin = models.CharField(max_length=10, blank=True, default="", choices=[("", "Não informado"), ("born", "Nascido na fazenda"), ("purchased", "Comprado")])
+    purchase_value = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    supplier = models.CharField(max_length=200, blank=True, default="")
 
 
 class DairyWorksheetState(BaseModel):

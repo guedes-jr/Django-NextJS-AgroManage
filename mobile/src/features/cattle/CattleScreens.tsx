@@ -117,7 +117,7 @@ function CattleDetailBody({item,production,kind,farm}:{item:Record;production:Pr
       {!!actions.length&&<><SectionLabel title={mobileUiMessages[language].actions}/><ActionGroup>{actions.map(a=><ActionRow key={a.key} label={a.label} disabled={a.disabled} icon={<DairyIcon name={a.icon} size={20}/>} onPress={a.onPress}/>)}</ActionGroup></>}
       {milkFailed&&<ErrorState message={w.error} language={language}/>}
       <SectionLabel title={t.detail}/>
-      <InfoList rows={[[t.breed,animal?item.breed_name:null],[t.batch,animal?item.batch_code:null],[t.birth,date(item.birth_date)],[t.entry,date(item.entry_date)],[t.milkWithdrawal,animal?date(item.milk_withdrawal_until):null],[t.meatWithdrawal,animal?date(item.meat_withdrawal_until):null],[t.notes,item.notes]]}/>
+      <InfoList rows={[[t.breed,animal?item.breed_name:null],[t.batch,animal?item.batch_code:null],[t.birth,date(item.birth_date)],[t.entry,date(item.entry_date)],[cattleFormMessages[language].origin,animal&&item.origin?cattleFormMessages[language][item.origin]:null],[cattleFormMessages[language].supplierName,animal&&item.supplier?item.supplier:null],[t.milkWithdrawal,animal?date(item.milk_withdrawal_until):null],[t.meatWithdrawal,animal?date(item.meat_withdrawal_until):null],[t.notes,item.notes]]}/>
       {animal&&<AnimalHistory id={item.id} production={production} farm={farm??farmId}/>}
       <WebFallback hint={t.fallback} label={t.web} failed={linkFailed?w.failedLink:undefined} onPress={()=>void web()}/>
     </>;

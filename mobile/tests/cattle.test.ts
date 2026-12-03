@@ -63,6 +63,12 @@ test('animal and weight forms validate chronology, category and exact decimal in
   const parsed=schema.parse(form);assert.equal(parsed.identifier,'0009');
   const created=animalPayload(parsed,{farm:id,production:'beef'});assert.equal(created.birth_date,null);assert.equal('initial_weight_kg' in created?created.initial_weight_kg:null,'310.25');
   const edited=animalPayload(parsed);for(const key of ['farm_id','species_code_input','cattle_purpose','initial_weight_kg','breed_name_input','status','purchase_value'])assert.equal(key in edited,false);
+  // "De onde veio?": paid value and supplier only for a purchased animal; born clears them; absent keys stay absent.
+  const bought=schema.parse({...form,origin:'purchased',purchase_value:'6.000,00'.replace('.',''),supplier:'Leilão'});
+  assert.deepEqual([animalPayload(bought).origin,animalPayload(bought).purchase_value,animalPayload(bought).supplier],['purchased','6000.00','Leilão']);
+  assert.equal(schema.safeParse({...form,origin:'born',purchase_value:'10'}).success,false);
+  assert.deepEqual([animalPayload(schema.parse({...form,origin:'born',purchase_value:'',supplier:''})).purchase_value,animalPayload(schema.parse({...form,origin:'born',purchase_value:'',supplier:''})).supplier],[null,'']);
+  assert.equal('purchase_value' in animalPayload({...bought,purchase_value:undefined,supplier:undefined}),false);
   const weight=weightInputSchema('2026-11-07','2026-11-01');
   for(const change of [{weight_kg:'0'},{weight_kg:'310.123'},{weight_kg:'1.234,56'},{weighing_date:'2026-11-08'},{weighing_date:'2026-10-31'}])assert.equal(weight.safeParse({weight_kg:'310,25',weighing_date:'2026-11-07',notes:'',...change}).success,false);
   assert.equal(weight.parse({weight_kg:'310,25',weighing_date:'2026-11-07',notes:''}).weight_kg,'310,25');

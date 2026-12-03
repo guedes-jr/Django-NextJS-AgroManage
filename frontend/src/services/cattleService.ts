@@ -3,6 +3,7 @@ import apiClient from "./api";
 
 export type CattleAnimal = {
   cattle_purpose?: string; id: string; farm: string; farm_name: string; identifier: string; name?: string; gender: "M" | "F";
+  origin?: "" | "born" | "purchased"; purchase_value?: string | null; supplier?: string;
   coat_color?: string; birth_weight_kg?: string | null; genealogical_registration?: string; dairy_aptitude?: boolean; beef_aptitude?: boolean; embryo_role?: string; historical_birth_count?: number; historical_last_birth_date?: string | null;
   birth_count?: number; last_mating_date?: string | null; expected_birth_date?: string | null; gestation_days?: number | null;
   category: string; breed_name?: string; batch?: string | null; batch_code?: string;

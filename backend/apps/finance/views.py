@@ -88,7 +88,7 @@ class TransactionViewSet(viewsets.ModelViewSet):
         instance = Transaction.objects.select_for_update().get(pk=instance.pk)
         if instance.status == "paid" or instance.payment_events.exists():
             raise serializers.ValidationError(translate_message("Títulos pagos ou com histórico de baixas não podem ser apagados. Use o estorno e preserve a origem."))
-        if instance.reference.startswith(("LOTE-", "PURCHASE-BATCH-", "SALE-BATCH-", "SALE-")):
+        if instance.reference.startswith(("LOTE-", "PURCHASE-BATCH-", "SALE-BATCH-", "SALE-", "PURCHASE-ANIMAL-")):
             raise serializers.ValidationError(translate_message("Este título possui origem operacional. Preserve o vínculo; cancele o título quando aplicável."))
         instance.delete()
 

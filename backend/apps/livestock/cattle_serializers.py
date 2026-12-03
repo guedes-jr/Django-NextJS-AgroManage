@@ -55,6 +55,9 @@ class CattleAnimalSerializer(AnimalSerializer):
     embryo_role = serializers.ChoiceField(source="cattle_profile.embryo_role", choices=["", "donor", "recipient"], allow_blank=True, required=False, default="")
     historical_birth_count = serializers.IntegerField(source="cattle_profile.historical_birth_count", min_value=0, max_value=32767, required=False, default=0)
     historical_last_birth_date = serializers.DateField(source="cattle_profile.historical_last_birth_date", required=False, allow_null=True, default=None)
+    origin = serializers.ChoiceField(source="cattle_profile.origin", choices=["", "born", "purchased"], allow_blank=True, required=False)
+    purchase_value = serializers.DecimalField(source="cattle_profile.purchase_value", max_digits=12, decimal_places=2, min_value=Decimal("0.01"), required=False, allow_null=True)
+    supplier = serializers.CharField(source="cattle_profile.supplier", max_length=200, required=False, allow_blank=True, trim_whitespace=True)
     last_mating_date = serializers.DateField(read_only=True, default=None)
     expected_birth_date = serializers.DateField(read_only=True, default=None)
     gestation_days = serializers.SerializerMethodField()
@@ -80,10 +83,42 @@ class CattleAnimalSerializer(AnimalSerializer):
         result = super().to_representation(instance)
         result["name"] = getattr(getattr(instance, "cattle_profile", None), "name", "")
         profile = getattr(instance, "cattle_profile", None)
-        for field, default in {"coat_color": "", "genealogical_registration": "", "dairy_aptitude": False, "beef_aptitude": False, "embryo_role": "", "historical_birth_count": 0}.items():
+        for field, default in {"coat_color": "", "genealogical_registration": "", "dairy_aptitude": False, "beef_aptitude": False, "embryo_role": "", "historical_birth_count": 0, "origin": "", "purchase_value": None, "supplier": ""}.items():
             if profile is None:
                 result[field] = default
+        if not self._sees_values():
+            result["purchase_value"] = None
+            result["supplier"] = ""
         return result
+
+    def _sees_values(self):
+        """Paid value and supplier are finance data: admins and managers only (same as Vendas)."""
+        request = self.context.get("request")
+        return getattr(getattr(request, "user", None), "role", None) in ("admin", "manager")
+
+    def _validate_purchase(self, profile_values):
+        """Origin, paid value and supplier; the payable itself is kept by animal_purchase.sync_purchase."""
+        if not {"origin", "purchase_value", "supplier"} & set(profile_values):
+            return
+        current = getattr(self.instance, "cattle_profile", None) if self.instance else None
+        before = {"origin": getattr(current, "origin", ""), "purchase_value": getattr(current, "purchase_value", None), "supplier": getattr(current, "supplier", "")}
+        if not self._sees_values():
+            # Operators do not see the values: blanks they send keep what is stored, and they cannot
+            # set a value nor move a valued purchase away from "Comprado" (that would cancel the payable).
+            if profile_values.get("purchase_value") is not None or profile_values.get("supplier"):
+                raise serializers.ValidationError({"purchase_value": "Valor pago e fornecedor exigem gerente ou administrador."})
+            profile_values.pop("purchase_value", None)
+            profile_values.pop("supplier", None)
+            if before["purchase_value"] and profile_values.get("origin", before["origin"]) != "purchased":
+                raise serializers.ValidationError({"origin": "Este animal tem compra lançada no Financeiro. Peça a um gerente para alterar a origem."})
+            return
+        origin = profile_values.get("origin", before["origin"])
+        if origin != "purchased":
+            if profile_values.get("purchase_value") is not None or profile_values.get("supplier"):
+                raise serializers.ValidationError({"purchase_value": "Valor pago e fornecedor só valem para animal comprado."})
+            if before["purchase_value"] is not None or before["supplier"]:
+                profile_values["purchase_value"] = None
+                profile_values["supplier"] = ""
 
     def get_is_lactating(self, obj):
         profile = getattr(obj, "cattle_profile", None)
@@ -102,6 +137,7 @@ class CattleAnimalSerializer(AnimalSerializer):
             *AnimalSerializer.Meta.fields,
             "name", "cattle_purpose",
             "coat_color", "birth_weight_kg", "genealogical_registration", "dairy_aptitude", "beef_aptitude", "embryo_role", "historical_birth_count", "historical_last_birth_date", "last_mating_date", "expected_birth_date",
+            "origin", "purchase_value", "supplier",
             "initial_weaning_date",
             "gestation_days",
             "sire_identifier_input", "dam_identifier_input",
@@ -136,6 +172,8 @@ class CattleAnimalSerializer(AnimalSerializer):
         )
         from .cattle_improvements import remember_purpose
         remember_purpose(animal, "unknown", self.context["request"].user)
+        from .animal_purchase import sync_purchase
+        sync_purchase(animal, self.context["request"].user)
         if animal.initial_weight_kg:
             WeightRecord.objects.create(
                 farm=animal.farm,
@@ -168,6 +206,11 @@ class CattleAnimalSerializer(AnimalSerializer):
                 setattr(profile, field, value)
             profile.save(update_fields=[*profile_data, "updated_at"])
             animal.cattle_profile = profile
+        if {"origin", "purchase_value", "supplier"} & set(profile_data) or animal.cattle_purpose != previous_purpose:
+            from .cattle_services import cattle_profile
+            from .animal_purchase import sync_purchase
+            animal.cattle_profile = cattle_profile(animal)
+            sync_purchase(animal, self.context["request"].user)
         return animal
 
     def validate(self, attrs):
@@ -225,6 +268,7 @@ class CattleAnimalSerializer(AnimalSerializer):
             )
         gender = attrs.get("gender", getattr(self.instance, "gender", "F"))
         profile_values = attrs.get("cattle_profile", {})
+        self._validate_purchase(profile_values)
         historical_last = profile_values.get("historical_last_birth_date", getattr(getattr(self.instance, "cattle_profile", None), "historical_last_birth_date", None))
         historical_count = profile_values.get("historical_birth_count", getattr(getattr(self.instance, "cattle_profile", None), "historical_birth_count", 0))
         embryo_role = profile_values.get("embryo_role", getattr(getattr(self.instance, "cattle_profile", None), "embryo_role", ""))

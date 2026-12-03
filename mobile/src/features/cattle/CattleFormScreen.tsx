@@ -22,11 +22,11 @@ import { randomUUID } from 'expo-crypto';
 import { DraftNotice } from '../drafts/DraftScreens';
 import { textDraft } from '../drafts/contracts';
 import { cattleMessages, cattleLabel } from './messages';
-import { animalInputSchema, weightInputSchema, canCreateCattle, canEditCattle, canWeighCattle, cattleCategories, productionSchema, cattleKinds, type AnimalInput, type WeightInput, type CattleAnimal, type CattleBatch, type Production } from './contracts';
+import { animalInputSchema, weightInputSchema, canCreateCattle, canEditCattle, canSeeCattleValues, canWeighCattle, cattleCategories, productionSchema, cattleKinds, type AnimalInput, type WeightInput, type CattleAnimal, type CattleBatch, type Production } from './contracts';
 const routeSchema=z.object({production:productionSchema,mode:z.enum(['create','edit','weight']).default('create'),id:z.uuid().optional(),kind:z.enum(cattleKinds).default('animals'),farm:z.uuid().optional()}).refine(v=>v.mode==='create'?v.kind==='animals'&&!v.id:!!v.id&&(v.mode==='weight'||v.kind==='animals'));
 type Route=z.infer<typeof routeSchema>;
 /** Plain text of the animal form kept as a local draft (validated again by the form and the server). */
-const animalDraftSchema=textDraft({identifier:z.string().max(100),name:z.string().max(200),gender:z.enum(['F','M']),category:z.enum(cattleCategories),birth_date:z.string().max(10),entry_date:z.string().max(10),notes:z.string().max(5000),breed_name_input:z.string().max(200),initial_weight_kg:z.string().max(20)});
+const animalDraftSchema=textDraft({identifier:z.string().max(100),name:z.string().max(200),gender:z.enum(['F','M']),category:z.enum(cattleCategories),birth_date:z.string().max(10),entry_date:z.string().max(10),notes:z.string().max(5000),breed_name_input:z.string().max(200),initial_weight_kg:z.string().max(20),origin:z.enum(['','born','purchased']).optional(),purchase_value:z.string().max(20).optional(),supplier:z.string().max(200).optional()});
 export function CattleFormScreen(){
   const instanceId=useId();const params=useLocalSearchParams();const route=routeSchema.safeParse(params);
   const {state,controller,language}=useAuth();const router=useRouter();const w=workspaceMessages[language];const f=cattleFormMessages[language];
@@ -51,7 +51,7 @@ function serverMessage(error:unknown,fallback:string){
   const body=error.response?.data?.error?.detail??error.response?.data;
   if(typeof body?.detail==='string')return body.detail.slice(0,600);
   if(!body||typeof body!=='object')return fallback;
-  const known=['identifier','batch_code','quantity','avg_weight_kg','name','gender','category','birth_date','entry_date','farm_id','initial_weight_kg','weight_kg','weighing_date','non_field_errors'];
+  const known=['origin','purchase_value','supplier','identifier','batch_code','quantity','avg_weight_kg','name','gender','category','birth_date','entry_date','farm_id','initial_weight_kg','weight_kg','weighing_date','non_field_errors'];
   const messages=known.flatMap(key=>{const value=body[key];return typeof value==='string'?[value]:Array.isArray(value)?value.filter(x=>typeof x==='string'):[];});
   return messages.length?messages.join(' ').slice(0,800):fallback;
 }
@@ -74,8 +74,9 @@ export function useMutationState(isDirty:boolean,isSubmitting:boolean,production
   return {message,uncertain,saved,execute,finish:()=>setSaved(true),invalid:()=>setMessage(invalidMessage??f.invalid),back:()=>{if(!saving.current){if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]',params:{production}});}},review:()=>router.push({pathname:'/cattle/[production]',params:{production}})};
 }
 function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleAnimal;today:string;timezone:string}){
-  const {controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();const f=cattleFormMessages[language];const t=cattleMessages[language];const w=workspaceMessages[language];
-  const {control,setValue,handleSubmit,reset,getValues,formState:{isDirty,isSubmitting,errors}}=useForm<AnimalInput>({resolver:zodResolver(animalInputSchema(today)),defaultValues:{identifier:record?.identifier??'',name:record?.name??'',gender:record?.gender==='M'?'M':'F',category:(record?.category as AnimalInput['category'])??'Bezerro',birth_date:record?.birth_date??'',entry_date:record?record.entry_date??'':today,notes:record?.notes??'',breed_name_input:'',initial_weight_kg:''}});
+  const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();const f=cattleFormMessages[language];
+  const finance=state.status==='signedIn'&&canSeeCattleValues(state.session.user);const t=cattleMessages[language];const w=workspaceMessages[language];
+  const {control,setValue,handleSubmit,reset,getValues,formState:{isDirty,isSubmitting,errors}}=useForm<AnimalInput>({resolver:zodResolver(animalInputSchema(today)),defaultValues:{identifier:record?.identifier??'',name:record?.name??'',gender:record?.gender==='M'?'M':'F',category:(record?.category as AnimalInput['category'])??'Bezerro',birth_date:record?.birth_date??'',entry_date:record?record.entry_date??'':today,notes:record?.notes??'',breed_name_input:'',initial_weight_kg:'',origin:record?record.origin??'':'born',...(finance?{supplier:record?.supplier??'',...(!record?{purchase_value:''}:{})}:{})}});
   // Local draft only for a new animal on the selected farm; editing always starts from the server record.
   const draft=useLocalDraft({feature:'cattle-animal',context:`${route.production}:${farm?.id??'none'}`,schema:animalDraftSchema,enabled:!record&&!!farm,onRestore:value=>reset({...getValues(),...value},{keepDefaultValues:true})});
   const draftRoute=useMemo(()=>({pathname:'/cattle/[production]/form',params:{production:route.production,mode:'create'},farm:farm?{id:farm.id,name:farm.name}:null}),[route.production,farm]);
@@ -92,7 +93,8 @@ function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleA
     if(result){if(!record){setCreated(result);await draft.discard();}mutation.finish();void client.invalidateQueries({queryKey:['cattle']});void client.invalidateQueries({queryKey:['cattle-detail']});void client.invalidateQueries({queryKey:['cattle-history']});void client.invalidateQueries({queryKey:['cattle-overview']});}
   };
   const disabled=isSubmitting||mutation.uncertain||mutation.saved||!draft.ready;
-  const input=(name:'identifier'|'name'|'birth_date'|'entry_date'|'notes'|'breed_name_input'|'initial_weight_kg',label:string,multiline=false)=> <View key={name} style={{gap:6}}><Text style={s.label}>{label}</Text><Controller control={control} name={name} render={({field})=><TextInput accessibilityLabel={label} value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} ref={field.ref} editable={!disabled} multiline={multiline} autoCapitalize={name.includes('date')||name==='initial_weight_kg'?'none':'sentences'} keyboardType={name==='initial_weight_kg'?'decimal-pad':'default'} style={[s.input,multiline&&{minHeight:90,textAlignVertical:'top',paddingVertical:12},errors[name]&&{borderColor:'#9A3028'}]}/>} /></View>;
+  const origin=useWatch({control,name:'origin'});
+  const input=(name:'identifier'|'name'|'birth_date'|'entry_date'|'notes'|'breed_name_input'|'initial_weight_kg'|'purchase_value'|'supplier',label:string,multiline=false)=> <View key={name} style={{gap:6}}><Text style={s.label}>{label}</Text><Controller control={control} name={name} render={({field})=><TextInput accessibilityLabel={label} value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} ref={field.ref} editable={!disabled} multiline={multiline} autoCapitalize={name.includes('date')||name==='initial_weight_kg'||name==='purchase_value'?'none':'sentences'} keyboardType={name==='initial_weight_kg'||name==='purchase_value'?'decimal-pad':'default'} style={[s.input,multiline&&{minHeight:90,textAlignVertical:'top',paddingVertical:12},errors[name]&&{borderColor:'#9A3028'}]}/>} /></View>;
   return <AgendaShell title={record?f.edit:f.create} backLabel={w.back} onBack={mutation.back}><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
     <Text style={s.muted}>{f.timezone} {timezone}</Text><Text style={s.badge}>{f.purpose}: {t[route.production]}</Text>
     {record?<Text style={s.body}>{record.farm_name}</Text>:<><Text style={s.body}>{farm?.name??f.chooseFarm}</Text><AgendaButton label={f.farm} disabled={disabled} onPress={()=>router.push('/farms')}/></>}
@@ -100,7 +102,11 @@ function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleA
     <Text style={s.muted}>{record?f.editHint:f.birthHint}</Text>{input('identifier',t.identifier)}{input('name',t.name)}
     <Text style={s.label}>{t.gender}</Text><Controller control={control} name="gender" render={({field})=><View style={s.row}>{(['F','M'] as const).map(value=><AgendaButton key={value} label={t[value]} selected={field.value===value} disabled={disabled} onPress={()=>{field.onChange(value);setValue('category',value==='F'?'Novilha':'Garrote',{shouldDirty:true});}}/>)}</View>}/>
     <Text style={s.label}>{t.category}</Text><Controller control={control} name="category" render={({field})=><View style={s.row}>{cattleCategories.map(value=><AgendaButton key={value} label={cattleLabel(t,value)} selected={field.value===value} disabled={disabled} onPress={()=>field.onChange(value)}/>)}</View>}/>
-    {input('birth_date',f.birth)}{input('entry_date',f.entry)}{!record&&<>{input('breed_name_input',f.breed)}{input('initial_weight_kg',f.initialWeight)}</>}{input('notes',t.notes,true)}
+    {input('birth_date',f.birth)}{input('entry_date',f.entry)}{!record&&<>{input('breed_name_input',f.breed)}{input('initial_weight_kg',f.initialWeight)}</>}
+    <Text style={s.label}>{f.origin}</Text><Controller control={control} name="origin" render={({field})=><View style={s.row}>{(['born','purchased'] as const).map(value=><AgendaButton key={value} label={f[value]} selected={field.value===value} disabled={disabled} onPress={()=>field.onChange(value)}/>)}</View>}/>
+    {/* Mobile responses carry no prices: the paid value is entered at registration and corrected on the Web. */}
+    {finance&&origin==='purchased'&&<><Text style={s.muted}>{f.originHint}</Text>{!record&&input('purchase_value',f.paidValue)}{input('supplier',f.supplier)}</>}
+    {input('notes',t.notes,true)}
     {!!mutation.message&&<Text accessibilityRole="alert" style={s.error}>{mutation.message}</Text>}
     <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:f.save} disabled={disabled||(!record&&!farm)} onPress={()=>{void handleSubmit(persist,mutation.invalid)();}}/>
     {mutation.uncertain&&<AgendaButton label={f.reconcile} onPress={mutation.review}/>}

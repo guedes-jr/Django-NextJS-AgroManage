@@ -20,7 +20,7 @@ Estas decisões substituem trechos anteriores deste plano (turno da noite e fech
 - [x] **Busca da vaca:** campo com digitação e lista das vacas da fazenda abaixo, aberta ao clicar (Web). O Mobile já lista as vacas abaixo da busca no modo "Por vaca".
 - [x] **"Silagem" → "Volumoso"** na alimentação da tela de leite.
 - [x] **Cadastro:** filtro "Todos os lotes" e coluna/linha com o lote (Web e Mobile).
-- [ ] **Cadastro › Valor pago e fornecedor por animal** (protótipo): exige campo novo no animal e a regra financeira da compra (título a pagar e reflexo nos dashboards). Aguardando decisão de produto.
+- [x] **Cadastro › Valor pago e fornecedor por animal** (decisão de 03/12/2026: gera conta a pagar). Seção “De onde veio?” (Nascido/Comprado, valor pago, fornecedor) no Web e no Mobile; animal comprado com valor gera título pendente `PURCHASE-ANIMAL-` em “Compra de Animais”, no segmento da finalidade, e entra nos dashboards e no Financeiro pelo próprio título. Valor e fornecedor só para gerente/administrador; título pago não é reescrito. Coluna “Valor pago” na lista Web. No Mobile o valor é informado no cadastro (as respostas móveis não carregam preços); correções de valor ficam no Web.
 - [ ] Homologar visualmente em navegador e em aparelhos Android/iOS.
 
 ### Diagnóstico consolidado

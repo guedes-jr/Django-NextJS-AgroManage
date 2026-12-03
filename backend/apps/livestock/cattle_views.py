@@ -142,6 +142,17 @@ class CattleAgendaView(APIView):
 
 
 class CattleAnimalViewSet(AnimalViewSet):
+    def perform_destroy(self, instance):
+        from django.db import transaction as db_transaction
+        from .animal_purchase import cancel_purchase
+        from django.db.models import ProtectedError
+        try:
+            with db_transaction.atomic():
+                cancel_purchase(instance)
+                super().perform_destroy(instance)
+        except ProtectedError:
+            raise serializers.ValidationError("Este animal tem histórico e não pode ser excluído. Registre a saída (venda, morte ou descarte).")
+
     @action(detail=True, methods=['get'], url_path='mobile-birth')
     def mobile_birth(self, request, pk=None):
         from . import mobile_birth
