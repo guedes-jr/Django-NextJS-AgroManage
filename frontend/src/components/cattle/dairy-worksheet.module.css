@@ -131,3 +131,7 @@
   .stepper input, .cowDialog :is(input, select) { font-size: 16px; }
   .saveMain, .saveNext, .removeLink { min-height: 44px; }
 }
+/* Total production dialog: one padded body so the inner card never touches the dialog edges. */
+.totalDialogBody { display: grid; gap: 14px; padding: 16px; }
+.totalDialogBody > .alert, .totalDialogBody > .totalPanel { margin: 0; }
+.totalDialogBody .totalPanel { margin-bottom: 0; }

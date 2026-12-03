@@ -328,9 +328,9 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
       {data?.aggregate_mode && <p className="alert alert-warning">{t('dairy.worksheet.aggregate')}</p>}
       {data && <>
         {totalOpen && <Modal isOpen title={t('workspace.totalProduction')} onClose={closeTotal} maxWidth={styles.entryDialog}>
+          <div className={styles.totalDialogBody}>
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {receiptActions}
-          <div className={styles.panelBody}>
             <label className={styles.field}>{t('dairy.worksheet.tank')}
               <select className="form-select form-select-sm" value={totalTank} disabled={!totalReady} onChange={event => {setTotalTank(event.target.value); setTotalDirty(true);}}>
                 <option value="">{t('dairy.worksheet.noTank')}</option>
@@ -338,8 +338,8 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
               </select>
               <small>{t('dairy.worksheet.tankHelp')}</small>
             </label>
-          </div>
           <DairyTotalPanel date={date} data={data} disabled={!totalReady} manager={manager} onDirty={() => setTotalDirty(true)} onSave={saveTotal}/>
+          </div>
         </Modal>}
         <Modal isOpen={entryOpen} title={selected ? (selected.name || selected.identifier) : t('dairy.worksheet.milkForm')}
           description={selected ? [selected.name ? selected.identifier : '', selected.batch_code].filter(Boolean).join(' · ') || undefined : t('dairy.worksheet.description')} onClose={closeEntry} maxWidth={styles.cowDialog}>
