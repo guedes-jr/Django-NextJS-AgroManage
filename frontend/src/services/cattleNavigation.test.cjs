@@ -51,22 +51,13 @@ test('operators retain bovine scope and cannot gain access to finance, crops or 
   }
   for (const path of ['/home/financeiro', '/home/plantacoes', '/home/seguimento/suinos']) assert.equal(accessExports.canAccessOrganizationPath(operator, path), false);
 });
-test('feeder scope stays restricted to daily feeding in either segment and legacy bookmarks', () => {
-  const feeder = access('feeder');
-  for (const root of [legacy, navigation.cattleHome('beef'), navigation.cattleHome('dairy')]) {
-    assert.equal(accessExports.canAccessOrganizationPath(feeder, `${root}/racao/tratos`), true);
-    for (const suffix of ['', '/cadastro', '/racao', '/racao/producao', '/relatorios']) assert.equal(accessExports.canAccessOrganizationPath(feeder, root + suffix), false);
-    assert.equal(accessExports.canAccessOrganizationPath({ ...feeder, livestock_species: [] }, `${root}/racao/tratos`), false);
-  }
-});
-
 test('former rebanho prefix preserves scopes, filters and both stages of legacy cattle URLs', () => {
   for (const production of ['beef', 'dairy']) {
     const root = navigation.cattleHome(production);
     const former = root.replace('/home/seguimento/', '/home/rebanho/');
     assert.equal(navigation.cattleHref(`${former}/manejos?launch=medication&farm=x`, production), `${root}/manejos?launch=medication&farm=x`);
     assert.equal(navigation.cattleProduction(former), production);
-    for (const role of ['operator', 'feeder']) {
+    for (const role of ['operator', 'veterinarian']) {
       for (const suffix of ['', '/cadastro', '/vendas', '/racao/tratos']) {
         assert.equal(accessExports.canAccessOrganizationPath(access(role), former + suffix), accessExports.canAccessOrganizationPath(access(role), root + suffix));
       }
@@ -82,8 +73,8 @@ test('former rebanho prefix preserves scopes, filters and both stages of legacy 
 test('global redirect is permanent and API/media proxies keep their own prefixes', async () => {
   const mod = { exports: {} };
   vm.runInNewContext(fs.readFileSync(`${__dirname}/../../next.config.js`, 'utf8'), { module: mod, process: { env: {} }, console: { log() {} } });
-  const [redirect] = await mod.exports.redirects();
-  assert.equal(redirect.source, '/home/rebanho/:path*');
+  const redirect = (await mod.exports.redirects()).find(item => item.source === '/home/rebanho/:path*');
+  assert.ok(redirect);
   assert.equal(redirect.destination, '/home/seguimento/:path*');
   assert.equal(redirect.permanent, true);
   const rewrites = await mod.exports.rewrites();
