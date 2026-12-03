@@ -193,20 +193,17 @@ def composition(ctx):
 
 def monthly(ctx, months=6):
     """Last ``months`` calendar months: inseminations, confirmed pregnancies and births of the herd."""
-    first = (ctx.today.replace(day=1) - timedelta(days=31 * (months - 1))).replace(day=1)
+    current = ctx.today.year * 12 + ctx.today.month - 1
+    keys = [f"{index // 12:04d}-{index % 12 + 1:02d}" for index in range(current - months + 1, current + 1)]
+    first = date.fromisoformat(f"{keys[0]}-01")
     ids = ctx.animals.values("pk")
-    keys = []
-    cursor = first
-    while cursor <= ctx.today and len(keys) < months:
-        keys.append(cursor.strftime("%Y-%m"))
-        cursor = (cursor + timedelta(days=32)).replace(day=1)
     buckets = {key: {"month": key, "inseminations": 0, "pregnancies": 0, "births": 0} for key in keys}
-    for day, status in Mating.objects.filter(female_id__in=ids, mating_date__gte=first).values_list("mating_date", "status"):
+    for day, status in Mating.objects.filter(female_id__in=ids, mating_date__range=(first, ctx.today)).values_list("mating_date", "status"):
         key = day.strftime("%Y-%m")
         if key in buckets:
             buckets[key]["inseminations"] += 1
             buckets[key]["pregnancies"] += status == Mating.Status.CONFIRMED
-    for (day,) in Birth.objects.filter(female_id__in=ids, birth_date__gte=first).values_list("birth_date"):
+    for (day,) in Birth.objects.filter(female_id__in=ids, birth_date__range=(first, ctx.today)).values_list("birth_date"):
         key = day.strftime("%Y-%m")
         if key in buckets:
             buckets[key]["births"] += 1

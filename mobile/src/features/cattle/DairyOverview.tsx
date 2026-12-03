@@ -26,6 +26,8 @@ import {FilterChips} from '../../components/mobile';
 import {dairyDueBuckets,type DairyAlertPreference} from './dairyReproductionContracts';
 import {canCreateCattle} from './contracts';
 import {canReadManagements} from './managementContracts';
+import {canReadReport} from '../reports/contracts';
+import {dairyReportMessages} from '../reports/dairyReportMessages';
 import {managementMessages} from './managementMessages';
 
 type AlertArea='all'|'reproduction'|'health'|'production'|'tank'|'stock';
@@ -152,6 +154,10 @@ function Summary({today,onHerd,onRoutines,title}:{today:string;onHerd:()=>void;o
   {label:reproductionMessages[language].title,hint:t.reproductionHint,icon:'reproduction',tone:'#7954A0',soft:'#F3EDFA',open:()=>router.push({pathname:'/cattle/[production]/reproduction',params:{production:'dairy'}})},
   {label:t.herd,hint:t.openHerd,icon:'herd',tone:colors.primary,soft:colors.primarySoft,open:onHerd},
   {label:t.routines,hint:t.managementHint,icon:'clipboard',tone:colors.primary,soft:colors.primarySoft,open:onRoutines},
+  ...(state.status==='signedIn'&&canReadReport(state.session.user,'dairy')?[{
+   label:dairyReportMessages[language].title,hint:dairyReportMessages[language].hint,icon:'chart' as const,tone:colors.info,soft:colors.infoSurface,
+   open:()=>router.push({pathname:'/reports/[kind]',params:{kind:'dairy'}}),
+  }]:[]),
  ];
  const milk=milkMessages[language];
  const dailyMetrics=[

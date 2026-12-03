@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -74,6 +75,13 @@ class DairyReportTests(APITestCase):
         milk = self.get("leite")
         self.assertEqual(milk["reconciliation"]["stock"], "10.00")
         self.assertEqual(milk["top"][0]["total"], "20.00")
+
+    def test_monthly_series_includes_current_month_after_short_months(self):
+        with patch("apps.livestock.dairy_reports.timezone.localdate", return_value=date(2026, 12, 3)):
+            rows = self.get("reproducao")["monthly"]
+        self.assertEqual([row["month"] for row in rows], [
+            "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12",
+        ])
 
     def test_other_costs_are_saved_per_farm_and_enter_the_liter_cost(self):
         CattleMilkRecord.objects.create(animal=self.cow, date=self.today, session="morning", liters=Decimal("30"))

@@ -11,13 +11,16 @@ import {colors} from '../../theme/tokens';
 import {ActionGroup,ActionRow,EmptyState,ErrorState,FilterChips,InfoList,KpiStrip,ListRow,ScreenIntro,SectionLabel,Segmented,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
 import {canReadReport,canUseReports,reportKinds,type ReportKind} from './contracts';
 import {reportMessages} from './messages';
+import {dairyReportMessages} from './dairyReportMessages';
+import {DairyReportsContent} from './DairyReportsScreen';
 
 async function openWeb(){const site=parseApiUrl(process.env.EXPO_PUBLIC_SITE_URL??'https://fazendamais.com',__DEV__);if(!site)throw Error('site');await Linking.openURL(new URL('/home/relatorios',site).href);}
-const icons:Record<ReportKind,HomeIconName>={'low-stock':'box',expiry:'agenda',herd:'group'};
+const icons:Record<ReportKind,HomeIconName>={'low-stock':'box',expiry:'agenda',herd:'group',dairy:'chart'};
 export function ReportsScreen(){
  const {state,language}=useAuth();const router=useRouter();const t=reportMessages[language],w=workspaceMessages[language];
  const user=state.status==='signedIn'?state.session.user:null;const [failed,setFailed]=useState(false);
- const titles:Record<ReportKind,[string,string]>={'low-stock':[t.lowStock,t.lowStockHint],expiry:[t.expiry,t.expiryHint],herd:[t.herd,t.herdHint]};
+ const dairy=dairyReportMessages[language];
+ const titles:Record<ReportKind,[string,string]>={'low-stock':[t.lowStock,t.lowStockHint],expiry:[t.expiry,t.expiryHint],herd:[t.herd,t.herdHint],dairy:[dairy.title,dairy.hint]};
  return <WorkspaceShell active="reports" title={t.title}><ScrollView contentContainerStyle={ms.list}>
   {!user||!canUseReports(user)?<EmptyState title={w.noAccess}/>:<>
    <ScreenIntro title={t.title} subtitle={t.subtitle}/>
@@ -31,8 +34,8 @@ export function ReportScreen(){
  const params=useLocalSearchParams();const kind=reportKinds.find(k=>k===params.kind)??'low-stock';
  const {state,language}=useAuth();const router=useRouter();const t=reportMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canReadReport(state.session.user,kind);
- const title=kind==='low-stock'?t.lowStock:kind==='expiry'?t.expiry:t.herd;
- return <WorkspaceShell active="reports" title={title} onBack={()=>router.canGoBack()?router.back():router.replace('/reports')}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:kind==='low-stock'?<LowStock/>:kind==='expiry'?<Expiry/>:<Herd/>}</WorkspaceShell>;
+ const title=kind==='low-stock'?t.lowStock:kind==='expiry'?t.expiry:kind==='dairy'?dairyReportMessages[language].title:t.herd;
+ return <WorkspaceShell active="reports" title={title} onBack={()=>router.canGoBack()?router.back():router.replace('/reports')}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:kind==='low-stock'?<LowStock/>:kind==='expiry'?<Expiry/>:kind==='dairy'?<DairyReportsContent/>:<Herd/>}</WorkspaceShell>;
 }
 function useRefresh(refetch:()=>Promise<unknown>){const [refreshing,setRefreshing]=useState(false);return <RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await refetch();}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>;}
 const n=(v:number|null|undefined,language:string,d=2)=>v==null?'—':new Intl.NumberFormat(language,{maximumFractionDigits:d}).format(v);
