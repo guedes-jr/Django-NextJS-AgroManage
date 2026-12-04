@@ -177,6 +177,9 @@ def settle_invoice(invoice, payment):
 
         create_commission_for_paid_invoice(invoice=invoice, payment=payment)
         reactivate_if_settled(invoice.subscription)
+        from .meta_conversions import schedule_paid_invoice
+
+        schedule_paid_invoice(invoice)
 
 
 # --- Gateway charges -------------------------------------------------------------------------

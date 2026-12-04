@@ -52,3 +52,23 @@ def send_invoice_reminders():
 
     return run()
 
+
+
+@shared_task(bind=True, max_retries=5, default_retry_delay=300)
+def send_meta_paid_invoice(self, invoice_id):
+    """Meta Conversions API event of a paid invoice (apps/billing/meta_conversions.py)."""
+    from apps.integrations.results import DefinitiveFailure
+    from .meta_conversions import enabled, send_paid_invoice
+    from .models import Invoice
+
+    invoice = Invoice.objects.select_related("organization").filter(pk=invoice_id, status=Invoice.Status.PAID).first()
+    if invoice is None or not enabled():
+        return "skipped"
+    try:
+        send_paid_invoice(invoice)
+    except DefinitiveFailure as exc:
+        logger.warning("Meta rejected the event of invoice %s: %s", invoice.number, exc)
+        return "rejected"
+    except Exception as exc:
+        raise self.retry(exc=exc)
+    return "sent"

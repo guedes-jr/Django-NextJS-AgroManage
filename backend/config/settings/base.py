@@ -313,6 +313,11 @@ BILLING_INVOICE_LEAD_DAYS = env.int("BILLING_INVOICE_LEAD_DAYS", default=7)
 BILLING_SUSPEND_AFTER_DAYS = env.int("BILLING_SUSPEND_AFTER_DAYS", default=15)
 # First choice when the customer has no preference; must be enabled in the gateway.
 BILLING_DEFAULT_PAYMENT_METHOD = env("BILLING_DEFAULT_PAYMENT_METHOD", default="")
+# Meta Conversions API (apps/billing/meta_conversions.py): paid subscription invoices only. Off without both.
+META_PIXEL_ID = env("META_PIXEL_ID", default="")
+META_CONVERSIONS_TOKEN = env("META_CONVERSIONS_TOKEN", default="")
+META_CONVERSIONS_TEST_EVENT_CODE = env("META_CONVERSIONS_TEST_EVENT_CODE", default="")
+META_GRAPH_VERSION = env("META_GRAPH_VERSION", default="v21.0")
 
 CELERY_BEAT_SCHEDULE = {
     "agenda-reminders": {"task": "apps.tasks.tasks.collect_agenda_reminders", "schedule": 60.0},
