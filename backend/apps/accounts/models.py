@@ -60,6 +60,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     # can_operate_crops, allowed_livestock and veterinary_access are kept in sync for older readers.
     segment_access = models.JSONField(default=list, blank=True)
     phone = models.CharField(max_length=30, blank=True)
+    # CPF (or CNPJ) of the person; used as the billing document when the organization has none.
+    document = models.CharField(max_length=20, blank=True)
     contacts = models.JSONField(default=None, null=True, blank=True)
     phone_is_telegram = models.BooleanField(default=False)
     phone_is_whatsapp = models.BooleanField(default=False)

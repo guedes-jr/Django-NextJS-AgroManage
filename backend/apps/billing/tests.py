@@ -206,6 +206,19 @@ class AsaasGatewayTestCase(APITestCase):
         self.assertEqual((payload["customer"], payload["billingType"], payload["value"], payload["externalReference"]), ("cus_1", "BOLETO", 120.5, "invoice-1"))
 
     @patch("apps.billing.gateways.asaas.AsaasGateway._urlopen")
+    def test_existing_customer_without_document_is_completed_before_charging(self, urlopen):
+        urlopen.side_effect = [
+            {"data": []},
+            {"data": [{"id": "cus_9", "cpfCnpj": None}]},  # created earlier without CPF/CNPJ
+            {"id": "cus_9", "cpfCnpj": "12345678000190"},
+            {"id": "pay_9", "status": "PENDING", "billingType": "BOLETO"},
+        ]
+        self.charge()
+        method, path, payload = urlopen.call_args_list[2].args
+        self.assertEqual((method, path, payload), ("POST", "/customers/cus_9", {"cpfCnpj": "12345678000190"}))
+        self.assertEqual(urlopen.call_args_list[3].args[1], "/payments")
+
+    @patch("apps.billing.gateways.asaas.AsaasGateway._urlopen")
     def test_existing_charge_is_reused_and_pix_returns_qr_code(self, urlopen):
         urlopen.side_effect = [
             {"data": [{"id": "pay_2", "status": "PENDING", "billingType": "PIX"}]},

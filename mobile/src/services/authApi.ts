@@ -1088,6 +1088,11 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async cattleHistory(tokens:Tokens,language:Language,id:string,production:Production,page:number,farm?:string,signal?:AbortSignal){
       return historyPageSchema.parse((await http.get(`livestock/cattle/animals/${z.uuid().parse(id)}/full-history/`,{...options(language,tokens.access),params:{production:productionSchema.parse(production),page:z.number().int().min(1).parse(page),page_size:20,view:'operational',...(farm?{farm:z.uuid().parse(farm)}:{})},signal})).data);
     },
+    /** CPF/CNPJ of the person (billing document when the organization has none); digits only. */
+    async saveProfileDocument(tokens: Tokens, language: Language, document: string) {
+      const digits = z.string().regex(/^(?:\d{11}|\d{14})?$/).parse(document.replace(/\D/g, ''));
+      return profileSchema.parse((await http.patch('auth/me/', {document: digits}, options(language, tokens.access))).data);
+    },
     async saveProfileContacts(tokens: Tokens, language: Language, contacts: UserContact[]) {
       return profileSchema.parse((await http.patch('auth/me/', {contacts: userContactsSchema.parse(contacts)}, options(language, tokens.access))).data);
     },

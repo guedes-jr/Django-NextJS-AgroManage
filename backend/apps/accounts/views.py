@@ -346,12 +346,12 @@ def me_view(request):
         
         data = {}
         
-        for key in ['full_name', 'email', 'phone', 'avatar', 'phone_is_whatsapp', 'phone_is_telegram', 'receive_system_alerts', 'whatsapp_reproductive_alerts']:
+        for key in ['full_name', 'email', 'phone', 'document', 'avatar', 'phone_is_whatsapp', 'phone_is_telegram', 'receive_system_alerts', 'whatsapp_reproductive_alerts']:
             if key in request.data:
                 value = request.data[key]
                 if hasattr(value, 'name'):
                     data[key] = value
-                elif key in ('avatar', 'phone') and (value is None or str(value) == ''):
+                elif key in ('avatar', 'phone', 'document') and (value is None or str(value) == ''):
                     data[key] = ''
                 elif value is not None and str(value) != '':
                     data[key] = str(value)

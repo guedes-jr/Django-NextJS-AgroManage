@@ -88,6 +88,9 @@ class AsaasGateway(BasePaymentGateway):
             if query:
                 found = self._request("GET", f"/customers?{urlencode({**query, 'limit': 1})}").get("data") or []
                 if found:
+                    # A customer created before the document was known cannot be charged: complete it.
+                    if len(document) in (11, 14) and not re.sub(r"\D", "", str(found[0].get("cpfCnpj") or "")):
+                        self._request("POST", f"/customers/{quote(found[0]['id'])}", payload={"cpfCnpj": document})
                     return found[0]["id"]
         name = str(customer.get("name", "")).strip()
         if not name:

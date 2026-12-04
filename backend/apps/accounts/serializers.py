@@ -143,6 +143,12 @@ class UserSerializer(WhatsAppContactMixin, serializers.ModelSerializer):
     affiliate_portal_only = serializers.SerializerMethodField()
     access = serializers.SerializerMethodField()
 
+    def validate_document(self, value):
+        digits = "".join(char for char in value or "" if char.isdigit())
+        if digits and len(digits) not in (11, 14):
+            raise serializers.ValidationError(translate_message("Informe um CPF (11 dígitos) ou CNPJ (14 dígitos)."))
+        return digits
+
     def get_access(self, user):
         from common.operator_access import effective_access
         return effective_access(user)
@@ -170,6 +176,7 @@ class UserSerializer(WhatsAppContactMixin, serializers.ModelSerializer):
             "full_name",
             "role", "can_operate_crops", "allowed_livestock", "operator_read_only", "organization_responsible", "access",
             "phone",
+            "document",
             "phone_is_whatsapp", "phone_is_telegram", "contacts",
             "receive_system_alerts",
             "whatsapp_reproductive_alerts",

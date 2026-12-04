@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient, getMediaUrl } from "@/services/api";
 import { useToast } from "@/components/ui/Toast";
-import { User, Mail, Phone, Shield, Calendar, Edit2, Camera, Check, X, Trash2 } from "lucide-react";
+import { User, Mail, Phone, Shield, Calendar, Edit2, Camera, Check, X, Trash2, IdCard } from "lucide-react";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
 import { ProfileDocumentation } from "@/components/wiki/ProfileDocumentation";
 
@@ -17,6 +17,7 @@ interface UserProfile {
   full_name: string;
   role: string;
   phone: string;
+  document?: string;
   phone_is_whatsapp: boolean;
   phone_is_telegram?: boolean;
   contacts?: UserContact[] | null;
@@ -47,6 +48,7 @@ export default function ProfilePage() {
     full_name: "",
     email: "",
     phone: "",
+    document: "",
     phone_is_whatsapp: false,
     phone_is_telegram: false,
     contacts: null as UserContact[] | null,
@@ -63,6 +65,7 @@ export default function ProfilePage() {
         full_name: userData.full_name || "",
         email: userData.email || "",
         phone: userData.phone || "",
+        document: userData.document || "",
         phone_is_whatsapp: userData.phone_is_whatsapp ?? false,
         phone_is_telegram: userData.phone_is_telegram ?? false,
         contacts: userData.contacts ?? null,
@@ -79,6 +82,7 @@ export default function ProfilePage() {
           full_name: res.data.full_name || "",
           email: res.data.email || "",
           phone: res.data.phone || "",
+          document: res.data.document || "",
           phone_is_whatsapp: res.data.phone_is_whatsapp ?? false,
           phone_is_telegram: res.data.phone_is_telegram ?? false,
           contacts: res.data.contacts ?? null,
@@ -98,6 +102,7 @@ export default function ProfilePage() {
       formDataNew.append("full_name", formData.full_name);
       formDataNew.append("email", formData.email);
       formDataNew.append("phone", formData.phone);
+      formDataNew.append("document", formData.document.replace(/\D/g, ""));
       formDataNew.append("phone_is_whatsapp", String(formData.phone_is_whatsapp));
       formDataNew.append("phone_is_telegram", String(formData.contacts === null && formData.phone_is_telegram));
       if (formData.contacts !== null) formDataNew.append("contacts", JSON.stringify(formData.contacts));
@@ -118,7 +123,9 @@ export default function ProfilePage() {
       showToast(t("profile.saved"), "success", 15000);
     } catch (error) {
       console.error("Erro ao atualizar perfil:", error);
-      showToast(t("profile.saveFailed"), "error");
+      const invalidDocument = typeof error === "object" && error !== null && "response" in error
+        && JSON.stringify((error as { response?: { data?: unknown } }).response?.data ?? "").includes("document");
+      showToast(t(invalidDocument ? "profile.documentInvalid" : "profile.saveFailed"), "error");
     } finally {
       setSaving(false);
     }
@@ -314,6 +321,7 @@ export default function ProfilePage() {
                         full_name: user?.full_name || "",
                         email: user?.email || "",
                         phone: user?.phone || "",
+                        document: user?.document || "",
                         phone_is_whatsapp: user?.phone_is_whatsapp ?? false,
                         phone_is_telegram: user?.phone_is_telegram ?? false,
                         contacts: user?.contacts ?? null,
@@ -397,6 +405,32 @@ export default function ProfilePage() {
                     ) : (
                       <div className="fw-bold" style={{ color: 'var(--foreground)' }}>{user?.phone || t("profile.notProvided")}</div>
                     )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-12 col-md-6">
+                <div className="d-flex align-items-center gap-3 p-3 rounded-xl" style={{ background: 'var(--background)' }}>
+                  <div className="rounded-lg d-flex align-items-center justify-content-center" style={{ background: '#e8f5e9', borderRadius: '10px', width: '40px', height: '40px' }}>
+                    <IdCard size={20} style={{ color: '#22c55e' }} />
+                  </div>
+                  <div className="flex-grow-1" style={{ minWidth: 0 }}>
+                    <div className="text-muted-foreground small fw-medium">{t("profile.document")}</div>
+                    {editing ? (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={18}
+                        aria-label={t("profile.document")}
+                        className="w-100 fw-bold"
+                        style={{ height: '32px', padding: '0 0.75rem', border: '1.5px solid var(--border)', borderRadius: '8px' }}
+                        value={formData.document}
+                        onChange={(e) => setFormData({ ...formData, document: e.target.value })}
+                      />
+                    ) : (
+                      <div className="fw-bold tabular-nums" style={{ color: 'var(--foreground)' }}>{user?.document || t("profile.notProvided")}</div>
+                    )}
+                    <div className="text-muted-foreground small">{t("profile.documentHint")}</div>
                   </div>
                 </div>
               </div>

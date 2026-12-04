@@ -927,8 +927,11 @@ tests are unaffected. Logic lives in `apps/billing/onboarding.py`; prices always
   `missing_document` (no CPF/CNPJ: the gateway refuses the charge).
 - `POST organizations/me/invoices/advance/` (admin and manager): issues that next cycle invoice before the lead
   window (201) or 409 when there is nothing to generate. Nothing is charged until a method is chosen.
-- Payment options and saved-card registration answer with "Cadastre o CPF ou CNPJ da organização…" when the
-  organization has no valid document, instead of a generic gateway failure.
+- Billing document (`apps.billing.recurring.billing_document`): the organization's CPF/CNPJ or, when it has none,
+  the responsible person's `User.document` (oldest active admin when nobody is designated). `auth/me` reads and
+  updates `document` (11 or 14 digits, saved as digits). The Asaas customer found without `cpfCnpj` is completed.
+- Payment options and saved-card registration answer with "Cadastre o CPF ou CNPJ da organização… ou o CPF do
+  responsável…" when neither exists; Web and Mobile check `missing_document` when a method icon is pressed.
 - `POST auth/welcome-tour/` clears `welcome_tour_pending`.
 
 `auth/me` → `access` adds `access_stage` (`onboarding` | `trial_expired` | `suspended` | null), `trial_ends_at`

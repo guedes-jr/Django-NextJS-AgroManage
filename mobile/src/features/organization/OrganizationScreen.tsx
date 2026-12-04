@@ -73,6 +73,12 @@ export function OrganizationScreen(){
  const methodLabels:Record<PaymentMethod,string>={pix:payment.pix,boleto:payment.boleto,credit_card:payment.card};
  const [paymentCheck,setPaymentCheck]=useState<{message:string;paid:boolean}|null>(null);
  const [generating,setGenerating]=useState(false);const [generateError,setGenerateError]=useState('');
+ const [documentNeeded,setDocumentNeeded]=useState(false);
+ /** The charge needs the CPF/CNPJ of the organization or of its responsible: check it before opening the method. */
+ const pickMethod=(id:string,method?:PaymentMethod)=>{
+  if(method&&inv.data?.missing_document){setDocumentNeeded(true);setSelection({id});return false;}
+  setDocumentNeeded(false);setSelection({id,method});return true;
+ };
  const fillText=(text:string,values:Record<string,string>)=>Object.entries(values).reduce((acc,[key,value])=>acc.split(`{${key}}`).join(value),text);
  /** Generate the next cycle invoice now (paying in advance); the gateway charge is created only when a method is chosen. */
  const generateCharge=async()=>{
@@ -170,7 +176,6 @@ export function OrganizationScreen(){
    </>:o.subscription?.items.length?<InfoList rows={o.subscription.items.map(i=>[[i.segment_name,i.tier_label].filter(Boolean).join(' · ')||'—',i.final_monthly_price==null?t.quote:cycleMoney(i.final_monthly_price)] as [string,string])}/>:<Notice tone="neutral" text={t.noSegments}/>}
    </>}
    {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
-   {inv.data?.missing_document&&<Notice tone="warning" text={t.missingDocument}/>}
    {inv.data?.next_cycle&&<Text style={type.meta}>{inv.data.next_cycle.automatic&&inv.data.next_cycle.issue_date
     ?fillText(t.nextCycleAutomatic,{date:dateLabel(inv.data.next_cycle.issue_date),start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})
     :fillText(t.nextCycleManual,{start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})}</Text>}
@@ -195,7 +200,7 @@ export function OrganizationScreen(){
        {!row.card_payment_pending&&!!paymentActions.length&&<View style={billingStyles.actionRow}>
         {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button"
          accessibilityLabel={`${label} · ${row.number}`} accessibilityState={{selected:selected&&selectedMethod===method}}
-         onPress={()=>{setSelection({id:row.id,method});scroll.current?.scrollTo({y:paymentPosition.current,animated:true});}}
+         onPress={()=>{pickMethod(row.id,method);scroll.current?.scrollTo({y:paymentPosition.current,animated:true});}}
          style={[billingStyles.action,selected&&selectedMethod===method&&billingStyles.actionSelected]}>
           <HomeIcon name={icon} size={19} color={colors.primary}/>
         </Pressable>)}
@@ -215,12 +220,17 @@ export function OrganizationScreen(){
       {selectedInvoice?.card_payment_pending?<Notice tone="info" text={savedCardMessages[language].pending}/>:selectedInvoice?<>
        <View style={billingStyles.actionRow}>
         {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button" accessibilityState={{selected:selectedMethod===method}}
-         onPress={()=>setSelection({id:selectedInvoice.id,method:selectedMethod===method?undefined:method})}
+         onPress={()=>pickMethod(selectedInvoice.id,selectedMethod===method?undefined:method)}
          style={({pressed})=>[billingStyles.method,selectedMethod===method&&billingStyles.actionSelected,pressed&&{opacity:0.7}]}>
           <HomeIcon name={icon} size={23} color={colors.primary}/><Text style={[type.body,{textAlign:'center'}]}>{label}</Text>
         </Pressable>)}
        </View>
        {!paymentActions.length&&<Text style={type.caption}>{payment.noMethods}</Text>}
+       {documentNeeded&&<View style={{gap:8}}>
+        <Notice tone="warning" text={t.missingDocument}/>
+        {editable&&<AgendaButton label={t.missingDocumentOrganization} onPress={()=>{setDocumentNeeded(false);setForm({name:o?.name??'',email:o?.email??'',phone:o?.phone??'',document:o?.document??''});setEditing(true);scroll.current?.scrollTo({y:0,animated:true});}}/>}
+        <AgendaButton label={t.missingDocumentProfile} onPress={()=>router.push('/profile')}/>
+       </View>}
        {selectedMethod==='credit_card'?<SavedCardPayment key={selectedInvoice.id} invoiceId={selectedInvoice.id} amount={money(selectedInvoice.balance)}
         expectedAmount={selectedInvoice.balance} canManage={editable} onPaid={()=>void checkPayment()}/>:
         selectedMethod&&<InvoicePaymentOptions key={`${selectedInvoice.id}:${selectedMethod}`} invoiceId={selectedInvoice.id} offered={offered} singleMethod={selectedMethod}/>}

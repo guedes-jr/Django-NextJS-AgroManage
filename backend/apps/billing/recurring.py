@@ -228,17 +228,34 @@ def settle_invoice(invoice, payment):
 
 # --- Gateway charges -------------------------------------------------------------------------
 
-MISSING_DOCUMENT = "Cadastre o CPF ou CNPJ da organização em Configurações › Organização para gerar a cobrança."
+MISSING_DOCUMENT = ("Cadastre o CPF ou CNPJ da organização (Configurações › Organização) ou o CPF do responsável "
+                    "(Minha conta) para gerar a cobrança.")
+
+
+def _digits(value):
+    digits = "".join(char for char in value or "" if char.isdigit())
+    return digits if len(digits) in (11, 14) else ""
+
+
+def billing_document(organization):
+    """CPF/CNPJ sent to the gateway (Asaas refuses a charge without one): the organization's document or,
+    when it has none, the responsible person's (the oldest active admin when nobody is designated)."""
+    own = _digits(organization.document)
+    if own:
+        return own
+    from apps.accounts.models import User
+
+    people = User.objects.filter(organization=organization, is_active=True)
+    person = people.filter(organization_responsible=True).first() or people.filter(role="admin").order_by("created_at").first()
+    return _digits(person.document) if person else ""
 
 
 def has_billing_document(organization):
-    """The gateways (Asaas) refuse a charge without the customer's CPF (11 digits) or CNPJ (14 digits)."""
-    digits = "".join(char for char in organization.document or "" if char.isdigit())
-    return len(digits) in (11, 14)
+    return bool(billing_document(organization))
 
 
 def _customer(organization):
-    return {"name": organization.name, "document": organization.document, "email": organization.email, "external_reference": str(organization.pk)}
+    return {"name": organization.name, "document": billing_document(organization), "email": organization.email, "external_reference": str(organization.pk)}
 
 
 def _payment_method(gateway, chosen=""):

@@ -33,6 +33,7 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<{ text: string; ok: boolean }>();
   const [generating, setGenerating] = useState(false);
+  const [documentNeeded, setDocumentNeeded] = useState(false);
   const [generateError, setGenerateError] = useState("");
 
   const generate = async () => {
@@ -91,8 +92,15 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
   const methodLabels = { pix: t("payment.pix"), boleto: t("payment.methodBoleto"), credit_card: t("payment.card") };
   const paymentMessage = invoice?.card_payment_pending ? t("cards.pending") : t("subscription.noOpenPayment");
 
-  const selectPayment = (id: string, method: PaymentMethod) => {
+  /** Payment needs the CPF/CNPJ of the organization or of its responsible: check it before opening the method. */
+  const pickMethod = (id: string, method?: PaymentMethod) => {
+    if (method && data?.missing_document) { setDocumentNeeded(true); setChoice({ id }); return false; }
+    setDocumentNeeded(false);
     setChoice({ id, method });
+    return true;
+  };
+  const selectPayment = (id: string, method: PaymentMethod) => {
+    if (!pickMethod(id, method)) { paymentPanel.current?.scrollIntoView({ block: "nearest" }); return; }
     paymentPanel.current?.focus({ preventScroll: true });
     paymentPanel.current?.scrollIntoView({ block: "nearest" });
   };
@@ -105,9 +113,6 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
       </header>
       {upcoming}
       {checkMessage && <p className={checkMessage.ok ? "text-success-emphasis mb-0" : "settings-note mb-0"} role="status">{checkMessage.text}</p>}
-      {data?.missing_document && <div className="alert alert-warning py-2 small mb-0" role="status">
-        {t("subscription.missingDocument")} {canManage && <a className="alert-link" href="/home/settings?tab=organization">{t("subscription.missingDocumentLink")}</a>}
-      </div>}
       {data?.next_cycle && <p className="settings-note mb-0">
         {data.next_cycle.automatic && data.next_cycle.issue_date
           ? t("subscription.nextCycleAutomatic", { date: date(data.next_cycle.issue_date), start: date(data.next_cycle.period_start), amount: money(data.next_cycle.total) })
@@ -179,11 +184,18 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
           <p className="settings-note">{t("payment.choose")}</p>
           <div className="subscription-payment-methods" role="group" aria-label={t("payment.choose")}>
             {actions.map(({ method, Icon }) => <button type="button" key={method} className="btn subscription-payment-method"
-              aria-pressed={selected === method} onClick={() => setChoice({ id: invoice.id, method: selected === method ? undefined : method })}>
+              aria-pressed={selected === method} onClick={() => pickMethod(invoice.id, selected === method ? undefined : method)}>
               <Icon size={27} aria-hidden="true"/><span>{methodLabels[method]}</span>
             </button>)}
           </div>
           {!actions.length && <p className="settings-note">{t("payment.noMethods")}</p>}
+          {documentNeeded && <div className="alert alert-warning py-2 small mb-0" role="alert">
+            {t("subscription.missingDocument")}
+            <span className="d-flex flex-wrap gap-3 mt-1">
+              {canManage && <a className="alert-link" href="/home/settings?tab=organization">{t("subscription.missingDocumentLink")}</a>}
+              <a className="alert-link" href="/home/profile">{t("subscription.missingDocumentProfile")}</a>
+            </span>
+          </div>}
           {selected === "credit_card" ?
             <SavedCardPayment key={invoice.id} invoiceId={invoice.id} canManage={canManage} amount={money(invoice.balance)} expectedAmount={invoice.balance} onPaid={() => void checkPayment()}/> :
             selected && <InvoicePaymentOptions key={`${invoice.id}:${selected}`} invoiceId={invoice.id} singleMethod={selected}/>}

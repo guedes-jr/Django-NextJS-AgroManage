@@ -349,6 +349,9 @@ export class SessionController {
    return this.workspaceRead(tokens=>this.api.payWithSavedCard(tokens,this.language,invoice,cardId,expectedAmount));
   }
   invoicePayment(invoice:string,method:PaymentMethod){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.invoicePayment(tokens,this.language,invoice,method));}
+  saveProfileDocument(document: string) {
+    return this.workspaceRead(tokens => this.api.saveProfileDocument(tokens, this.language, document));
+  }
   saveProfileContacts(contacts: UserContact[]) {
     return this.workspaceRead(tokens => this.api.saveProfileContacts(tokens, this.language, contacts));
   }

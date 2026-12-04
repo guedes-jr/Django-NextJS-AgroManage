@@ -84,3 +84,22 @@ class AdvanceInvoiceTests(RecurringBillingTests):
         with self.assertRaisesMessage(PaymentGatewayError, MISSING_DOCUMENT):
             payment_options(invoice, "pix")
         self.assertFalse(Payment.objects.filter(invoice=invoice).exists())
+
+    def test_responsible_cpf_is_used_when_the_organization_has_no_document(self):
+        from .recurring import billing_document
+
+        self.org.document = ""
+        self.org.save(update_fields=["document"])
+        user = self.login()
+        self.assertEqual(billing_document(self.org), "")
+        bad = self.client.patch("/api/v1/auth/me/", {"document": "123"}, format="json", secure=True)
+        self.assertEqual(bad.status_code, 400, bad.data)
+        saved = self.client.patch("/api/v1/auth/me/", {"document": "123.456.789-09"}, format="json", secure=True)
+        self.assertEqual((saved.status_code, saved.data["document"]), (200, "12345678909"), saved.data)
+        self.assertEqual(billing_document(self.org), "12345678909")  # oldest active admin, nobody designated
+        user.refresh_from_db()
+        self.client.force_authenticate(get_user_model().objects.get(pk=user.pk))
+        self.assertFalse(self.client.get(LIST).data["missing_document"])
+        self.org.document = "12.345.678/0001-90"
+        self.org.save(update_fields=["document"])
+        self.assertEqual(billing_document(self.org), "12345678000190")  # the organization's document wins

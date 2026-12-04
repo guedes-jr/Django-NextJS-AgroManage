@@ -1,6 +1,7 @@
 import {SettingsBanner} from './SettingsBanner';
 import {downloadMessages} from '../offline/downloadMessages';
 import {OrganizationContacts, PersonalContacts} from './ProfileContacts';
+import {ProfileDocument} from './ProfileDocument';
 import { WorkspaceShell } from './WorkspaceShell';
 import { useCallback, useState } from 'react';
 import { FlatList, Linking, ScrollView, Text, View } from 'react-native';
@@ -40,6 +41,7 @@ export function ProfileScreen(){
     {result.loading?<SkeletonList rows={2}/>:result.failed?<ErrorState message={t.error} language={language} onRetry={()=>setRetry(v=>v+1)}/>:result.data&&<InfoList rows={[[t.email,result.data.email],[t.phone,result.data.phone||'—']]}/>}
     {state.status==='signedIn'&&<InfoList rows={[[t.organization,state.session.organization.name],[t.language,language]]}/>}
     {state.status==='signedIn' && result.data && <PersonalContacts profile={result.data} onSaved={()=>setRetry(v=>v+1)} />}
+    {state.status==='signedIn' && result.data && <ProfileDocument key={result.data.document} document={result.data.document} onSaved={()=>setRetry(v=>v+1)} />}
     {state.status==='signedIn' && ['admin','manager'].includes(state.session.user.access.role) && <OrganizationContacts canEdit={state.session.user.access.role==='admin'} />}
     <SectionLabel title={mobileUiMessages[language].actions}/>
     <ActionGroup>
