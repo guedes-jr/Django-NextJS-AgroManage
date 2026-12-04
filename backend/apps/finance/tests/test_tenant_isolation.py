@@ -50,6 +50,16 @@ class FinanceTenantIsolationTestCase(APITestCase):
         return payload
 
     def test_swine_labor_saves_by_sector_without_a_batch_and_updates_dashboard(self):
+        from datetime import timedelta
+
+        from apps.livestock.models import AnimalBatch, Species
+
+        # Labor is only accepted on a day with swine in production lots.
+        AnimalBatch.objects.create(
+            farm=Farm.objects.create(organization=self.org_a, name="Granja A"),
+            species=Species.objects.get_or_create(code="suinos", defaults={"name": "Suínos"})[0],
+            batch_code="C-01", phase="creche", quantity=10, entry_date=date.today() - timedelta(days=5),
+        )
         category = self.client.post(
             reverse("financial-category-list"),
             {"name": "Mão de Obra - Suinocultura", "category_type": "expense", "is_active": True},

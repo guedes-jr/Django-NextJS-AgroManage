@@ -12,7 +12,7 @@ import { workspaceMessages } from '../workspace/messages';
 import { moneyText } from '../inventory/launchContracts';
 import { canWriteSwine } from './contracts';
 import { swineMessages, swineStatusLabel } from './messages';
-import { lossReasons, swineSaleAmount, swineTransitionInput, swineTransitionReceipt, type SwineTransitionInput, type SwineTransitionKind } from './transitions';
+import { discardTypes, lossReasons, swineSaleAmount, swineTransitionInput, swineTransitionReceipt, type SwineTransitionInput, type SwineTransitionKind } from './transitions';
 
 const pt = {
   sale: 'Registrar venda', buyer: 'Comprador', price: 'Preço por kg (R$)', saleWeight: 'Peso total (kg)', due: 'Vencimento (AAAA-MM-DD)', receivable: 'Título a receber', saleCloses: 'A venda encerra o lote.',
@@ -25,6 +25,9 @@ const pt = {
   invalid: 'Confira a data e os campos informados.', changed: 'O registro mudou. Atualize os dados antes de continuar.',
   unknown: 'O resultado ainda é desconhecido. Reenvie os mesmos dados para conferir o registro.',
   moves: 'Leitões que irão para a creche', empty: 'A gestação será encerrada.',
+  discard: 'Descartar matriz', discardType: 'Tipo de descarte', discardReason: 'Motivo / justificativa', discardWeight: 'Peso (kg, opcional)', saleValue: 'Valor de venda (R$, opcional)',
+  discardTypes: { VENDA: 'Venda', MORTE: 'Morte', DESCARTE_SANITARIO: 'Descarte sanitário', BAIXA_PRODUTIVA: 'Baixa produtiva', OUTRO: 'Outro' },
+  discardEffect: 'A matriz sai do plantel ativo. O valor de venda fica registrado só no histórico; para gerar o título a receber, use o Financeiro.',
 };
 const messages = {
   'pt-BR': pt,
@@ -40,6 +43,9 @@ const messages = {
     invalid: 'Check the date and the information entered.', changed: 'The record changed. Refresh before continuing.',
     unknown: 'The result is still unknown. Send the same details again to check the record.',
     moves: 'Piglets moving to the nursery', empty: 'The pregnancy will be closed.',
+    discard: 'Cull sow', discardType: 'Cull type', discardReason: 'Reason / justification', discardWeight: 'Weight (kg, optional)', saleValue: 'Sale value (BRL, optional)',
+    discardTypes: { VENDA: 'Sale', MORTE: 'Death', DESCARTE_SANITARIO: 'Health cull', BAIXA_PRODUTIVA: 'Low productivity', OUTRO: 'Other' },
+    discardEffect: 'The sow leaves the active herd. The sale value is only kept in the history; use Finance to create the receivable.',
   },
   es: {
     sale: 'Registrar venta', buyer: 'Comprador', price: 'Precio por kg (BRL)', saleWeight: 'Peso total (kg)', due: 'Vencimiento (AAAA-MM-DD)', receivable: 'Cuenta por cobrar', saleCloses: 'La venta cierra el lote.',
@@ -52,6 +58,9 @@ const messages = {
     invalid: 'Revise la fecha y los datos ingresados.', changed: 'El registro cambió. Actualice los datos antes de continuar.',
     unknown: 'El resultado aún se desconoce. Vuelva a enviar los mismos datos para comprobar el registro.',
     moves: 'Lechones que pasarán a la recría', empty: 'Se cerrará la gestación.',
+    discard: 'Descartar matriz', discardType: 'Tipo de descarte', discardReason: 'Motivo / justificación', discardWeight: 'Peso (kg, opcional)', saleValue: 'Valor de venta (BRL, opcional)',
+    discardTypes: { VENDA: 'Venta', MORTE: 'Muerte', DESCARTE_SANITARIO: 'Descarte sanitario', BAIXA_PRODUTIVA: 'Baja productiva', OUTRO: 'Otro' },
+    discardEffect: 'La matriz sale del plantel activo. El valor de venta solo queda en el historial; use Finanzas para crear la cuenta por cobrar.',
   },
 };
 
@@ -73,6 +82,7 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
   const [due, setDue] = useState<string>();
   const [notes, setNotes] = useState('');
   const [reason, setReason] = useState<z.infer<typeof lossReasons>>();
+  const [discardType, setDiscardType] = useState<z.infer<typeof discardTypes>>();
   const [command, setCommand] = useState<SwineTransitionInput>();
   const [receipt, setReceipt] = useState<z.infer<typeof swineTransitionReceipt>>();
   const [saving, setSaving] = useState(false);
@@ -81,8 +91,9 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
   const locked = useRef(false);
   const role = state.status === 'signedIn' ? state.session.user.access.role : null;
   const allowed = state.status === 'signedIn' && canWriteSwine(state.session.user)
-    && ((kind !== 'transfer' && kind !== 'close') || role === 'admin' || role === 'manager')
+    && ((kind !== 'transfer' && kind !== 'close' && kind !== 'discard') || role === 'admin' || role === 'manager')
     && (kind !== 'sale' || ((role === 'admin' || role === 'manager') && state.session.user.access.can_view_financial));
+  const financial = state.status === 'signedIn' && state.session.user.access.can_view_financial;
   const session = state.status === 'signedIn' ? `${state.session.organization.id}:${state.session.user.id}` : 'signed-out';
   const options = useQuery({
     queryKey: ['swine-transition', session, kind, id],
@@ -93,10 +104,10 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
 
   if (!allowed) return null;
   if (receipt) {
-    const batch = kind === 'mortality' || kind === 'sale' || kind === 'close' ? null : receipt.batch;
+    const batch = kind === 'mortality' || kind === 'sale' || kind === 'close' || kind === 'discard' ? null : receipt.batch;
     return <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>{copy.saved}</Text>
-      <Text style={styles.body}>{receipt.date} · {receipt.reason ? copy.reasons[receipt.reason] : `${swine.quantity}: ${receipt.quantity}`}</Text>
+      <Text style={styles.body}>{receipt.date}{receipt.reason ? ` · ${copy.reasons[receipt.reason]}` : receipt.quantity != null ? ` · ${swine.quantity}: ${receipt.quantity}` : ''}</Text>
       {receipt.remaining != null ? <Text style={styles.body}>{kind === 'weaning' ? copy.maternityBalance : copy.remaining}: {receipt.remaining}</Text> : null}
       {receipt.status ? <Text style={styles.body}>{swineStatusLabel(receipt.status, swine)}</Text> : null}
       {receipt.amount && receipt.reference ? <>
@@ -133,6 +144,7 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
         kind === 'weaning' ? { ...batch, kind, weaning_type: partial ? 'parcial' : 'total', batch_code: partial ? batchCode : '', quantity: partial ? count : context.quantity } :
         kind === 'mortality' ? { ...common, kind, cause, notes, quantity: count } :
           kind === 'close' ? { ...common, kind, quantity: context.quantity, reason: notes } :
+          kind === 'discard' ? { ...common, kind, discard_type: discardType, reason: cause, notes, weight: weight.trim() || null, sale_value: financial && price.trim() ? price : null } :
           kind === 'sale' ? { ...common, kind, buyer: cause, notes, quantity: count, weight_kg: weight, price_per_kg: price, due_date: due ?? day } :
           { ...batch, kind, destination: context.destination },
     );
@@ -187,7 +199,7 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {context?.source && context.destination ? <Text style={styles.body}>{swine.phase[context.source]} → {swine.phase[context.destination]}</Text> : null}
     {command ? <>
-      <Text style={styles.body}>{command.date} · {command.kind === 'loss' ? copy.reasons[command.reason] : `${command.kind === 'weaning' ? copy.moves : swine.quantity}: ${command.quantity}`}</Text>
+      <Text style={styles.body}>{command.date} · {command.kind === 'loss' ? copy.reasons[command.reason] : command.kind === 'discard' ? copy.discardTypes[command.discard_type] : `${command.kind === 'weaning' ? copy.moves : swine.quantity}: ${command.quantity}`}</Text>
       {command.kind === 'weaning' ? <>
         <Text style={styles.body}>{command.weaning_type === 'parcial' ? copy.partial : copy.full} · {copy.maternityBalance}: {(context?.quantity ?? 0) - command.quantity}</Text>
         {command.batch_code ? <Text style={styles.body}>{command.batch_code}</Text> : null}
@@ -208,6 +220,12 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
           <Text style={styles.body}>{copy.remaining}: {(context?.quantity ?? 0) - command.quantity}</Text>
           {command.quantity === context?.quantity ? <Text style={styles.body}>{copy.saleCloses}</Text> : null}
           {command.notes ? <Text style={styles.body}>{command.notes}</Text> : null}
+        </> : command.kind === 'discard' ? <>
+          <Text style={styles.body}>{copy.discardReason}: {command.reason}</Text>
+          {command.weight ? <Text style={styles.body}>{swine.weight}: {command.weight} kg</Text> : null}
+          {command.sale_value ? <Text style={styles.body}>{copy.saleValue}: {moneyText(command.sale_value, language)}</Text> : null}
+          {command.notes ? <Text style={styles.body}>{command.notes}</Text> : null}
+          <Text style={styles.body}>{copy.discardEffect}</Text>
         </> : command.kind === 'close' ? <>
           <Text style={styles.body}>{copy.closeEffect}</Text>
           {command.reason ? <Text style={styles.body}>{command.reason}</Text> : null}
@@ -222,6 +240,21 @@ export function SwineTransitionForm({ id, kind, eligible }: { id: string; kind: 
       <TextInput accessibilityLabel={copy.date} style={styles.input} value={day} onChangeText={setDate} maxLength={10}/>
       {kind === 'loss' ? <>
         {lossReasons.options.map(value => <AgendaButton key={value} label={copy.reasons[value]} selected={value === reason} onPress={() => setReason(value)}/>)}
+        <Text style={styles.body}>{swine.notes}</Text>
+        <TextInput accessibilityLabel={swine.notes} style={styles.input} value={notes} onChangeText={setNotes} maxLength={1000} multiline/>
+      </> : kind === 'discard' ? <>
+        <Text style={styles.body}>{copy.discardType}</Text>
+        <View style={styles.row}>
+          {discardTypes.options.map(value => <AgendaButton key={value} label={copy.discardTypes[value]} selected={value === discardType} onPress={() => setDiscardType(value)}/>)}
+        </View>
+        <Text style={styles.body}>{copy.discardReason}</Text>
+        <TextInput accessibilityLabel={copy.discardReason} style={styles.input} value={cause} onChangeText={setCause} maxLength={300}/>
+        <Text style={styles.body}>{copy.discardWeight}</Text>
+        <TextInput accessibilityLabel={copy.discardWeight} style={styles.input} value={weight} onChangeText={setWeight} keyboardType="decimal-pad" maxLength={9}/>
+        {financial ? <>
+          <Text style={styles.body}>{copy.saleValue}</Text>
+          <TextInput accessibilityLabel={copy.saleValue} style={styles.input} value={price} onChangeText={setPrice} keyboardType="decimal-pad" maxLength={13}/>
+        </> : null}
         <Text style={styles.body}>{swine.notes}</Text>
         <TextInput accessibilityLabel={swine.notes} style={styles.input} value={notes} onChangeText={setNotes} maxLength={1000} multiline/>
       </> : kind === 'close' ? <>

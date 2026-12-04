@@ -66,18 +66,11 @@ export function laborSaveError(error: unknown): string {
   return "Não foi possível salvar o lançamento. Tente novamente.";
 }
 
-export async function createSwineLabor(date: string, labor: LaborDetails) {
+/** Paid labor expense; the server builds it and a repeated key returns the same entry. */
+export async function createSwineLabor(key: string, date: string, labor: LaborDetails) {
   const amount = calculateLaborTotal(labor.type, labor.people, labor.quantity, labor.rate);
   if (!amount || !laborSectors.includes(labor.sector)) throw new Error("Lançamento inválido");
-  const categories = await allPages<{ id: string; name: string; category_type: string }>("/finance/categories/?page_size=100");
-  let category = categories.find(item => item.name === "Mão de Obra - Suinocultura" && item.category_type === "expense");
-  if (!category) category = (await apiClient.post("/finance/categories/", { name: "Mão de Obra - Suinocultura", category_type: "expense", is_active: true })).data;
-  await apiClient.post("/finance/transactions/", {
-    category: category!.id,
-    description: `Mão de obra (${laborTypes[labor.type]}): ${labor.sector} — ${labor.activity} — ${labor.worker}`,
-    amount: amount.toFixed(2), due_date: date, payment_date: date, status: "paid",
-    reference: createLaborReference(), notes: JSON.stringify({ version: 1, labor }),
-  });
+  await apiClient.post("/finance/transactions/swine-labor/", { request_key: key, date, ...labor });
 }
 
 export async function editSwineLabor(id: string, key: string, date: string, labor: LaborDetails) {
@@ -92,6 +85,7 @@ export async function cancelSwineLabor(id: string) {
 
 export function swineLaborEditKey() {
   const hex = createLaborReference().slice("LABOR-SWINE-".length).replaceAll("-", "");
-  if (!/^[0-9a-f]{32}$/i.test(hex)) return crypto.randomUUID();
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  // Without Web Crypto (plain HTTP), fall back to Math.random: this is a replay key, not a secret.
+  const digits = /^[0-9a-f]{32}$/i.test(hex) ? hex : Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  return [digits.slice(0, 8), digits.slice(8, 12), digits.slice(12, 16), digits.slice(16, 20), digits.slice(20)].join("-");
 }

@@ -2380,8 +2380,21 @@ class AnimalViewSet(viewsets.ModelViewSet):
         serializer = HeatRecordSerializer(heats, many=True)
         return Response(serializer.data)
 
+    @action(detail=True, methods=['get'], url_path='mobile-discard')
+    def mobile_discard(self, request, pk=None):
+        from . import mobile_swine_reproduction
+        return Response(mobile_swine_reproduction.options(request.user, pk, request.query_params, "discard"))
+
     @action(detail=True, methods=['post'], url_path='descartar-matriz')
     def descartar_matriz(self, request, pk=None):
+        if request.query_params.get('view') == 'mobile':
+            from . import mobile_swine_reproduction
+            values = mobile_swine_reproduction.DiscardInput(data=request.data)
+            values.is_valid(raise_exception=True)
+            receipt, created = mobile_swine_reproduction.record(
+                request.user, pk, request.query_params, "discard", values.validated_data,
+            )
+            return Response(receipt, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
         animal = self.get_object()
         data_descarte = request.data.get('data_descarte', timezone.now().date())
         motivo = request.data.get('motivo', '')

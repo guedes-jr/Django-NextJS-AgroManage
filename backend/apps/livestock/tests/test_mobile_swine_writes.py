@@ -552,3 +552,61 @@ class SwineCloseBalanceTests(SwineMobileBase):
         batch.refresh_from_db()
         self.assertEqual(batch.quantity, 0)
         self.assertEqual(batch.exit_date, self.today)
+
+
+class SwineDiscardTests(SwineMobileBase):
+    def setUp(self):
+        super().setUp()
+        self.sow = Animal.objects.create(
+            farm=self.farm, species=self.species, identifier='M-90', gender='F',
+            entry_date=self.today - timedelta(days=200),
+        )
+        self.path = f'{BASE}animals/{self.sow.pk}'
+        self.url = f'{self.path}/descartar-matriz/?species=suinos&view=mobile'
+
+    def command(self, **changes):
+        options = self.client.get(f'{self.path}/mobile-discard/?species=suinos')
+        self.assertEqual(options.status_code, 200, options.data)
+        return {
+            'request_key': str(uuid.uuid4()), 'expected_farm': options.data['farm'],
+            'version': options.data['version'], 'date': str(self.today),
+            'discard_type': 'BAIXA_PRODUTIVA', 'reason': 'Baixa prolificidade',
+            'weight': '210.50', 'sale_value': None, 'notes': '',
+        } | changes
+
+    def test_discard_applies_web_effects_and_replays_same_receipt(self):
+        command = self.command(discard_type='MORTE')
+        saved = self.client.post(self.url, command, format='json')
+        self.assertEqual(saved.status_code, 201, saved.data)
+        self.assertEqual(saved.data['status'], 'dead')
+        self.assertEqual(self.client.post(self.url, command, format='json').data, saved.data)
+        self.assertEqual(self.client.post(self.url, command | {'reason': 'Outro'}, format='json').status_code, 409)
+        self.sow.refresh_from_db()
+        self.assertEqual((self.sow.status, self.sow.reproductive_status), ('dead', ''))
+        event = HistoricoEvento.objects.get(matriz=self.sow, tipo_evento='Descarte')
+        self.assertEqual(event.metadata['tipo_descarte'], 'MORTE')
+        self.assertEqual(event.metadata['peso'], '210.50')
+        self.assertEqual(self.client.get(f'{self.path}/mobile-discard/?species=suinos').status_code, 409)
+        self.assertEqual(self.client.post(self.url, command | {'request_key': str(uuid.uuid4())}, format='json').status_code, 409)
+
+    def test_discard_rejects_stale_version_future_date_operator_and_other_tenant(self):
+        command = self.command()
+        self.assertEqual(self.client.post(self.url, command | {'version': 'stale'}, format='json').status_code, 409)
+        future = str(self.today + timedelta(days=1))
+        self.assertEqual(self.client.post(self.url, command | {'date': future}, format='json').status_code, 400)
+        operator = get_user_model().objects.create_user(
+            email='swine-discard-operator@example.invalid', password='test', role='operator', organization=self.org,
+        )
+        operator.allowed_livestock.add(self.species)
+        self.client.force_authenticate(operator)
+        self.assertEqual(self.client.get(f'{self.path}/mobile-discard/?species=suinos').status_code, 403)
+        self.assertEqual(self.client.post(self.url, command, format='json').status_code, 403)
+        other = get_user_model().objects.create_user(
+            email='swine-discard-other@example.invalid', password='test', role='manager',
+            organization=self.other_org_farm().organization,
+        )
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.post(self.url, command, format='json').status_code, 404)
+        self.sow.refresh_from_db()
+        self.assertEqual(self.sow.status, 'active')
+        self.assertFalse(HistoricoEvento.objects.filter(tipo_evento='Descarte').exists())

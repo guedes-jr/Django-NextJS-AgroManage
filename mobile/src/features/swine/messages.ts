@@ -324,6 +324,9 @@ const pt: Copy = {
     'em crescimento': 'Em crescimento',
     'pronto para venda': 'Pronto para venda',
     'em engorda': 'Em engorda',
+    sold: 'Vendido',
+    dead: 'Morto',
+    finished: 'Encerrado',
   },
 };
 
@@ -501,6 +504,9 @@ const en: Copy = {
     'em crescimento': 'Growing',
     'pronto para venda': 'Ready for sale',
     'em engorda': 'Finishing',
+    sold: 'Sold',
+    dead: 'Dead',
+    finished: 'Closed',
   },
 };
 
@@ -678,6 +684,9 @@ const es: Copy = {
     'em crescimento': 'En crecimiento',
     'pronto para venda': 'Listo para venta',
     'em engorda': 'En engorde',
+    sold: 'Vendido',
+    dead: 'Muerto',
+    finished: 'Cerrado',
   },
 };
 

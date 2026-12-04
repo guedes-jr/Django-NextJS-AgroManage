@@ -12,6 +12,15 @@ from .services import batch_start_date, close_batch_balance, record_batch_mortal
 
 NEXT_PHASE = {"creche": "crescimento", "crescimento": "engorda"}
 LOT_OPERATIONS = ("transfer", "mortality", "sale", "close")
+# Same effects as AnimalViewSet.descartar_matriz (web), which maps the action to the
+# "delete" operation: only admin and manager may record it.
+DISCARD_STATUS = {
+    "VENDA": AnimalBatch.Status.SOLD,
+    "MORTE": AnimalBatch.Status.DEAD,
+    "DESCARTE_SANITARIO": AnimalBatch.Status.DEAD,
+    "BAIXA_PRODUTIVA": AnimalBatch.Status.FINISHED,
+    "OUTRO": AnimalBatch.Status.FINISHED,
+}
 
 
 class Conflict(exceptions.APIException):
@@ -68,7 +77,30 @@ class SaleInput(Input):
     notes = serializers.CharField(max_length=1000, allow_blank=True)
 
 
+class DiscardInput(Input):
+    discard_type = serializers.ChoiceField(choices=tuple(DISCARD_STATUS))
+    reason = serializers.CharField(max_length=300)
+    weight = serializers.DecimalField(
+        max_digits=8, decimal_places=2, min_value=Decimal("0.01"), allow_null=True,
+    )
+    sale_value = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.01"), allow_null=True,
+    )
+    notes = serializers.CharField(max_length=1000, allow_blank=True)
+
+
 def _target(user, pk, kind, lock):
+    if kind == "discard":
+        if user.role not in ("admin", "manager"):
+            raise exceptions.PermissionDenied()
+        query = Animal.objects.select_related("farm").filter(
+            pk=pk, farm__organization_id=user.organization_id, species__code="suinos",
+            gender=Animal.Gender.FEMALE,
+        )
+        animal = (query.select_for_update(of=("self",)) if lock else query).first()
+        if animal is None:
+            raise exceptions.NotFound()
+        return animal
     if kind in LOT_OPERATIONS:
         if kind in ("transfer", "sale", "close") and user.role not in ("admin", "manager"):
             raise exceptions.PermissionDenied()
@@ -89,6 +121,16 @@ def _target(user, pk, kind, lock):
 
 
 def _options(target, kind, lock=False):
+    if kind == "discard":
+        if target.status != AnimalBatch.Status.ACTIVE:
+            raise Conflict()
+        since = target.entry_date or target.birth_date or timezone.localdate(target.created_at)
+        return {
+            "id": str(target.pk), "kind": kind, "animal": target.identifier,
+            "farm": str(target.farm_id), "farm_name": target.farm.name,
+            "version": f"{target.updated_at.isoformat()}|{target.status}|{target.reproductive_status}",
+            "since": since.isoformat(), "today": timezone.localdate().isoformat(), "quantity": None,
+        }
     if kind in LOT_OPERATIONS:
         phases = NEXT_PHASE if kind == "transfer" else ("creche", "crescimento", "engorda")
         if target.phase not in phases or target.status != AnimalBatch.Status.ACTIVE or target.quantity < 1:
@@ -160,6 +202,7 @@ def record(user, pk, params, kind, command):
     event_type = {
         "loss": "Perda Gestacional", "weaning": "Desmame",
         "transfer": "Transferência de Fase", "mortality": "Mortalidade de Lote", "sale": "Venda de Animais", "close": "Encerramento de Saldo",
+        "discard": "Descarte",
     }[kind]
     key = str(command["request_key"])
     snapshot = {name: str(value) if value is not None else None for name, value in command.items()}
@@ -170,7 +213,10 @@ def record(user, pk, params, kind, command):
         events = events.filter(metadata__mobile_sale__request_key=key)
     else:
         events = events.filter(metadata__mobile_target=str(target.pk), metadata__request_key=key)
-    previous = (events.filter(lote_id=target.pk) if kind in LOT_OPERATIONS else events.filter(matriz_id=target.female_id)).first()
+    if kind in LOT_OPERATIONS:
+        previous = events.filter(lote_id=target.pk).first()
+    else:
+        previous = events.filter(matriz_id=target.pk if kind == "discard" else target.female_id).first()
     if previous:
         audit = previous.metadata["mobile_sale"] if kind == "sale" else previous.metadata
         recorded = audit["command"]
@@ -206,6 +252,28 @@ def record(user, pk, params, kind, command):
         }
         event.metadata["mobile_sale"] = {"request_key": key, "command": snapshot, "receipt": receipt, "responsible_id": str(user.pk)}
         event.save(update_fields=["metadata"])
+        return receipt, True
+
+    if kind == "discard":
+        target.status = DISCARD_STATUS[command["discard_type"]]
+        target.reproductive_status = ""
+        target.save(update_fields=["status", "reproductive_status", "updated_at"])
+        receipt = {
+            "id": str(target.pk), "kind": kind, "request_key": key, "date": date.isoformat(),
+            "batch": None, "quantity": None, "reason": None, "status": target.status,
+        }
+        weight, value = command["weight"], command["sale_value"]
+        HistoricoEvento.objects.create(
+            farm=target.farm, matriz=target, tipo_evento=event_type, data_evento=date,
+            descricao=f"Motivo: {command['reason']} | Tipo: {command['discard_type']} | Obs: {command['notes']}",
+            metadata={
+                "peso": str(weight) if weight is not None else None,
+                "valor_venda": str(value) if value is not None else None,
+                "tipo_descarte": command["discard_type"], "motivo": command["reason"],
+                "mobile_target": str(target.pk), "request_key": key, "command": snapshot,
+                "receipt": receipt, "responsible_id": str(user.pk),
+            },
+        )
         return receipt, True
 
     if kind == "close":

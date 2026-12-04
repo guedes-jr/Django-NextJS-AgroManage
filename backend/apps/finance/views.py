@@ -93,6 +93,30 @@ class TransactionViewSet(ReplayableCreateMixin, viewsets.ModelViewSet):
             raise serializers.ValidationError(translate_message("Este título possui origem operacional. Preserve o vínculo; cancele o título quando aplicável."))
         instance.delete()
 
+    @action(detail=False, methods=["get", "post"], url_path="swine-labor")
+    def swine_labor(self, request):
+        """Swine labor history and replayable creation (mobile; same effects as the web form)."""
+        from rest_framework.exceptions import PermissionDenied
+        from .swine_labor import Correction, create, history
+
+        if request.user.role not in ("admin", "manager"):
+            raise PermissionDenied()
+        if request.method == "GET":
+            dates = {}
+            for name in ("start", "end"):
+                value = request.query_params.get(name)
+                if value:
+                    try:
+                        dates[name] = serializers.DateField().to_internal_value(value)
+                    except serializers.ValidationError as error:
+                        raise serializers.ValidationError({name: error.detail}) from error
+            page = self.paginate_queryset(history(request.user, dates.get("start"), dates.get("end")))
+            return self.get_paginated_response(self.get_serializer(page, many=True).data)
+        values = Correction(data=request.data)
+        values.is_valid(raise_exception=True)
+        document, created = create(request.user, values.validated_data)
+        return Response(self.get_serializer(document).data, status=201 if created else 200)
+
     @action(detail=True, methods=["post"], url_path="swine-labor-edit")
     def swine_labor_edit(self, request, pk=None):
         from .swine_labor import Correction, correct

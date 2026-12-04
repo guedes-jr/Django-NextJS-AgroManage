@@ -15,6 +15,7 @@ import { createCropsEndpoints } from './cropsApi';
 import { createFinanceEndpoints } from './financeApi';
 import { semenSaleAmount, semenSaleBook, semenSaleCommand, semenSaleReceipt, type SemenSaleCommand } from '../features/swine/semenSales';
 import { swineSales } from '../features/swine/sales';
+import { laborCommandSchema, laborPageSchema, laborQuerySchema, laborRowSchema, laborTotal, type LaborCommand, type LaborQuery } from '../features/swine/labor';
 import { dairySaleCommandSchema, dairySaleResultSchema, dairySalesPageSchema, type DairySaleCommand } from '../features/cattle/dairySales';
 import { herdHistory, herdPage, herdQuery, reportQuery, reportResponse, type HerdQuery, type ReportQuery } from '../features/veterinary/consultation';
 import { swineSaleAmount, swineTransitionInput, swineTransitionOptions, swineTransitionReceipt, swineTransitions, type SwineTransitionInput, type SwineTransitionKind } from '../features/swine/transitions';
@@ -116,6 +117,8 @@ export class SwineDiagnosisUnconfirmed extends Error {}
 export class SwineDiagnosisContextChanged extends Error {}
 export class SwineBirthUnconfirmed extends Error {}
 export class SwineTransitionUnconfirmed extends Error {}
+/** Network failure or 5xx after sending a swine labor command: resend the same command to check it. */
+export class SwineLaborUnconfirmed extends Error {}
 export class SwineBirthContextChanged extends Error {}
 export class WeighingContextChanged extends Error {}
 export class TankSaveUnconfirmed extends Error {}
@@ -733,6 +736,41 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       }
       return receipt;
     },
+    async swineLaborHistory(tokens: Tokens, language: Language, query: LaborQuery, signal?: AbortSignal) {
+      const q = laborQuerySchema.parse(query);
+      return laborPageSchema.parse((await http.get('finance/transactions/swine-labor/', {
+        ...options(language, tokens.access), params: { start: q.start, end: q.end, page: q.page, page_size: 20 }, signal,
+      })).data);
+    },
+    async saveSwineLabor(tokens: Tokens, language: Language, input: LaborCommand, replaces?: string) {
+      const command = laborCommandSchema.parse(input);
+      const path = replaces ? `finance/transactions/${z.uuid().parse(replaces)}/swine-labor-edit/` : 'finance/transactions/swine-labor/';
+      let response;
+      try {
+        response = await http.post(path, command, options(language, tokens.access));
+      } catch (error) {
+        if (isAxiosError(error) && (!error.response || error.response.status === 408 || error.response.status >= 500)) {
+          throw new SwineLaborUnconfirmed();
+        }
+        throw error;
+      }
+      const row = laborRowSchema.safeParse(response.data);
+      if (!row.success || row.data.reference !== `LABOR-SWINE-${command.request_key}` || row.data.due_date !== command.date ||
+          row.data.amount !== laborTotal(command.type, command.people, command.quantity, command.rate)) {
+        throw new SwineLaborUnconfirmed();
+      }
+      return row.data;
+    },
+    async cancelSwineLabor(tokens: Tokens, language: Language, id: string) {
+      try {
+        await http.post(`finance/transactions/${z.uuid().parse(id)}/swine-labor-cancel/`, {}, options(language, tokens.access));
+      } catch (error) {
+        if (isAxiosError(error) && (!error.response || error.response.status === 408 || error.response.status >= 500)) {
+          throw new SwineLaborUnconfirmed();
+        }
+        throw error;
+      }
+    },
     async swineSales(tokens: Tokens, language: Language, signal?: AbortSignal) {
       return swineSales.parse((await http.get('livestock/batches/sales/', {
         ...options(language, tokens.access), params: { species: 'suinos' }, signal,
@@ -866,7 +904,8 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       if (!result.success || result.data.id !== target || result.data.kind !== kind ||
           result.data.request_key !== body.request_key || result.data.date !== body.date ||
           (command.kind === 'loss' && result.data.reason !== command.reason) ||
-          (command.kind !== 'loss' && (!result.data.batch || result.data.quantity !== command.quantity)) ||
+          (command.kind === 'discard' && (result.data.batch !== null || !result.data.status)) ||
+          (command.kind !== 'loss' && command.kind !== 'discard' && (!result.data.batch || result.data.quantity !== command.quantity)) ||
           (command.kind === 'transfer' && (result.data.batch !== target || result.data.destination !== command.destination)) ||
           (command.kind === 'close' && (result.data.batch !== target || result.data.remaining !== 0 || !result.data.status)) ||
           (command.kind === 'mortality' && (result.data.batch !== target || result.data.remaining === undefined)) ||

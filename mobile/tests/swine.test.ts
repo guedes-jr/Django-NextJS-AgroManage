@@ -175,3 +175,45 @@ test('semen sales validate stock, dates and exact decimal totals', () => {
   assert.equal(semenSaleCommand.safeParse({ ...data, quantity: 11 }).success, false);
   assert.equal(semenSaleCommand.safeParse({ ...data, due_date: '2026-11-22' }).success, false);
 });
+
+test('sow discard needs a known type and reason, normalizes decimals and has no lot quantity', () => {
+  const command = {
+    request_key: 'ee78b0af-ed06-474e-862f-0c6e557a0ebe',
+    expected_farm: '9c102c1d-9c6e-4a37-aa16-4a3a874a6149',
+    version: 'reviewed', date: '2026-12-04',
+    kind: 'discard', discard_type: 'BAIXA_PRODUTIVA', reason: 'Baixa prolificidade',
+    weight: '210,5', sale_value: null, notes: '',
+  };
+  const parsed = swineTransitionInput.parse(command);
+  assert.equal(parsed.kind === 'discard' && parsed.weight, '210.5');
+  assert.equal(swineTransitionInput.safeParse({ ...command, discard_type: 'ABATE' }).success, false);
+  assert.equal(swineTransitionInput.safeParse({ ...command, reason: ' ' }).success, false);
+  assert.equal(swineTransitionInput.safeParse({ ...command, sale_value: '0' }).success, false);
+  const options = {
+    id: '4f0f1b56-4c35-4d5c-9d3f-7b4b8f3c2a10', kind: 'discard', animal: 'M-90',
+    farm: '9c102c1d-9c6e-4a37-aa16-4a3a874a6149', farm_name: 'Granja', version: 'v',
+    since: '2026-01-01', today: '2026-12-04', quantity: null,
+  };
+  assert.equal(swineTransitionOptions.safeParse(options).success, true);
+  assert.equal(swineTransitionOptions.safeParse({ ...options, quantity: 3 }).success, false);
+});
+
+test('labor total matches the server (half up, monthly ignores quantity) and the command is strict', async () => {
+  const { laborCommandSchema, laborTotal, readLaborDetails } = await import('../src/features/swine/labor');
+  assert.equal(laborTotal('daily', 2, '3', '120.50'), '723.00');
+  assert.equal(laborTotal('hourly', 1, '0.5', '0.01'), '0.01');
+  assert.equal(laborTotal('hourly', 1, '0.33', '0.15'), '0.05');
+  assert.equal(laborTotal('monthly', 1, '9', '3000'), '3000.00');
+  assert.equal(laborTotal('daily', 0, '1', '10'), null);
+  const command = {
+    request_key: 'ee78b0af-ed06-474e-862f-0c6e557a0ebe', date: '2026-12-04', sector: 'Creche',
+    worker: 'João', activity: 'Manejo', type: 'daily', people: 2, quantity: '3', rate: '120,50', observations: '',
+  };
+  assert.equal(laborCommandSchema.parse(command).rate, '120.50');
+  assert.equal(laborCommandSchema.safeParse({ ...command, sector: 'Outro' }).success, false);
+  assert.equal(laborCommandSchema.safeParse({ ...command, worker: ' ' }).success, false);
+  assert.equal(laborCommandSchema.safeParse({ ...command, extra: 1 }).success, false);
+  const labor = { sector: 'Creche', worker: 'João', activity: 'Manejo', type: 'daily', people: 2, quantity: 3, rate: 120.5, observations: '' };
+  assert.deepEqual(readLaborDetails(JSON.stringify({ version: 1, labor })), labor);
+  assert.equal(readLaborDetails('texto livre'), null);
+});

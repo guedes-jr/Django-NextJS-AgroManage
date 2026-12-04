@@ -15,7 +15,7 @@ Este arquivo lista só o que ainda falta. Os itens concluídos foram retirados e
 ## Qualidade dos testes
 
 - [ ] Corrigir o isolamento dos testes de concorrência em PostgreSQL: em sequência, a limpeza entre testes transacionais apaga os planos e o catálogo de segmentos criados pelas migrações, e eles só passam isolados.
-- [ ] Corrigir os testes que já falhavam: `test_overview_filters_remain_tenant_scoped` (o resumo ignora o filtro de fazenda), `test_swine_labor_saves_by_sector_without_a_batch_and_updates_dashboard` e dois de `test_cancelled_animal_purchase`.
+- [ ] Corrigir os testes que já falhavam: `test_overview_filters_remain_tenant_scoped` (o resumo ignora o filtro de fazenda) e dois de `test_cancelled_animal_purchase`.
 
 ## Integrações e notificações
 

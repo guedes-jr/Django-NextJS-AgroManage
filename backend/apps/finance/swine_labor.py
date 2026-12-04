@@ -98,3 +98,69 @@ def correct(user, pk, command=None):
             created_by=user, reason=_("Baixa do lançamento corrigido de mão de obra."),
         )
     return replacement
+
+
+CATEGORY = "Mão de Obra - Suinocultura"
+LABELS = {"daily": "Diária", "monthly": "Mensal", "hourly": "Por hora"}
+
+
+def _labor(command):
+    labor = {key: value for key, value in command.items() if key not in ("request_key", "date")}
+    labor["quantity"] = Decimal(1) if labor["type"] == "monthly" else labor["quantity"]
+    amount = (labor["people"] * labor["quantity"] * labor["rate"]).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+    if amount > Decimal("99999999999999.99"):
+        raise serializers.ValidationError({"amount": _("O valor excede o limite permitido.")})
+    labor.update(quantity=float(labor["quantity"]), rate=float(labor["rate"]))
+    return labor, amount
+
+
+@transaction.atomic
+def create(user, command):
+    """Paid swine labor expense, replayable by request key (same effects as the web form).
+
+    Returns ``(transaction, created)``. A repeated key with other data is rejected.
+    """
+    reference = PREFIX + str(command["request_key"])
+    day = command["date"]
+    labor, amount = _labor(command)
+    notes = json.dumps({"version": 1, "labor": labor}, ensure_ascii=False)
+    existing = Transaction.objects.filter(organization_id=user.organization_id, reference=reference).first()
+    if existing:
+        if existing.notes == notes and existing.due_date == day:
+            return existing, False
+        raise serializers.ValidationError({"detail": _("Esse lançamento já foi usado com outros dados.")})
+    from apps.reports.lot_costs import has_swine_labor_population
+
+    if day > timezone.localdate() or not has_swine_labor_population(user.organization, day):
+        raise serializers.ValidationError({"due_date": _(
+            "Nesta data não havia animais em lotes de produção da suinocultura."
+        )})
+    from .models import FinancialCategory
+
+    category = FinancialCategory.objects.filter(
+        organization_id=user.organization_id, name=CATEGORY, category_type="expense",
+    ).first() or FinancialCategory.objects.create(
+        organization_id=user.organization_id, name=CATEGORY, category_type="expense", is_active=True,
+    )
+    document = Transaction.objects.create(
+        organization_id=user.organization_id, category=category, reference=reference, notes=notes,
+        amount=amount, due_date=day, payment_date=day, status=Transaction.Status.PAID, created_by=user,
+        description=f"Mão de obra ({LABELS[labor['type']]}): {labor['sector']} — {labor['activity']} — {labor['worker']}",
+    )
+    PaymentEvent.objects.create(
+        transaction=document, kind="payment", amount=amount, payment_date=day, created_by=user,
+        reason="Baixa informada no cadastro do título.",
+    )
+    return document, True
+
+
+def history(user, start=None, end=None):
+    rows = Transaction.objects.filter(
+        organization_id=user.organization_id, reference__startswith=PREFIX,
+        category__category_type="expense",
+    ).exclude(status=Transaction.Status.CANCELLED).order_by("-due_date", "-created_at")
+    if start:
+        rows = rows.filter(due_date__gte=start)
+    if end:
+        rows = rows.filter(due_date__lte=end)
+    return rows

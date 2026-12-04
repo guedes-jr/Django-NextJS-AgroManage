@@ -30,6 +30,8 @@ export default function LaborPage() {
   const [message, setMessage] = useState(""), [error, setError] = useState("");
   const [form, setForm] = useState(initialForm);
   const [editing, setEditing] = useState<{ id: string; key: string }>();
+  // Kept across retries of the same data so a timeout cannot post the expense twice.
+  const [createKey, setCreateKey] = useState(swineLaborEditKey);
   const [period, setPeriod] = useState({ from: `${today().slice(0, 7)}-01`, to: today() });
   const [filter, setFilter] = useState(period);
   useEffect(() => {
@@ -39,7 +41,7 @@ export default function LaborPage() {
   }, [t]);
   const total = calculateLaborTotal(form.type, number(form.people), number(form.quantity), number(form.rate));
   const records = history.filter(item => (!filter.from || item.due_date >= filter.from) && (!filter.to || item.due_date <= filter.to));
-  const field = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }));
+  const field = (key: keyof typeof form, value: string) => { setCreateKey(swineLaborEditKey()); setForm(current => ({ ...current, [key]: value })); };
   function startEdit(item: LaborTransaction) {
     const detail = readLaborDetails(item.notes);
     setEditing({ id: item.id, key: swineLaborEditKey() });
@@ -78,7 +80,8 @@ export default function LaborPage() {
         await editSwineLabor(editing.id, editing.key, form.date, labor);
         setEditing(undefined);
       } else {
-        await createSwineLabor(form.date, labor);
+        await createSwineLabor(createKey, form.date, labor);
+        setCreateKey(swineLaborEditKey());
       }
       setForm(initialForm()); setMessage(t("livestock.labor.saved"));
       try { setHistory(await getSwineLaborHistory()); } catch { setError(t("livestock.labor.refreshFailed")); }

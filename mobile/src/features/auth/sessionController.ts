@@ -8,6 +8,7 @@ import type { SemenSaleCommand } from '../swine/semenSales';
 import type {BillingCycle,SegmentSelection} from '../onboarding/contracts';
 import type { PlatformSession } from '../platform/contracts';
 import { canReadSwineSales } from '../swine/sales';
+import { canReadSwineLabor, canWriteSwineLabor, type LaborCommand, type LaborQuery } from '../swine/labor';
 import type { HerdQuery, ReportQuery } from '../veterinary/consultation';
 import type { VetClientCommand, VetSettlementCommand } from '../veterinary/contracts';
 import type { SwineTransitionInput, SwineTransitionKind } from '../swine/transitions';
@@ -794,6 +795,45 @@ export class SessionController {
       return Promise.reject(new AuthFailure('unsupported'));
     }
     return this.swineRead(tokens => this.api.swineSales(tokens, this.language, signal));
+  }
+  swineLaborHistory(query: LaborQuery, signal?: AbortSignal) {
+    if (this.state.status !== 'signedIn' || !canReadSwineLabor(this.state.session.user)) {
+      return Promise.reject(new AuthFailure('unsupported'));
+    }
+    return this.swineRead(tokens => this.api.swineLaborHistory(tokens, this.language, query, signal));
+  }
+  private swineLaborSaving = false;
+  /** Create (or, with `replaces`, correct) a labor expense after revalidating user and organization. */
+  async saveSwineLabor(input: LaborCommand, replaces?: string) {
+    return this.swineLaborWrite(tokens => this.api.saveSwineLabor(tokens, this.language, input, replaces));
+  }
+  async cancelSwineLabor(id: string) {
+    return this.swineLaborWrite(tokens => this.api.cancelSwineLabor(tokens, this.language, id));
+  }
+  private async swineLaborWrite<T>(send: (tokens: Tokens) => Promise<T>) {
+    if (this.swineLaborSaving || this.state.status !== 'signedIn' || !canWriteSwineLabor(this.state.session.user)) {
+      throw new AuthFailure('unsupported');
+    }
+    this.swineLaborSaving = true;
+    try {
+      return await this.swineRead(async tokens => {
+        const epoch = this.epoch;
+        if (this.state.status !== 'signedIn') throw new AuthFailure('expired');
+        const { user: sessionUser, organization } = this.state.session;
+        const user = await this.api.user(tokens, this.language);
+        if (this.epoch !== epoch) throw new AuthFailure('expired');
+        if (!canWriteSwineLabor(user)) throw new AuthFailure('unsupported');
+        const org = await this.api.organization(tokens, this.language);
+        if (this.epoch !== epoch) throw new AuthFailure('expired');
+        if (user.id !== sessionUser.id || org.id !== organization.id) {
+          await this.signOut();
+          throw new AuthFailure('expired');
+        }
+        return send(tokens);
+      });
+    } finally {
+      this.swineLaborSaving = false;
+    }
   }
   swineRecordDetail(phase:SwinePhase,id:string,signal?:AbortSignal){
     return this.swineRead(tokens=>this.api.swineRecordDetail(tokens,this.language,phase,id,signal));
