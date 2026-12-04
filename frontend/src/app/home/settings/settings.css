@@ -9,10 +9,60 @@
 .settings-tab[aria-selected="true"] { background: var(--card); color: var(--primary); box-shadow: 0 1px 3px rgba(20, 39, 25, 0.12); }
 .settings-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .settings-panel { display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
-.settings-panel-intro { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
-.settings-panel-intro .settings-panel-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--secondary); color: var(--secondary-foreground); }
-.settings-panel-intro h2 { margin: 0; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.015em; color: var(--foreground); }
-.settings-panel-intro p { margin: 0; color: var(--muted-foreground); font-size: 0.84rem; }
+.settings-tab-panel { display: grid; gap: 12px; min-width: 0; }
+.settings-tab-heading {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 86px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(105deg, var(--card) 42%, var(--secondary));
+}
+.settings-tab-heading::before, .settings-tab-heading::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  right: -12%;
+  bottom: -170%;
+  width: 54%;
+  height: 260%;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  transform: rotate(-13deg);
+}
+.settings-tab-heading::after { right: 17%; bottom: -215%; transform: rotate(15deg); }
+.settings-tab-heading-icon {
+  display: grid;
+  flex: none;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--primary);
+}
+.settings-tab-heading-copy { min-width: 0; }
+.settings-tab-heading h2 { margin: 0 0 3px; color: var(--foreground); font-size: clamp(1.2rem, 2.2vw, 1.65rem); font-weight: 800; overflow-wrap: anywhere; }
+.settings-tab-heading p { margin: 0; color: var(--muted-foreground); font-size: 0.86rem; overflow-wrap: anywhere; }
+.settings-tab-heading-rural {
+  background: linear-gradient(90deg, var(--card) 28%, color-mix(in srgb, var(--card), transparent 8%) 43%, transparent 78%),
+    var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
+}
+.settings-tab-heading-rural::before, .settings-tab-heading-rural::after { content: none; }
+@media (max-width: 575.98px) {
+  .settings-tab-heading { min-height: 74px; padding: 10px 12px; gap: 9px; }
+  .settings-tab-heading-icon { width: 42px; height: 42px; }
+  .settings-tab-heading-rural {
+    background: linear-gradient(90deg, var(--card) 36%, color-mix(in srgb, var(--card), transparent 8%) 76%, var(--card)),
+      var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
+  }
+}
 
 .settings-section { display: flex; flex-direction: column; gap: 12px; }
 .settings-section + .settings-section { padding-top: 4px; }
@@ -193,15 +243,7 @@
   gap: 12px;
 }
 
-.settings-panel.settings-panel-subscription { padding: 0; border: 0; background: transparent; }
-.subscription-hero.settings-panel-intro {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: radial-gradient(ellipse at 100% 150%, var(--secondary) 0%, transparent 67%), var(--card);
-}
-.subscription-hero.settings-panel-intro h2 { font-size: 1.4rem; }
-.subscription-hero.settings-panel-intro .settings-panel-icon { width: 48px; height: 48px; border-radius: 13px; color: var(--primary); }
+.settings-panel.settings-panel-flush { padding: 0; border: 0; background: transparent; }
 .subscription-overview {
   display: flex;
   flex-wrap: wrap;
@@ -311,27 +353,7 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
 }
 
 .organization-dashboard, .organization-dashboard-main { display: grid; min-width: 0; gap: 12px; align-content: start; }
-.organization-hero {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 108px;
-  padding: 14px 18px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: linear-gradient(90deg, var(--card) 28%, color-mix(in srgb, var(--card), transparent 8%) 43%, transparent 78%),
-    var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
-}
-.organization-hero h2 { margin: 0 0 3px; font-size: clamp(1.3rem, 2.3vw, 1.85rem); overflow-wrap: anywhere; }
-.organization-hero p { margin: 0; color: var(--muted-foreground); font-size: 0.86rem; }
-.organization-hero-icon, .organization-logo-image {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--primary);
-  background: var(--secondary);
-}
-.organization-hero-icon { width: 58px; height: 58px; border-radius: 13px; }
+.organization-logo-image { display: grid; flex: none; place-items: center; color: var(--primary); background: var(--secondary); }
 .organization-dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
 .organization-profile-card .settings-section-header, .organization-dashboard .settings-section-header { margin: 0; }
 .organization-profile-layout { display: grid; grid-template-columns: minmax(0, 132px) minmax(0, 1fr); gap: 12px 18px; }
@@ -367,13 +389,6 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   .organization-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 575.98px) {
-  .organization-hero {
-    padding: 12px;
-    min-height: 90px;
-    background: linear-gradient(90deg, var(--card) 36%, color-mix(in srgb, var(--card), transparent 10%) 75%, var(--card)),
-      var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
-  }
-  .organization-hero-icon { width: 42px; height: 42px; }
   .organization-profile-layout, .organization-fields, .organization-plan-grid { grid-template-columns: minmax(0, 1fr); }
   .organization-logo { grid-template-columns: 68px minmax(0, 1fr); align-items: center; }
   .organization-form-actions .btn { flex: 1 1 110px; }

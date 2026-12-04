@@ -1,3 +1,4 @@
+import {SettingsBanner} from './SettingsBanner';
 import {downloadMessages} from '../offline/downloadMessages';
 import {OrganizationContacts, PersonalContacts} from './ProfileContacts';
 import { WorkspaceShell } from './WorkspaceShell';
@@ -50,7 +51,7 @@ export function ProfileScreen(){
       <ActionRow label={`${t.privacy} ↗`} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>web('/privacidade')}/>
     </ActionGroup>
     {linkFailed&&<ErrorState message={t.failedLink} language={language}/>}
-    <SectionLabel title={securityMessages[language].security}/>
+    <SettingsBanner title={securityMessages[language].security} icon="shield"/>
     <BiometricSetting language={language}/>
     {state.status==='signedIn'&&<ProfileDocs/>}
     <ActionGroup><ActionRow label={draftCount?`${draftMessages[language].open} (${draftCount})`:draftMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/drafts')}/><ActionRow label={downloadMessages[language].open} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/offline')}/></ActionGroup>

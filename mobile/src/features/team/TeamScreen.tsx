@@ -1,3 +1,4 @@
+import {SettingsBanner} from '../workspace/SettingsBanner';
 import {useCallback,useState} from 'react';
 import {FlatList,Linking,RefreshControl,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
@@ -7,7 +8,7 @@ import {AgendaShell} from '../workspace/AppShell';
 import {workspaceMessages} from '../workspace/messages';
 import {parseApiUrl} from '../../config/environment';
 import {colors} from '../../theme/tokens';
-import {EmptyState,ErrorState,FilterChips,HeaderAction,IconTile,KpiStrip,ListRow,ScreenIntro,SearchBar,SelectChip,BottomSheet,SheetOption,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
+import {EmptyState,ErrorState,FilterChips,HeaderAction,IconTile,KpiStrip,ListRow,SearchBar,SelectChip,BottomSheet,SheetOption,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
 import {HomeIcon} from '../home/HomeIcon';
 import {canManageMembers,canReadTeam,filterMembers,memberRoles,type Member} from './contracts';
 import {teamMessages} from './messages';
@@ -26,7 +27,7 @@ export function TeamScreen(){
  const count=(r:Member['role'])=>all.filter(m=>m.is_active&&m.role===r).length;
  const initials=(name:string)=>name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';
  const header=<View style={ms.header}>
-  <ScreenIntro title={t.title} subtitle={t.subtitle} action={manage?<HeaderAction label={t.newMember} onPress={()=>router.push('/team/new')}/>:undefined}/>
+  <SettingsBanner title={t.title} subtitle={t.subtitle} icon="group" action={manage?<HeaderAction label={t.newMember} onPress={()=>router.push('/team/new')}/>:undefined}/>
   {!!all.length&&<KpiStrip items={[{key:'t',label:t.total,value:String(all.filter(m=>m.is_active).length),selected:!role,onPress:()=>setRole('')},{key:'m',label:t.roles.manager??'',value:String(count('manager')+count('admin')),selected:role==='manager',onPress:()=>setRole(role==='manager'?'':'manager')},{key:'o',label:t.roles.operator??'',value:String(count('operator')),selected:role==='operator',onPress:()=>setRole(role==='operator'?'':'operator')}]}/>}
   <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language} debounce={150}/>
   <FilterChips value={active} onChange={setActive} options={[{value:'active',label:t.active},{value:'inactive',label:t.inactive}]} trailing={<SelectChip label={t.all} value={role?t.roles[role]:undefined} active={!!role} onPress={()=>setSheet(true)}/>}/>

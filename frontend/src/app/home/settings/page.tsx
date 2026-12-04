@@ -727,6 +727,7 @@ export default function SettingsPage() {
     document.getElementById(`settings-tab-${tabs[index].id}`)?.focus();
   };
 
+  const currentTab = tabs.find(tab => tab.id === activeTab);
   const canEditOrganization = currentUser?.role === "admin";
   const primaryAddress = org?.addresses?.find(item => item.is_main) ?? org?.addresses?.[0];
   const addressText = primaryAddress
@@ -767,8 +768,15 @@ export default function SettingsPage() {
         ))}
       </div>
 
-      <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" ? "settings-panel-subscription" : ""}`} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
-        {activeTab !== "organization" && (() => { const current = tabs.find(tab => tab.id === activeTab); return current ? <div className={`settings-panel-intro ${activeTab === "subscription" ? "subscription-hero" : ""}`}><span className="settings-panel-icon"><current.icon size={19} aria-hidden="true"/></span><div><h2>{current.label}</h2><p>{t(current.description)}</p></div></div> : null; })()}
+      <div className="settings-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
+        {currentTab && <header className={`settings-tab-heading ${activeTab === "organization" ? "settings-tab-heading-rural" : ""}`}>
+          <span className="settings-tab-heading-icon"><currentTab.icon size={25} aria-hidden="true"/></span>
+          <div className="settings-tab-heading-copy">
+            <h2>{activeTab === "organization" && org?.name ? org.name : currentTab.label}</h2>
+            <p>{t(currentTab.description)}</p>
+          </div>
+        </header>}
+        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" ? "settings-panel-flush" : ""}`}>
             {loading ? (
               <div className="d-flex align-items-center justify-content-center py-5">
                 <Loader2 className="animate-spin text-primary" size={32} />
@@ -781,11 +789,6 @@ export default function SettingsPage() {
                 {/* --- Organization Tab --- */}
                 {activeTab === "organization" && org && (
                   <div className="organization-dashboard">
-                    <header className="organization-hero">
-                      <span className="organization-hero-icon"><Building2 size={30} aria-hidden="true"/></span>
-                      <div><h2>{org.name}</h2><p>{t("settings.tabDesc.organization")}</p></div>
-                    </header>
-
                     <section className="subscription-overview" aria-label={t("settings.tabs.organization")}>
                       <div className="subscription-overview-item"><Building2 size={22} aria-hidden="true"/><div>
                         <span>{t("subscription.status")}</span><strong>{org.status_display || "—"}</strong>
@@ -1269,6 +1272,7 @@ export default function SettingsPage() {
 
               </>
             )}
+        </div>
       </div>
 
 

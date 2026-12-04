@@ -1,5 +1,5 @@
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
-export type HomeIconName = 'home' | 'agenda' | 'modules' | 'plus' | 'search' | 'bell' | 'wallet' | 'trend' | 'leaf' | 'box' | 'arrow' | 'chart' | 'back' | 'pig' | 'heart' | 'baby' | 'group' | 'qr' | 'barcode' | 'card' | 'printer';
+export type HomeIconName = 'home' | 'agenda' | 'modules' | 'plus' | 'search' | 'bell' | 'wallet' | 'trend' | 'leaf' | 'box' | 'arrow' | 'chart' | 'back' | 'pig' | 'heart' | 'baby' | 'group' | 'qr' | 'barcode' | 'card' | 'printer' | 'shield';
 export function HomeIcon({ name, color = '#17602F', size = 22 }: { name: HomeIconName; color?: string; size?: number }) {
   return <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden={true}>
     {name === 'home' && <Path d="m3 10 9-7 9 7v11h-6v-7H9v7H3Z" />}
@@ -11,6 +11,7 @@ export function HomeIcon({ name, color = '#17602F', size = 22 }: { name: HomeIco
     {name === 'wallet' && <><Rect x={3} y={5} width={18} height={15} rx={3}/><Path d="M3 9h18m-5 4h5v4h-5Z"/></>}
     {name === 'qr' && <><Rect x={3} y={3} width={6} height={6} rx={1}/><Rect x={15} y={3} width={6} height={6} rx={1}/><Rect x={3} y={15} width={6} height={6} rx={1}/><Path d="M12 12h4v4h-4zm8 0v4m-8 4h4m4 0h1"/></>}
     {name === 'barcode' && <Path d="M3 5v14m4-14v14m3-14v14m4-14v14m3-14v14m4-14v14"/>}
+    {name === 'shield' && <Path d="M12 3c2.3 2 5.3 3 8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6c2.7 0 5.7-1 8-3Zm-3 9 2 2 4-4"/>}
     {name === 'printer' && <><Path d="M7 8V3h10v5m0 9h3a1 1 0 0 0 1-1v-5a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v5a1 1 0 0 0 1 1h3m0-4h.01"/><Rect x={7} y={14} width={10} height={7} rx={1}/></>}
     {name === 'card' && <><Rect x={3} y={5} width={18} height={14} rx={3}/><Path d="M3 10h18M7 15h4"/></>}
     {name === 'chart' && <><Rect x={3} y={13} width={4} height={8} rx={1.5}/><Rect x={10} y={8} width={4} height={13} rx={1.5}/><Rect x={17} y={3} width={4} height={18} rx={1.5}/></>}

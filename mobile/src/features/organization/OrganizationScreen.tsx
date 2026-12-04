@@ -1,16 +1,17 @@
 import {useCallback,useRef,useState,type ComponentRef} from 'react';
-import {Image,Linking,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Linking,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {isAxiosError} from 'axios';
 import {useAuth} from '../auth/AuthProvider';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
+import {SettingsBanner} from '../workspace/SettingsBanner';
 import {workspaceMessages} from '../workspace/messages';
 import {AgendaButton,FormField,StatusPill,styles as ui} from '../agenda/ui';
 import {HomeIcon} from '../home/HomeIcon';
 import {parseApiUrl} from '../../config/environment';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {ActionGroup,ActionRow,EmptyState,ErrorState,IconTile,InfoList,MetricGrid,Notice,SectionLabel,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
+import {ActionGroup,ActionRow,EmptyState,ErrorState,InfoList,MetricGrid,Notice,SectionLabel,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
 import {canReadTeam} from '../team/contracts';
 import {addressLine,canEditOrganization,canReadOrganization,enabledPaymentMethods,invoiceState,type InvoiceState,type PaymentMethod,couponSchema,priceDiscounts} from './contracts';
 import {organizationMessages} from './messages';
@@ -91,14 +92,7 @@ export function OrganizationScreen(){
   finally{setBusy(false);}};
  return <WorkspaceShell active="settings" title={t.title}><ScrollView ref={scroll} contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await Promise.all([refetch(),inv.refetch()]);}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>}>
   {!allowed?<EmptyState title={w.noAccess}/>:q.isPending?<SkeletonList rows={3}/>:q.isError||!o?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<>
-   <View style={organizationStyles.hero}>
-    <Image source={require('../../../assets/auth-landscape.png')} resizeMode="cover" style={organizationStyles.heroImage} accessible={false}/>
-    <View style={organizationStyles.heroContent}>
-     <IconTile tone="brand"><HomeIcon name="home" size={25} color={colors.primary}/></IconTile>
-     <Text accessibilityRole="header" style={type.screenTitle}>{o.name}</Text>
-     <Text style={type.meta}>{t.subtitle}</Text>
-    </View>
-   </View>
+   <SettingsBanner title={o.name} subtitle={t.subtitle} icon="home" rural/>
    <View style={organizationStyles.summary}>
     <MetricGrid columns={2} items={[{label:t.status,value:o.status_display||'—'},{label:t.currentPlan,value:o.subscription?.plan_name||o.plan_display||'—'}]}/>
     {!!renewal&&<InfoList rows={[[t.renewal,renewal]]}/>}
@@ -135,7 +129,9 @@ export function OrganizationScreen(){
      <ActionRow label={t.billingHelp} icon={<HomeIcon name="heart" size={20} color={colors.primary}/>} onPress={()=>router.push('/support')}/>
     </ActionGroup>
    </View>
-   {o.subscription&&<View style={billingStyles.overview} onLayout={event=>{subscriptionPosition.current=event.nativeEvent.layout.y;}}>
+   {o.subscription&&<SettingsBanner title={t.wholeSubscription} subtitle={t.planPayments} icon="card"
+    onLayout={event=>{subscriptionPosition.current=event.nativeEvent.layout.y;}}/>}
+   {o.subscription&&<View style={billingStyles.overview}>
     <View style={billingStyles.overviewItem}><Text style={type.meta}>{t.status}</Text><Text style={type.recordTitle}>{subscriptionStates[o.subscription.status??'']??'—'}</Text></View>
     {!!renewal&&<View style={billingStyles.overviewItem}><Text style={type.meta}>{t.renewal}</Text><Text style={type.recordTitle}>{renewal}</Text></View>}
     <View style={billingStyles.overviewItem}><Text style={type.meta}>{months===12?t.annualAmount:t.total}</Text><Text style={[type.recordTitle,type.numeric]}>{price?cycleMoney(price.total):'—'}</Text></View>
@@ -239,9 +235,6 @@ export function OrganizationScreen(){
 }
 
 const organizationStyles=StyleSheet.create({
- hero:{minHeight:120,justifyContent:'center',overflow:'hidden',borderRadius:radius.lg,borderWidth:1,borderColor:colors.borderSoft,backgroundColor:colors.soft},
- heroImage:{position:'absolute',right:0,top:0,bottom:0,width:'58%',height:'100%',opacity:0.3},
- heroContent:{padding:space.md,gap:space.xs,alignItems:'flex-start'},
  summary:{padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.soft},
  profile:{...ui.card,padding:space.md,gap:space.md},
  heading:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:space.sm},
