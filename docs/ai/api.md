@@ -4401,6 +4401,19 @@ open → review → closed. Adjustments and reopening need a justification of at
 characters; `close`/`review`/`reopen` take `expected_version` (`400` on mismatch). Closing
 freezes values and rules in `snapshot`; reopening stores the previous version in `history`.
 
+## Animal registration idempotency (Web and Mobile)
+
+`GET /livestock/animals/registration-sync/` advertises `{"version":1}`. With
+the matching API deployed, POSTs to `/livestock/cattle/animals/`,
+`/livestock/animals/` and `/livestock/batches/bulk_create_batches/` accept an
+optional UUID `Idempotency-Key` header. The same key and payload return the
+original 201 and echo the key. A key with a different payload, endpoint or
+permission scope returns 409. The saved receipt is scoped to organization and
+user and commits atomically with the registration and its existing effects.
+Keyless requests keep the existing behavior. Deploy the migration and API
+before enabling automatic replay in clients. Forms must retain the original
+farm and payload on reconnect.
+
 ## Weighing idempotency (Mobile offline queue)
 
 `POST /livestock/cattle/animals|batches/<id>/register-weight/` accepts an optional

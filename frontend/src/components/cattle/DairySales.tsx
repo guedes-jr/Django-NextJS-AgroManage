@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowLeft, Check, ChevronDown, Coins, FileText, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { useOrganizationLocale } from "@/lib/locale";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { submitWorkspaceOperation, REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
 import type { TranslationKey } from "@/lib/localeMessages";
 import { Modal } from "@/components/ui/Modal";
 import { cattleError, cattleService, type CattleAnimal } from "@/services/cattleService";
@@ -75,6 +77,11 @@ export function DairySales() {
     } catch (err) { setError(cattleError(err, language)); setDeleting(null); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+  }, []);
 
   async function exportPdf() {
     if (exporting || !data?.count) return;
@@ -172,7 +179,7 @@ export function DairySales() {
 }
 
 function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => void; onSaved: (message: string) => void }) {
-  const { t, language } = useOrganizationLocale();
+  const { t, language, organizationId } = useOrganizationLocale();
   const money = (value: number) => value.toLocaleString(language, { style: "currency", currency: "BRL" });
   const [selected, setSelected] = useState<CattleAnimal[]>([]);
   const [query, setQuery] = useState("");
@@ -228,9 +235,10 @@ function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => voi
     if (reason === "other" && !reasonOther.trim()) { setError(t("dairySales.needReason")); return; }
     setSaving(true); setError("");
     try {
-      const result = await service.sell({ animals: selected.map(row => row.id), date, buyer: buyer.trim(), reason, reason_other: reason === "other" ? reasonOther.trim() : "",
+      const result = await submitWorkspaceOperation<{ animals: number }>(dairyOutboxScope(window.localStorage, organizationId), "sale", { animals: selected.map(row => row.id), date, buyer: buyer.trim(), reason, reason_other: reason === "other" ? reasonOther.trim() : "",
         amount: total, notes: notes.trim(), request_key: requestKey.current });
-      const count = result.animals, sum = Number(total);
+      if (result.status === "queued") { onSaved(t("dairy.worksheet.queueSaved")); return; }
+      const count = result.data.animals, sum = Number(total);
       onSaved(count > 1 ? t("dairySales.savedAverage", { count, total: money(sum), average: money(sum / count) }) : t("dairySales.saved", { count, total: money(sum) }));
     } catch (err) { setError(cattleError(err, language)); }
     finally { setSaving(false); }

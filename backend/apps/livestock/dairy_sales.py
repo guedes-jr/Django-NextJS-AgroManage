@@ -175,6 +175,11 @@ class DairySalesView(APIView):
         return history(request.user, query.validated_data, request, self)
 
     def post(self, request):
+        from .registration_replay import register_once
+
+        return register_once(request, "dairy-sale", lambda: self._sell(request))
+
+    def _sell(self, request):
         values = SaleInput(data=request.data)
         values.is_valid(raise_exception=True)
         return Response(sell(request.user, values.validated_data), status=201)

@@ -1,5 +1,8 @@
 "use client";
 import { useOrganizationLocale } from "@/lib/locale";
+import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue } from "@/services/registrationOutbox";
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -79,7 +82,8 @@ export function MovimentacaoFormModalWithHeader({
   produtos = [],
   initialData 
 }: MovimentacaoFormModalProps) {
-  const { t } = useOrganizationLocale();
+  const { t, organizationId } = useOrganizationLocale();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [direction, setDirection] = useState<"in" | "out">("in");
   const [tipo, setTipo] = useState<string>("compra");
@@ -222,7 +226,8 @@ export function MovimentacaoFormModalWithHeader({
       if (initialData) {
         await apiClient.patch(`/inventory/movimentacoes/${initialData.id}/`, payload);
       } else {
-        await apiClient.post("/inventory/movimentacoes/", payload);
+        const status = await registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "stock", payload);
+        if (status === "queued") showToast(t("dairy.worksheet.queueSaved"), "success");
       }
       onClose();
     } catch (err: any) {

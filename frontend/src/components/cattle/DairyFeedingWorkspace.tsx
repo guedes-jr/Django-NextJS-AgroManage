@@ -12,6 +12,9 @@ import { dairyFeedingService as service, dairyFeedQuantity, type DairyFeedCatalo
 import { Modal } from '@/components/ui/Modal';
 import DailyFeedingPage from './CattleDailyFeedingPage';
 import styles from './dairy-feeding.module.css';
+import { dairyOutboxScope } from '@/services/dairyOutboxScope';
+import { submitWorkspaceOperation, REGISTRATION_OUTBOX_SYNCED } from '@/services/registrationOutbox';
+import type { DairyFeedReceipt } from '@/services/dairyFeedingService';
 
 const root = '/home/seguimento/pecuaria-leiteira';
 type Pending = {kind: 'supply'; values: DairyFeedingCommand} | {kind: 'cancel'; values: DairyFeedCancellation};
@@ -28,7 +31,7 @@ const dayCount = (start: string, end: string) => Math.max(0, Math.round((Date.pa
 
 export function DairyFeedingWorkspace() {
   const access = useOrganizationAccess();
-  const {t, language} = useOrganizationLocale();
+  const {t, language, organizationId} = useOrganizationLocale();
   const manager = !!access && ['admin', 'manager'].includes(access.role);
   const [farm, setFarm] = useState('');
   const [farms, setFarms] = useState<{id: string; name: string}[]>([]);
@@ -157,16 +160,26 @@ export function DairyFeedingWorkspace() {
     if (!values.length) { setError(t('dairy.worksheet.selectRequired')); return; }
     void execute({kind: 'supply', values: {farm, date, period_start: start, request_key: crypto.randomUUID(), groups: values, notes}});
   }
-  function complete(kind: Pending['kind']) {
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+  }, []);
+  function complete(kind: Pending['kind'], queued = false) {
     setPending(null); setCancelTarget(null); setReason(''); setError('');
     if (kind === 'supply') { setGroups([]); resetGroup(); setNotes(''); setHistoryPage(1); }
-    setSuccess(t('dairy.worksheet.groupSuccess')); setRevision(value => value+1);
+    setSuccess(t(queued ? 'dairy.worksheet.queueSaved' : 'dairy.worksheet.groupSuccess'));
+    if (!queued) setRevision(value => value+1);
   }
   async function execute(command: Pending) {
     if (busy.current) return;
     busy.current = true; setSaving(true); setError(''); setSuccess('');
     try {
-      const receipt = command.kind === 'supply' ? await service.supply(command.values) : await service.cancel(command.values);
+      const result = command.kind === 'supply'
+        ? await submitWorkspaceOperation<DairyFeedReceipt>(dairyOutboxScope(window.localStorage, organizationId), 'feeding', command.values)
+        : { status: 'sent', data: await service.cancel(command.values) } as const;
+      if (result.status === 'queued') { complete(command.kind, true); return; }
+      const receipt = result.data;
       if (receipt.saved !== true || receipt.mode !== (command.kind === 'supply' ? 'feeding' : 'feeding_cancel') || receipt.farm !== command.values.farm || receipt.request_key !== command.values.request_key) { setPending(command); setError(t('dairy.worksheet.uncertain')); return; }
       complete(command.kind);
     } catch (err) {

@@ -1,5 +1,7 @@
 "use client";
 
+import { REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
+
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Bell, CircleCheck, Coins, FileText, LayoutGrid, PawPrint, Stethoscope, Users, Warehouse, type LucideProps } from "lucide-react";
@@ -89,6 +91,11 @@ export function VeterinaryArea() {
   }, [t]);
 
   const reload = useCallback(() => load().catch(err => setError(vetError(err, t("vet.error")))), [load, t]);
+  useEffect(() => {
+    const refresh = () => { void reload(); };
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+  }, [reload]);
 
   // A save used to reload the whole animal list (~1 KB per animal) before freeing the form; on a
   // farm connection that took seconds and looked like a freeze. Now only the saved animal changes

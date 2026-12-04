@@ -54,7 +54,8 @@ import type {ReproductionQuery} from '../cattle/reproductionContracts';
 import {canApplyMedication,medicationInputSchema,medicationKey,medicationReviewSchema,validateMedicationReview,type MedicationInput,type MedicationReview} from '../clinic/medicationContracts';
 import {healthInputSchema,type HealthInput} from '../clinic/healthContracts';
 import {vaccinationInputSchema,vaccinationKey,vaccinationReviewSchema,validateVaccinationReview,type VaccinationQuery,type VaccinationInput,type VaccinationReview} from '../clinic/vaccinationContracts';
-import {canReadClinic,canWriteClinic,type ClinicQuery} from '../clinic/contracts';
+import {canReadClinic,canWriteClinic,clinicQuerySchema,type ClinicQuery} from '../clinic/contracts';
+import {clinicAnimalsFromBundles} from '../clinic/offlineAnimals';
 import {canUseVeterinary,vetAnimalListSchema} from '../veterinary/contracts';
 import {offlineLookup,type VetLookup} from '../veterinary/launchContracts';
 import {canReadNotifications,preferenceFields,preferencesPatch,type NotificationQuery,type PreferenceValues,type Preferences,type TelegramConnectionAction} from '../notifications/contracts';
@@ -122,9 +123,11 @@ export class SessionController {
   isOffline(){return this.state.status==='signedIn'&&!!this.state.offline;}
   /** Queued routine (features/offline/commandOutbox.ts). The session must still be the one that queued it; the
    * server rechecks permission, tenant and rules, and the Idempotency-Key makes a resend return the first answer. */
-  sendCommand(command:QueuedCommand){
+  sendCommand(command:QueuedCommand,expected?:{userId:string;organizationId:string}){
     return this.workspaceRead(async tokens=>{
-      const epoch=this.epoch;const current=()=>{if(this.state.status!=='signedIn'||this.epoch!==epoch)throw new AuthFailure('expired');};
+      const epoch=this.epoch;const current=()=>{if(this.state.status!=='signedIn'||this.epoch!==epoch||
+        (expected&&(this.state.session.user.id!==expected.userId||this.state.session.organization.id!==expected.organizationId)))throw new AuthFailure('expired');};
+      current();
       const result=await this.api.sendCommand(tokens,this.language,command);current();return result;
     });
   }
@@ -185,7 +188,7 @@ export class SessionController {
     return this.agendaRequest(tokens=>this.api.agendaOptions(tokens,this.language,signal),['agendaOptions',[]]);
   }
   private taskSaving=false;
-  async saveAgendaTask(payload:TaskInput|{status:string},id?:string,context?:{farm:string|null;taskFarm?:string|null;assertCurrent:()=>void}) {
+  async saveAgendaTask(payload:TaskInput|{status:string},id?:string,context?:{farm:string|null;taskFarm?:string|null;assertCurrent:()=>void},key?:string) {
     if(this.taskSaving) throw new AuthFailure('unsupported');
     this.taskSaving=true;
     try {
@@ -205,7 +208,7 @@ export class SessionController {
         if(!id&&!('title' in payload))throw new AuthFailure('unsupported');
         if('title' in payload)taskInputSchema.parse(payload);
         context?.assertCurrent();
-        const receipt=await this.api.saveAgendaTask(tokens,this.language,payload,id,options.user_id);
+        const receipt=await this.api.saveAgendaTask(tokens,this.language,payload,id,options.user_id,id?undefined:key);
         if(task&&receipt.farm!==task.farm)throw new Error('invalid task farm confirmation');
         return receipt;
       });
@@ -546,11 +549,24 @@ export class SessionController {
     if(lot.item!==itemId||!lot.ativo||!item.ativo||!('unidade_medida' in item)||item.unidade_medida!==unit)throw new AuthFailure('unsupported');
     return this.api.countInventory(tokens,this.language,lotId,values,unit);
   });}
-  private clinicRead<T>(read:(tokens:Tokens)=>Promise<T>){if(this.state.status!=='signedIn'||!canReadClinic(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read);}
+  private clinicRead<T>(read:(tokens:Tokens)=>Promise<T>,cache?:[string,unknown[]]){if(this.state.status!=='signedIn'||!canReadClinic(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read,cache);}
   clinicOptions(signal?:AbortSignal){return this.clinicRead(tokens=>this.api.clinicOptions(tokens,this.language,signal));}
   clinicPage(query:ClinicQuery,signal?:AbortSignal){return this.clinicRead(tokens=>this.api.clinicPage(tokens,this.language,query,signal));}
   clinicDetail(id:string,query:ClinicQuery,signal?:AbortSignal){return this.clinicRead(tokens=>this.api.clinicDetail(tokens,this.language,id,query,signal));}
-  clinicAnimals(query:ClinicQuery,signal?:AbortSignal){return this.clinicRead(tokens=>this.api.clinicAnimals(tokens,this.language,query,signal));}
+  clinicAnimals(query:ClinicQuery,signal?:AbortSignal){
+    if(this.isOffline())return this.offlineClinicAnimals(query);
+    return this.clinicRead(tokens=>this.api.clinicAnimals(tokens,this.language,query,signal));
+  }
+  /** Offline exam/treatment: animals from the farms downloaded on the device (offline/farmDownload.ts). */
+  private async offlineClinicAnimals(query:ClinicQuery){
+    if(this.state.status!=='signedIn'||!canReadClinic(this.state.session.user))throw new AuthFailure('unsupported');
+    const scope=this.snapshotScope();if(!scope)throw new AuthFailure('offline');
+    const keys=await this.local!.listKeys(scope,'farmBundle:').catch(()=>[] as string[]);
+    const bundles:Bundle[]=[];
+    for(const key of keys.filter(key=>/:herd:(dairy|beef):animals$/.test(key))){const hit=await this.local!.readSnapshot(scope,key).catch(()=>null);if(hit)bundles.push(hit.data as Bundle);}
+    if(!bundles.length)throw new AuthFailure('offline');
+    return clinicAnimalsFromBundles(bundles,clinicQuerySchema.parse(query));
+  }
   vaccinationOptions(signal?:AbortSignal){return this.clinicRead(tokens=>this.api.vaccinationOptions(tokens,this.language,signal));}
   vaccinationTargets(query:VaccinationQuery,signal?:AbortSignal){return this.clinicRead(tokens=>this.api.vaccinationTargets(tokens,this.language,query,signal));}
   vaccinationVaccines(query:VaccinationQuery,signal?:AbortSignal){return this.clinicRead(tokens=>this.api.vaccinationVaccines(tokens,this.language,query,signal));}
@@ -576,16 +592,16 @@ export class SessionController {
     if(!held||held.epoch!==this.epoch||held.token!==value.preview_token||held.key!==vaccinationKey(input)||user.access.role==='operator'&&!user.access.livestock_species?.includes(value.target.species))throw new AuthFailure('unsupported');
     current();this.vaccinationReview=undefined;return this.api.confirmVaccination(tokens,this.language,value);
   });}
-  healthOptions(signal?:AbortSignal){return this.clinicRead(tokens=>this.api.healthOptions(tokens,this.language,signal));}
+  healthOptions(signal?:AbortSignal){return this.clinicRead(tokens=>this.api.healthOptions(tokens,this.language,signal),['health-options',[]]);}
   private healthSaving=false;
-  async createHealthRecord(input:HealthInput){
+  async createHealthRecord(input:HealthInput,key?:string){
     if(this.healthSaving||this.state.status!=='signedIn'||!canWriteClinic(this.state.session.user))throw new AuthFailure('unsupported');this.healthSaving=true;
     try{return await this.clinicRead(async tokens=>{const epoch=this.epoch;const current=()=>{if(this.state.status!=='signedIn'||this.epoch!==epoch)throw new AuthFailure('expired');};
       const value=healthInputSchema.parse(input);const user=await this.api.user(tokens,this.language);current();if(!canWriteClinic(user))throw new AuthFailure('unsupported');
       const org=await this.api.organization(tokens,this.language);current();if(this.state.status!=='signedIn'||user.id!==this.state.session.user.id||org.id!==this.state.session.organization.id){await this.signOut();throw new AuthFailure('expired');}
       const choices=await this.api.healthOptions(tokens,this.language);current();if(value.application_date>choices.today||!choices.treatment_types.some(row=>row.value===value.treatment_type))throw new AuthFailure('unsupported');
       const animals=await this.api.clinicAnimals(tokens,this.language,{kind:'health',page:1,search:'',species:'',start:'',end:'',animal:value.animal,farm:value.expected_farm});current();const animal=animals.results.find(row=>row.id===value.animal&&row.farm===value.expected_farm);if(!animal||user.access.role==='operator'&&!user.access.livestock_species?.includes(animal.species))throw new AuthFailure('unsupported');
-      current();return this.api.createHealthRecord(tokens,this.language,value);
+      current();return this.api.createHealthRecord(tokens,this.language,value,key);
     });}finally{this.healthSaving=false;}
   }
   private medicationRead<T>(read:(tokens:Tokens)=>Promise<T>){if(this.state.status!=='signedIn'||!canApplyMedication(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.clinicRead(read);}
@@ -1146,12 +1162,14 @@ export class SessionController {
       return operation(tokens,user,organizationDay(options.timezone),assertCurrent);
     });}finally{this.cattleSaving=false;}
   }
-  saveCattleAnimal(values:AnimalInput,production:Production,farm?:string,id?:string){
+  saveCattleAnimal(values:AnimalInput,production:Production,farm?:string,id?:string,requestKey?:string,expected?:{userId:string;organizationId:string}){
     return this.cattleWrite(async(tokens,user,today,assertCurrent)=>{
+      if(expected&&(user.id!==expected.userId||this.state.status!=='signedIn'||this.state.session.organization.id!==expected.organizationId))throw new AuthFailure('expired');
       const parsed=animalInputSchema(today).parse(values);
+      if(requestKey&&!canSeeCattleValues(user)&&(parsed.purchase_value||parsed.supplier))throw new AuthFailure('unsupported');
       const payload=canSeeCattleValues(user)?parsed:{...parsed,purchase_value:undefined,supplier:undefined};
       if(id){const record=await this.api.cattleDetail(tokens,this.language,'animals',id,production,farm);assertCurrent();if(!('identifier' in record)||!canEditCattle(user,record))throw new AuthFailure('unsupported');}
-      assertCurrent();return this.api.saveCattleAnimal(tokens,this.language,payload,production,farm,id);
+      assertCurrent();return this.api.saveCattleAnimal(tokens,this.language,payload,production,farm,id,requestKey);
     });
   }
   recordCattleWeight(kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput,requestKey?:string){

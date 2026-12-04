@@ -6,6 +6,7 @@ Split by environment: base → dev/prod/test.
 from datetime import timedelta
 from pathlib import Path
 from celery.schedules import crontab
+from corsheaders.defaults import default_headers as cors_default_headers
 import environ
 
 # ---------------------------------------------------------------------------
@@ -262,6 +263,8 @@ SIMPLE_JWT = {
 # ---------------------------------------------------------------------------
 # CORS
 # ---------------------------------------------------------------------------
+CORS_ALLOW_HEADERS = (*cors_default_headers, "idempotency-key")
+CORS_EXPOSE_HEADERS = ["Idempotency-Key"]
 CORS_ALLOWED_ORIGINS = env.list(
     "CORS_ALLOWED_ORIGINS",
     default=[

@@ -27,6 +27,10 @@ import {
   type DairyFeedingWrite,
 } from './dairyFeedingContracts';
 import { dairyFeedingFormMessages, dairyFeedingLayoutMessages, dairyFeedingMessages } from './dairyFeedingMessages';
+import {draftStore,useDraftScope} from '../drafts/useLocalDraft';
+import {notifyDrafts} from '../drafts/store';
+import {submitOrQueue} from '../offline/submitOrQueue';
+import {outboxMessages} from '../offline/outboxMessages';
 
 const routeSchema = z.object({ farm: z.uuid().optional() });
 type FeedDraft = { item: string; quantity_kg: string; mode: 'total' | 'per_head_day'; kind?: 'roughage' | 'concentrate'; search: string };
@@ -81,6 +85,7 @@ export function DairyFeedingFormScreen() {
 
 function DairyFeedingForm({ farmId, farmName, today }: { farmId: string; farmName: string; today: string }) {
   const { controller, language } = useAuth();
+  const scope=useDraftScope();
   const router = useRouter();
   const client = useQueryClient();
   const w = workspaceMessages[language];
@@ -221,11 +226,11 @@ function DairyFeedingForm({ farmId, farmName, today }: { farmId: string; farmNam
     return { kind: 'supply', command: result.data };
   }
 
-  function complete(write: DairyFeedingWrite) {
+  function complete(write: DairyFeedingWrite, queued = false) {
     setPending(null);
     setBusy(false);
     setCompleted(true);
-    setWriteMessage(write.kind === 'supply' ? t.success : t.cancelSuccess);
+    setWriteMessage(queued ? outboxMessages[language].queued : write.kind === 'supply' ? t.success : t.cancelSuccess);
     void client.invalidateQueries({ queryKey: ['dairy-feeding-history', farmId] });
   }
 
@@ -236,8 +241,11 @@ function DairyFeedingForm({ farmId, farmName, today }: { farmId: string; farmNam
     setError('');
     setWriteMessage('');
     try {
-      await controller.saveDairyFeeding(write);
-      complete(write);
+      if(write.kind==='cancel'){await controller.saveDairyFeeding(write);complete(write);return;}
+      const command={path:'livestock/cattle/dairy-feeding/',key:write.command.request_key,params:{},body:write.command,label:t.title,invalidate:['dairy-feeding-history','inventory','inventory-summary']};
+      const outcome=await submitOrQueue({controller,store:draftStore,scope,command,route:{pathname:'/milk/group-feeding-history',params:{farm:farmId},farm:{id:farmId,name:farmName}},send:()=>controller.sendCommand(command)});
+      if(outcome.kind==='queued')notifyDrafts();
+      complete(write,outcome.kind==='queued');
     } catch (reason) {
       if (reason instanceof DairyFeedingSaveUnconfirmed) {
         setPending(write);

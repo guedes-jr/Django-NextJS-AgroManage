@@ -12,7 +12,8 @@ interface AnimalFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   type: "bovinos" | "suinos" | "aves";
-  onSave: (data: any[]) => void;
+  farms: { id: string; name: string }[];
+  onSave: (data: any[], farmId: string) => Promise<boolean>;
   initialData?: {
     categoria?: string;
     sexo?: string;
@@ -21,9 +22,12 @@ interface AnimalFormModalProps {
   };
 }
 
-export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: AnimalFormModalProps) {
+export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData, farms }: AnimalFormModalProps) {
   const { language, t } = useOrganizationLocale();
   const { showToast } = useToast();
+  const [selectedFarm, setSelectedFarm] = useState("");
+  const [saving, setSaving] = useState(false);
+  const farmId = farms.some(farm => farm.id === selectedFarm) ? selectedFarm : farms[0]?.id ?? "";
   const [customBreeds, setCustomBreeds] = useState<Record<AnimalFormModalProps["type"], string[]>>({
     bovinos: [],
     suinos: [],
@@ -144,7 +148,8 @@ export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: 
     }));
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (!farmId || saving) return;
     // Validate required fields
     const errors: string[] = [];
     
@@ -183,7 +188,10 @@ export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: 
     }
 
     const payload = rows.map(r => ({ ...r, seguimento: type }));
-    onSave(payload);
+    setSaving(true);
+    try {
+      if (!await onSave(payload, farmId)) return;
+    } finally { setSaving(false); }
     onClose();
     setTimeout(() => {
       setRows([{ id: Date.now(), numero: "", nome: "", categoria: "", sexo: "", origem: "Comprado", raca: "", nascimento: "", dataCompra: "", peso: "", valor: "", granjaOrigem: "", quantidade: "1", faseAtual: "", sireName: "", damName: "" }]);
@@ -255,7 +263,7 @@ export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose(); }}
       title="Cadastrar Animais"
       description="Preencha as características e adicione ao seu rebanho."
       maxWidth="max-w-6xl"
@@ -266,11 +274,11 @@ export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: 
             <span>registros.</span>
           </div>
           <div className="d-flex flex-column flex-md-row gap-2 w-100 w-md-auto">
-            <Button variant="outline-secondary" onClick={onClose} className="px-4 border-border bg-background hover-bg-muted fw-semibold w-100 w-md-auto order-2 order-md-1">
+            <Button variant="outline-secondary" onClick={onClose} disabled={saving} className="px-4 border-border bg-background hover-bg-muted fw-semibold w-100 w-md-auto order-2 order-md-1">
 
               {t("cattle.form.cancel")}
             </Button>
-            <Button onClick={handleSubmit} className="px-5 fw-bold shadow-sm w-100 w-md-auto order-1 order-md-2" style={{ background: "var(--primary)", color: "white" }}>
+            <Button onClick={() => void handleSubmit()} disabled={saving || !farmId} className="px-5 fw-bold shadow-sm w-100 w-md-auto order-1 order-md-2" style={{ background: "var(--primary)", color: "white" }}>
               Salvar Registros
             </Button>
           </div>
@@ -278,6 +286,13 @@ export function AnimalFormModal({ isOpen, onClose, type, onSave, initialData }: 
       }
     >
       <div className="p-3 p-md-5" style={{ background: "var(--background)", minHeight: "50vh" }}>
+        <label className="d-block mb-3">
+          {t("dairy.home.farm")}
+          <select className="form-select form-select-sm" value={farmId} disabled={saving || !farms.length} onChange={event => setSelectedFarm(event.target.value)}>
+            {!farms.length && <option value="">{t("dairy.worksheet.chooseFarm")}</option>}
+            {farms.map(farm => <option key={farm.id} value={farm.id}>{farm.name}</option>)}
+          </select>
+        </label>
         
         <div className="d-flex flex-column gap-5 mb-4">
           <AnimatePresence initial={false}>

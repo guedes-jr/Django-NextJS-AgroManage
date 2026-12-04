@@ -252,7 +252,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async previewVaccination(tokens:Tokens,language:Language,input:VaccinationInput){const command=vaccinationInputSchema.parse(input);const response=await http.post('livestock/vaccinations/',command,{...options(language,tokens.access),params:{view:'mobile-preview'}});return validateVaccinationReview(vaccinationReviewSchema.parse(response.data),command);},
     async confirmVaccination(tokens:Tokens,language:Language,review:VaccinationReview){let response;try{response=await http.post('livestock/vaccinations/',{preview_token:review.preview_token},{...options(language,tokens.access),params:{view:'mobile-confirm'}});}catch(error){if(isAxiosError(error)&&(!error.response||error.response.status===408||error.response.status>=500))throw new VaccinationSaveUnconfirmed();throw error;}const result=z.object({id:z.uuid(),inventory_quantity:z.string(),inventory_unit:z.string()}).safeParse(response.data);if(!result.success||result.data.inventory_quantity!==review.inventory_quantity||result.data.inventory_unit!==review.vaccine.unit)throw new VaccinationSaveUnconfirmed();return result.data;},
     async healthOptions(tokens:Tokens,language:Language,signal?:AbortSignal){return healthOptionsSchema.parse((await http.get('livestock/health/records/mobile-options/',{...options(language,tokens.access),signal})).data);},
-    async createHealthRecord(tokens:Tokens,language:Language,input:HealthInput){const value=healthInputSchema.parse(input);let response;try{response=await http.post('livestock/health/records/',value,{...options(language,tokens.access),params:{view:'mobile'}});}catch(error){if(isAxiosError(error)&&(!error.response||error.response.status===408||error.response.status>=500))throw new HealthSaveUnconfirmed();throw error;}const result=z.object({id:z.uuid()}).strict().safeParse(response.data);if(!result.success)throw new HealthSaveUnconfirmed();return result.data;},
+    async createHealthRecord(tokens:Tokens,language:Language,input:HealthInput,key?:string){const value=healthInputSchema.parse(input);const base=options(language,tokens.access);let response;try{response=await http.post('livestock/health/records/',value,{...base,params:{view:'mobile'},...(key?{headers:{...base.headers,'Idempotency-Key':z.uuid().parse(key)}}:{})});}catch(error){if(isAxiosError(error)&&(!error.response||error.response.status===408||error.response.status>=500))throw new HealthSaveUnconfirmed();throw error;}const result=z.object({id:z.uuid()}).strict().safeParse(response.data);if(!result.success)throw new HealthSaveUnconfirmed();return result.data;},
     async medicationOptions(tokens:Tokens,language:Language,signal?:AbortSignal){return medicationOptionsSchema.parse((await http.get('livestock/cattle/managements/mobile-medication-options/',{...options(language,tokens.access),signal})).data);},
     async medicationLots(tokens:Tokens,language:Language,page:number,search:string,signal?:AbortSignal){z.number().int().min(1).parse(page);z.string().max(100).parse(search);return medicationLotsSchema.parse((await http.get('livestock/cattle/managements/mobile-medication-lots/',{...options(language,tokens.access),params:{page,page_size:20,search},signal})).data);},
     async previewMedication(tokens:Tokens,language:Language,input:MedicationInput){const command=medicationInputSchema.parse(input);const response=await http.post('livestock/cattle/managements/mobile-medication-preview/',command,options(language,tokens.access));return validateMedicationReview(medicationReviewSchema.parse(response.data),command);},
@@ -382,7 +382,15 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     /** Queued routine (features/offline/commandOutbox.ts): the same POST with its Idempotency-Key, replayed safely. */
     async sendCommand(tokens:Tokens,language:Language,command:QueuedCommand){
       const input=queuedCommandSchema.parse(command);const base=options(language,tokens.access);
-      return (await http.post(input.path,input.body,{...base,params:input.params,headers:{...base.headers,'Idempotency-Key':input.key}})).data as unknown;
+      if(input.path==='livestock/cattle/dairy-sales/'){
+        const capability=await http.get('livestock/animals/registration-sync/',base);
+        if(capability.data?.version!==1)throw new Error('registration sync unavailable');
+      }
+      const result=await http.post(input.path,input.body,{...base,params:input.params,headers:{...base.headers,'Idempotency-Key':input.key}});
+      if(input.path==='livestock/cattle/dairy-sales/'&&result.headers['idempotency-key']!==input.key)throw new Error('unconfirmed dairy sale');
+      if(input.path==='livestock/cattle/dairy-feeding/'&&
+        (result.data?.saved!==true||result.data?.mode!=='feeding'||result.data?.request_key!==input.key||result.data?.farm!==input.body.farm))throw new Error('unconfirmed dairy feeding');
+      return result.data as unknown;
     },
     async saveDailyFeeding(tokens:Tokens,language:Language,input:FeedingCommand){
       const command=feedingPayload(input);let response;
@@ -985,10 +993,17 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       if(('farm' in record&&isPeriodMilkTotal(record))||record.date!==value.date||('animal' in record?(value.mode!=='individual'||record.animal!==value.animal||record.session!==value.session):(record.farm!==value.farm)))throw new Error('invalid milk confirmation');
       return record;
     },
-    async saveCattleAnimal(tokens:Tokens,language:Language,values:AnimalInput,production:Production,farm?:string,id?:string){
+    async saveCattleAnimal(tokens:Tokens,language:Language,values:AnimalInput,production:Production,farm?:string,id?:string,requestKey?:string){
       const params={production:productionSchema.parse(production),...(id&&farm?{farm:z.uuid().parse(farm)}:{})};
+      const config=options(language,tokens.access);
+      const key=!id&&requestKey?z.uuid().parse(requestKey):undefined;
+      if(key){
+        const {data}=await http.get('livestock/animals/registration-sync/',config);
+        if(data?.version!==1)throw new Error('registration sync unavailable');
+      }
       const response=id?await http.patch(`livestock/cattle/animals/${z.uuid().parse(id)}/`,animalPayload(values),{...options(language,tokens.access),params})
-        :await http.post('livestock/cattle/animals/',animalPayload(values,{farm:z.uuid().parse(farm),production}),{...options(language,tokens.access),params});
+        :await http.post('livestock/cattle/animals/',animalPayload(values,{farm:z.uuid().parse(farm),production}),{...config,params,...(key?{headers:{...config.headers,'Idempotency-Key':key}}:{})});
+      if(key&&response.headers['idempotency-key']!==key)throw new Error('unconfirmed animal registration');
       return ensureCattleScope(animalSchema.parse(response.data),production,farm);
     },
     async recordCattleWeight(tokens:Tokens,language:Language,kind:CattleKind,id:string,production:Production,farm:string,values:WeightInput,requestKey?:string){
@@ -1040,11 +1055,11 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async agendaOptions(tokens: Tokens, language: Language, signal?: AbortSignal) {
       return taskOptionsSchema.parse((await http.get('tasks/agenda-options/',{...options(language,tokens.access),signal})).data);
     },
-    async saveAgendaTask(tokens: Tokens, language: Language, payload: TaskInput | {status:string}, id?:string, assignedTo?:string) {
+    async saveAgendaTask(tokens: Tokens, language: Language, payload: TaskInput | {status:string}, id?:string, assignedTo?:string, key?:string) {
       const full='title' in payload?taskInputSchema.parse(payload):null;
       const body=full??z.object({status:z.enum(['open','in_progress','done','cancelled'])}).parse(payload);
       const response=id ? await http.patch(`tasks/${z.uuid().parse(id)}/`,body,options(language,tokens.access))
-        : await http.post('tasks/',{...body,assigned_to:z.uuid().parse(assignedTo)},options(language,tokens.access));
+        : await http.post('tasks/',{...body,assigned_to:z.uuid().parse(assignedTo)},key?{...options(language,tokens.access),headers:{...options(language,tokens.access).headers,'Idempotency-Key':z.uuid().parse(key)}}:options(language,tokens.access));
       const receipt=taskSchema.parse(response.data);
       if((id&&receipt.id!==id)||receipt.status!==body.status||(full&&(receipt.title!==full.title||receipt.due_date!==full.due_date))||(!id&&(receipt.assigned_to!==assignedTo||receipt.farm!==(full?.farm??null))))throw new Error('invalid task confirmation');
       return receipt;

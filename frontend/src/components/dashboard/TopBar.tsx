@@ -9,6 +9,7 @@ import { NotificationBell } from "@/components/notifications";
 import { NavbarSearch } from "./NavbarSearch";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
+import { clearPwaReads } from "@/services/pwaOfflineRead";
 
 interface UserData {
   id: number;
@@ -56,6 +57,7 @@ export function TopBar({ onMenuClick, isMenuOpen = false }: TopBarProps) {
 
   const handleLogout = () => {
     if (typeof window !== 'undefined') {
+      clearPwaReads(localStorage);
       localStorage.removeItem("access_token");
       localStorage.removeItem("refresh_token");
       localStorage.removeItem("user");

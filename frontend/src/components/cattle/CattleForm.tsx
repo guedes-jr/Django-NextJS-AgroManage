@@ -21,7 +21,7 @@ export type CattleFormSpec = {
   sections?: { id: string; title: string; description?: string }[];
 };
 
-export function CattleForm({ spec, onClose, onSaved, reproduction = false }: { reproduction?: boolean; spec: CattleFormSpec; onClose: () => void; onSaved: () => void }) {
+export function CattleForm({ spec, onClose, onSaved, reproduction = false }: { reproduction?: boolean; spec: CattleFormSpec; onClose: () => void; onSaved: (result?: unknown) => void }) {
   const { language, t } = useOrganizationLocale();
   const formId = useId();
   const [values, setValues] = useState<Record<string, string>>(spec.initial || {});
@@ -33,8 +33,7 @@ export function CattleForm({ spec, onClose, onSaved, reproduction = false }: { r
     setSaving(true);
     setError("");
     try {
-      await spec.save(values);
-      onSaved();
+      onSaved(await spec.save(values));
     } catch (error) {
       setError(cattleError(error, language));
       setSaving(false);

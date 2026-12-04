@@ -1,5 +1,6 @@
 from django.utils.translation import gettext as translate_message
 from common.operator_access import operator_scoped
+from common.replay import ReplayableCreateMixin
 """
 ViewSets for the inventory app.
 """
@@ -393,7 +394,7 @@ class LoteEstoqueViewSet(OperationalInventoryProjection, viewsets.ModelViewSet):
 
 
 @operator_scoped
-class MovimentacaoEstoqueViewSet(viewsets.ModelViewSet):
+class MovimentacaoEstoqueViewSet(ReplayableCreateMixin, viewsets.ModelViewSet):
     action_operations = {"bulk_delete": "delete"}
     """CRUD for stock movements (mostly read + create)."""
 

@@ -6,9 +6,13 @@ import {X,MessageCircle,CalendarPlus,Bell,Send} from "lucide-react";
 import {agendaTaskService,type AgendaTask,type AgendaTaskOptions} from "@/services/organizationAgendaService";
 import {financeError,type NamedOption} from "@/services/financeService";
 import styles from "@/app/home/agenda/page.module.css";
+import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue } from "@/services/registrationOutbox";
 const reminderLocal=(value:string)=>{const date=new Date(value);return new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(date).replace(' ','T');};
 export function AgendaTaskForm({id,date,farms,onClose,onSaved}:{id?:string;date:string;farms:NamedOption[];onClose:()=>void;onSaved:()=>void}) {
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
+  const { showToast } = useToast();
   const statuses:Record<string,string>={pending:t("workspace.queuedForSending"),sent:t("workspace.sent"),failed:t("workspace.sendingFailed"),skipped:t("workspace.sendingSuspended"),unknown:t("workspace.resultPendingConfirmation")};
   const [task,setTask]=useState<AgendaTask|null>(null);
   const [options,setOptions]=useState<AgendaTaskOptions|null>(null);
@@ -46,7 +50,12 @@ export function AgendaTaskForm({id,date,farms,onClose,onSaved}:{id?:string;date:
     {error&&<div role="alert" className="alert alert-danger py-2">{error}</div>}
     {loading?<p role="status">{t("inventory.adjustment.loading")}</p>:options&&task?.operational_link?<div><h3 className="h5">{task.title}</h3><p>{task.description}</p><p className="small text-muted">{t("workspace.thisActivityBelongsToACattleRoutineRecordItsExecution")}</p><Link className="btn btn-success" href={task.operational_link}>{t("workspace.openManagementCenter")}</Link></div>:options&&<form onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{
       const payload={title,description,event_kind:kind,due_date:day,start_time:start||null,end_time:end||null,location,farm:farm||null,status,priority,...(own?{remind_at:reminder?(task?.whatsapp_remind_at&&remindAt===reminderLocal(task.whatsapp_remind_at)?task.whatsapp_remind_at:new Date(`${remindAt}:00-03:00`).toISOString()):null,reminder_channels:reminder&&!externalBlocked?channels:[]}:{})};
-      if(id)await agendaTaskService.update(id,payload);else await agendaTaskService.create(payload);
+      if(id)await agendaTaskService.update(id,payload);
+      else if(await registerOrQueue(dairyOutboxScope(window.localStorage,organizationId),"task",payload)==="queued"){
+        showToast(t("dairy.worksheet.queueSaved"),"success");
+        onClose();
+        return;
+      }
       onSaved();
     }catch(e){setError(financeError(e, language));}finally{setBusy(false);}}}>
       <fieldset disabled={busy||terminal||!editable} className="border-0 p-0 m-0">

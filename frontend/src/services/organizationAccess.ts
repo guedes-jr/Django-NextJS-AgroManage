@@ -1,5 +1,8 @@
 import { canonicalSegmentPath, cattleAccessPath } from "./cattleNavigation";
 import apiClient, { setOrganizationOperatorMode } from "./api";
+import { isAxiosError } from "axios";
+import { dairyOutboxUser } from "./dairyOutboxScope";
+import { pwaProfile, storePwaAccess } from "./pwaOfflineRead";
 
 export type OrganizationAccess = {
   role: "admin" | "manager" | "operator" | "veterinarian";
@@ -112,7 +115,16 @@ export function canAccessOrganizationPath(access: OrganizationAccess | null, pat
 }
 
 export async function getOrganizationAccess() {
-  const access = (await apiClient.get<{ access: OrganizationAccess }>("/auth/me/")).data.access;
+  let access: OrganizationAccess;
+  try {
+    const { data } = await apiClient.get<{ id?: string; access: OrganizationAccess }>("/auth/me/");
+    access = data.access;
+    if (data.id && data.id === dairyOutboxUser(window.localStorage)) storePwaAccess(window.localStorage, access);
+  } catch (error) {
+    const cached = !navigator.onLine && isAxiosError(error) && !error.response ? pwaProfile(window.localStorage) : null;
+    if (!cached?.access) throw error;
+    access = cached.access;
+  }
   setOrganizationOperatorMode(["operator", "veterinarian"].includes(access.role));
   return access;
 }

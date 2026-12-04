@@ -13,7 +13,6 @@ import homeStyles from "@/components/livestock/species-module-home.module.css";
 import { LayoutDashboard, Tags, Scale, HeartPulse, VenusAndMars, Venus, Mars, Layers3, ClipboardCheck, Wheat, Syringe, MapPin, Milk, BadgeDollarSign, ChartNoAxesCombined, RefreshCw, Plus, ChevronRight, MoreHorizontal, Search, ClipboardList, CheckCircle2 } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { Modal } from "@/components/ui/Modal";
-import { clinicalService } from "@/services/clinicalService";
 import { cattleService, cattleError, type CattleAnimal, type CattleBatchResult, type CattleBatch, type CattlePasture, type CattleGrazing, type CattleMilk, type CattleHistory, type CattleOverview, type CattleFeed, type CattleResource, type CattleAgendaEvent } from "@/services/cattleService";
 import { CattleForm, type CattleField, type CattleFormSpec } from "./CattleForm";
 import styles from "./cattle.module.css";
@@ -31,6 +30,8 @@ import { DairyReproduction, type DairyAnimalRef, type DairyTab } from "./dairy/D
 import { dairyReproduction, protocolStage, type DairyAction, type DairyPhase } from "@/services/dairyReproductionService";
 import { cattleOperations, type StockLotOption } from "@/services/cattleOperationsService";
 import { CattleManagementWorkspace } from "./CattleManagementWorkspace";
+import { registerOrQueue, REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
 
 export type CattleView = "overview" | "animals" | "batches" | "weights" | "reproduction" | "health" | "pastures" | "grazings" | "milk" | "sales" | "feeding" | "reports" | "management";
 type Row = CattleAnimal | CattleBatch | CattlePasture | CattleGrazing | CattleMilk | CattleFeed;
@@ -87,7 +88,7 @@ function AnimalRowActions({ compact, identifier, children }: { compact: boolean;
 }
 
 export function CattleWorkspace({ view = "overview", production, youngFemales = false, dairyAnimals = false, initialReproductionTab = "dashboard", initialReproductionPhase, initialMedication = false, initialDairyRecord, initialWithdrawal = "", initialSearch = "", sanitaryAttention = false }: { initialMedication?: boolean; initialDairyRecord?: string; initialWithdrawal?: "" | "milk"; initialSearch?: string; sanitaryAttention?: boolean; initialReproductionTab?: string; initialReproductionPhase?: string; view?: CattleView; production?: "beef" | "dairy"; youngFemales?: boolean; dairyAnimals?: boolean }) {
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
   const statuses = getStatuses(t);
   const categoryKeys: Record<string, TranslationKey> = { "Bezerro": "workspace.maleCalf", "Garrote": "workspace.yearlingMale", "Novilha": "workspace.heifer", "Touro": "workspace.bull", "Matriz": "swineReproduction.matrix", "Vaca": "workspace.cow", "Terminação": "swine.categoryFinishing", "Reprodutor": "swine.categoryBoar" };
   const categoryOptions = categories.map(value => ({ value, label: categoryKeys[value] ? t(categoryKeys[value]) : value }));
@@ -227,7 +228,8 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   async function animalForm(animal?: CattleAnimal, preset: { gender?: "F" | "M"; category?: string } = {}) {
     setPreparing(true); setError("");
     try {
-      const batches = await cattleService.all<CattleBatch>("batches", { status: "active" });
+      const scope = dairyOutboxScope(window.localStorage, organizationId);
+      const batches = navigator.onLine ? await cattleService.all<CattleBatch>("batches", { status: "active" }) : [];
       const editing = !!animal;
       const fields: CattleField[] = [
         { ...farmField, section: "animal", readOnly: editing },
@@ -271,7 +273,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
           const data: Record<string, unknown> = Object.fromEntries(fields.filter(field => !field.readOnly && (!field.visibleWhen || values[field.visibleWhen.field] === field.visibleWhen.value)).map(field => [field.name, values[field.name] ?? ""]));
           for (const key of ["birth_date", "birth_weight_kg", "historical_last_birth_date", "initial_weaning_date", "purchase_value"]) if (data[key] === "") data[key] = null;
           if (data.historical_birth_count === "") data.historical_birth_count = 0;
-          if (!editing) return cattleService.create("animals", { ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== "")), reproductive_status: values.gender === "M" ? "ativa" : values.reproductive_status || "vazia" });
+          if (!editing) return registerOrQueue(scope, "cattle", { ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== "")), reproductive_status: values.gender === "M" ? "ativa" : values.reproductive_status || "vazia" });
           return cattleService.update("animals", animal.id, data);
         },
       });
@@ -286,7 +288,8 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     });
   }
   function weighing(row: CattleAnimal | CattleBatch, batch = false) {
-    setForm({ title: t("workspace.weighingValue", { value: batch ? (row as CattleBatch).batch_code : (row as CattleAnimal).identifier }), description: batch ? "Informe o peso médio por animal do lote." : "A pesagem será adicionada ao histórico do animal.", initial: { weighing_date: today() }, fields: [positive("weight_kg", batch ? "Peso médio (kg/animal)" : "Peso (kg)"), { name: "weighing_date", label: t("reproduction.weighingDate"), type: "date", required: true, max: today() }, notes], save: values => cattleService.action(batch ? "batches" : "animals", row.id, "register-weight", values) });
+    const scope = dairyOutboxScope(window.localStorage, organizationId);
+    setForm({ title: t("workspace.weighingValue", { value: batch ? (row as CattleBatch).batch_code : (row as CattleAnimal).identifier }), description: batch ? "Informe o peso médio por animal do lote." : "A pesagem será adicionada ao histórico do animal.", initial: { weighing_date: today() }, fields: [positive("weight_kg", batch ? "Peso médio (kg/animal)" : "Peso (kg)"), { name: "weighing_date", label: t("reproduction.weighingDate"), type: "date", required: true, max: today() }, notes], save: values => registerOrQueue(scope, "weight", { ...values, resource: batch ? "batches" : "animals", id: row.id }) });
   }
   function reproductionScope(animal: CattleAnimal) {
     return view === "reproduction" && production === "dairy" ? { production, farm: animal.farm } : undefined;
@@ -436,11 +439,12 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     setPreparing(true);
     try {
       const vaccines = (await cattleService.stockItems()).filter(item => ["vacina", "medicamento_vacina"].includes(item.categoria));
-      setForm({ title: t("workspace.vaccinationValue", { value: animal.identifier }), description: t("workspace.selectAVaccineFromStockToRecordConsumptionForExternal"), initial: { application_date: today(), dose_type: "primeira" }, fields: [{ name: "vaccine_item_id", label: t("workspace.vaccineFromStock"), type: "select", options: vaccines.map(item => ({ value: item.id, label: `${item.nome.slice(0, 30)}${item.nome.length > 30 ? "..." : ""} · ${number(item.estoque_atual, language)} ${item.unidade_medida}` })) }, { name: "vaccine_name", label: t("workspace.vaccineNameExternalAdministration") }, { name: "application_date", label: t("reproduction.applicationDateCapitalized"), type: "date", required: true, max: today() }, { name: "dose_type", label: t("reproduction.doseType"), type: "select", required: true, options: options({ unica: t("reproduction.singleDose"), primeira: t("clinical.firstDose"), segunda: t("clinical.secondDose"), terceira: t("clinical.thirdDose"), reforco: t("reproduction.boosterDose") }) }, positive("dosage_ml", t("workspace.administeredDoseMl"), false), notes], save: values => cattleService.action("animals", animal.id, "register-vaccination", payload(values)) });
+      setForm({ title: t("workspace.vaccinationValue", { value: animal.identifier }), description: t("workspace.selectAVaccineFromStockToRecordConsumptionForExternal"), initial: { application_date: today(), dose_type: "primeira" }, fields: [{ name: "vaccine_item_id", label: t("workspace.vaccineFromStock"), type: "select", options: vaccines.map(item => ({ value: item.id, label: `${item.nome.slice(0, 30)}${item.nome.length > 30 ? "..." : ""} · ${number(item.estoque_atual, language)} ${item.unidade_medida}` })) }, { name: "vaccine_name", label: t("workspace.vaccineNameExternalAdministration") }, { name: "application_date", label: t("reproduction.applicationDateCapitalized"), type: "date", required: true, max: today() }, { name: "dose_type", label: t("reproduction.doseType"), type: "select", required: true, options: options({ unica: t("reproduction.singleDose"), primeira: t("clinical.firstDose"), segunda: t("clinical.secondDose"), terceira: t("clinical.thirdDose"), reforco: t("reproduction.boosterDose") }) }, positive("dosage_ml", t("workspace.administeredDoseMl"), false), notes], save: values => registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "vaccination", { ...payload(values), animal: animal.id }) });
     } catch (error) { setError(cattleError(error, language)); } finally { setPreparing(false); }
   }
   function health(animal: CattleAnimal) {
-    setForm({ title: t("workspace.healthRecordValue", { value: animal.identifier }), initial: { application_date: today(), treatment_type: "exam" }, fields: [{ name: "treatment_type", label: t("plantations.labor.workerType"), type: "select", required: true, options: options({ medication: t("swineReproduction.medication"), exam: "Exame", surgery: "Cirurgia", other: t("reproduction.other") }) }, { name: "description", label: t("workspace.descriptionResult"), type: "textarea", required: true }, { name: "application_date", label: t("lotReport.date"), type: "date", required: true, max: today() }, { name: "veterinary", label: t("clinical.responsibleVeterinarian") }, notes], save: values => clinicalService.createHealthRecord({ ...values, animal: animal.id, farm: animal.farm }) });
+    const scope = dairyOutboxScope(window.localStorage, organizationId);
+    setForm({ title: t("workspace.healthRecordValue", { value: animal.identifier }), initial: { application_date: today(), treatment_type: "exam" }, fields: [{ name: "treatment_type", label: t("plantations.labor.workerType"), type: "select", required: true, options: options({ medication: t("swineReproduction.medication"), exam: "Exame", surgery: "Cirurgia", other: t("reproduction.other") }) }, { name: "description", label: t("workspace.descriptionResult"), type: "textarea", required: true }, { name: "application_date", label: t("lotReport.date"), type: "date", required: true, max: today() }, { name: "veterinary", label: t("clinical.responsibleVeterinarian") }, notes], save: values => registerOrQueue(scope, "health", { ...values, animal: animal.id, farm: animal.farm }) });
   }
   function newMilk() {
     setForm({ title: t("workspace.recordMilking"), description: t("workspace.enterTheEarTagOfAFemaleBovineRegisteredOn"), initial: { farm_id: farmInitial, date: today(), session: "morning", discarded_liters: "0" }, fields: [farmField, { name: "identifier", label: t("workspace.cowEarTag"), required: true, maxLength: 50 }, { ...dayField, max: today() }, { name: "session", label: t("workspace.session"), type: "select", required: true, options: options(sessions) }, positive("liters", t("workspace.totalProductionLiters")), { name: "discarded_liters", label: t("workspace.discardedMilkLiters"), type: "number", min: "0", step: "0.01", required: true }, { name: "discard_reason", label: t("workspace.discardReasonRequiredIfAnyMilkIsDiscarded"), maxLength: 200 }, notes], save: async values => { const animal = await resolveAnimal(values); return cattleService.create("milk", { animal: animal.id, date: values.date, session: values.session, liters: values.liters, discarded_liters: values.discarded_liters, discard_reason: values.discard_reason || "", notes: values.notes || "" }); } });
@@ -598,7 +602,16 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   ];
   const animalsTable = ["animals", "weights", "health"].includes(view);
   const discardDairyLaunch = () => { setForm(null); setVaccinationAnimal(null); setProtocolAnimal(null); setMatingAnimal(null); setStageAnimal(null); setDairyProcedure(undefined); };
-  const savedForm = () => { discardDairyLaunch(); setSuccess(t("workspace.recordSavedSuccessfully")); setRefresh(value => value + 1); };
+  useEffect(() => {
+    const refreshRegistrations = () => setRefresh(value => value + 1);
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, refreshRegistrations);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, refreshRegistrations);
+  }, []);
+  const savedForm = (result?: unknown) => {
+    discardDairyLaunch();
+    setSuccess(t(result === "queued" ? "dairy.worksheet.queueSaved" : "workspace.recordSavedSuccessfully"));
+    if (result !== "queued") setRefresh(value => value + 1);
+  };
   const inlineProtocol = dairyReproductionPage && dairyInitial.tab === "launch";
   const protocolStart = protocolAnimal && <DairyProtocolStart key={protocolAnimal.id} animal={protocolAnimal} inline={inlineProtocol}
     onClose={() => setProtocolAnimal(null)} onSaved={savedForm} onBusyChange={inlineProtocol ? setSubmittingDairyProcedure : undefined}/>;

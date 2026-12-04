@@ -44,11 +44,12 @@ export function commandRefusal(error:unknown):string|null{
  return flat(detail).join(' ').trim()||`O servidor recusou o lançamento (HTTP ${error.response.status}).`;
 }
 
-export type CommandSender={sendCommand(command:QueuedCommand):Promise<unknown>;isOffline():boolean};
+export type CommandSender={sendCommand(command:QueuedCommand,expected?:{userId:string;organizationId:string}):Promise<unknown>;isOffline():boolean};
 
 /** Sends queued commands in creation order once online; stops at the first connection failure. */
 export async function flushPendingCommands(controller:CommandSender,store:DraftStore,scope:string){
  let sent=0,conflicts=0;const invalidate=new Set<string>();
+ const [,userId,organizationId]=scope.split('|');
  const rows=(await store.list(scope)).filter(record=>record.feature===COMMAND_FEATURE&&record.state==='pending').sort((a,b)=>a.createdAt-b.createdAt);
  for(const record of rows){
   if(controller.isOffline())break;
@@ -56,7 +57,7 @@ export async function flushPendingCommands(controller:CommandSender,store:DraftS
   try{parsed=queuedCommandSchema.safeParse(JSON.parse(record.payload));}catch{parsed=null;}
   if(!parsed?.success){await store.save({...record,state:'conflict',updatedAt:Date.now()});conflicts+=1;continue;}
   try{
-   await controller.sendCommand(parsed.data);
+   await controller.sendCommand(parsed.data,userId&&organizationId?{userId,organizationId}:undefined);
    await store.remove(record.id);sent+=1;parsed.data.invalidate.forEach(key=>invalidate.add(key));
   }catch(error){
    if(isConnectionFailure(error))break; // keep it pending: same key on the next reconnection

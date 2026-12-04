@@ -1320,6 +1320,11 @@ class AnimalBatchViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'])
     def bulk_create_batches(self, request):
+        from .registration_replay import register_once
+
+        return register_once(request, "bulk-batches", lambda: self._create_batch_group(request))
+
+    def _create_batch_group(self, request):
         # Pass request context to serializer
         serializer = self.get_serializer(data=request.data, many=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -1986,6 +1991,16 @@ class AnimalViewSet(viewsets.ModelViewSet):
     permission_classes = [OrganizationRolePermission]
     write_roles = {"admin", "manager", "operator"}
     serializer_class = AnimalSerializer
+
+    @action(detail=False, methods=["get"], url_path="registration-sync")
+    def registration_sync(self, request):
+        return Response({"version": 1})
+
+    def create(self, request, *args, **kwargs):
+        from .registration_replay import register_once
+
+        create = super().create
+        return register_once(request, self.basename, lambda: create(request, *args, **kwargs))
 
     def get_queryset(self):
         user = self.request.user

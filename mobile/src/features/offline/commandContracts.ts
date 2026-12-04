@@ -7,6 +7,7 @@ export const queuedPaths=[
  /^veterinary\/animals\/[0-9a-f-]{36}\/quick\/$/,
  /^livestock\/health\/records\/$/,
  /^tasks\/$/,
+ /^livestock\/cattle\/dairy-(?:sales|feeding)\/$/,
 ] as const;
 export const isQueueablePath=(path:string)=>queuedPaths.some(pattern=>pattern.test(path));
 

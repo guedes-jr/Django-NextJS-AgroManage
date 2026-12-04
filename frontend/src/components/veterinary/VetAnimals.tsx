@@ -2,7 +2,10 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Clock, Heart, PawPrint } from "lucide-react";
-import { veterinaryService, vetError, type VetAnimal, type VetConduct, type VetCycling, type VetMethod, type VetProcedure, type VetQuickPayload, type VetResult } from "@/services/veterinaryService";
+import { veterinaryService, vetError, type VetAnimal, type VetConduct, type VetCycling, type VetMethod, type VetProcedure, type VetQuickPayload, type VetRegisterResult, type VetResult } from "@/services/veterinaryService";
+import { useOrganizationLocale } from "@/lib/locale";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { submitWorkspaceOperation } from "@/services/registrationOutbox";
 import styles from "./veterinary.module.css";
 import { StatusPill, VetKpis, type VetContext } from "./VeterinaryArea";
 import { CyclingInfo, ProtocolInfo, protocolAlertsText, savedMessage } from "./VetLaunch";
@@ -220,6 +223,7 @@ function History({ ctx, animal }: { ctx: VetContext; animal: VetAnimal }) {
 
 /** Inline launch from the animal list (prototype vqPanel / vqSave). */
 function QuickPanel({ ctx, animal, onClose }: { ctx: VetContext; animal: VetAnimal; onClose: () => void }) {
+  const { organizationId } = useOrganizationLocale();
   const { t, fmt, today } = ctx;
   const kind = quickKind(animal);
   const [date, setDate] = useState(today);
@@ -283,7 +287,9 @@ function QuickPanel({ ctx, animal, onClose }: { ctx: VetContext; animal: VetAnim
     else Object.assign(payload, { action, bull, diagnosis: result, conduct, cycling, management_days: Number(management), gestation_days: parseInt(days, 10) || null, coverage_method: method });
     setSaving(true);
     try {
-      const saved = await veterinaryService.quick(animal.id, payload);
+      const submission = await submitWorkspaceOperation<VetRegisterResult>(dairyOutboxScope(window.localStorage, organizationId), "vetQuick", { ...payload, animal: animal.id });
+      if (submission.status === "queued") { ctx.notify(t("dairy.worksheet.queueSaved")); onClose(); return; }
+      const saved = submission.data;
       const message = saved.branch === "diagnosis" && kind !== "general" ? t("vet.msg.diagnosis", { animal: animal.identifier })
         : saved.branch === "diagnosis" && action === "diagnosis" ? t("vet.msg.diagnosis", { animal: animal.identifier }) : savedMessage(t, fmt, saved);
       ctx.notify(message);

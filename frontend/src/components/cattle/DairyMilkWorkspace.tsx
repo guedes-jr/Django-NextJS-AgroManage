@@ -17,6 +17,9 @@ import { DairyTotalPanel } from './DairyTotalPanel';
 import { lastMilkEntry } from './lastMilkEntry';
 import { MilkStepper } from './MilkStepper';
 import { MilkCowPicker } from './MilkCowPicker';
+import { useDairyOnline } from '@/components/pwa/DairyOutboxStatus';
+import { DAIRY_OUTBOX_EVENT, DAIRY_OUTBOX_SYNCED, queueDairy, removeDairy, sendDairyEntry } from '@/services/dairyOutbox';
+import { dairyOutboxScope } from '@/services/dairyOutboxScope';
 
 const root = '/home/seguimento/pecuaria-leiteira';
 const sessionKeys = {morning: 'dairy.worksheet.morning', afternoon: 'dairy.worksheet.afternoon', evening: 'dairy.worksheet.evening'} as const;
@@ -25,7 +28,8 @@ const slotKeys = {concentrate: 'dairy.worksheet.concentrate', silage: 'dairy.wor
 
 export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: { initialDate?: string; initialPendingOnly?: boolean }) {
   const access = useOrganizationAccess();
-  const { t, language } = useOrganizationLocale();
+  const { t, language, organizationId } = useOrganizationLocale();
+  const connected = useDairyOnline();
   const canWrite = !!access && !access.read_only && ['admin', 'manager', 'operator'].includes(access.role);
   const manager = !!access && ['admin', 'manager'].includes(access.role);
   const [farm, setFarm] = useState('');
@@ -43,7 +47,8 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DairyWorksheet | null>(null);
   const [summary, setSummary] = useState<MilkSummary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [fetching, setLoading] = useState(false);
+  const loading = connected && fetching;
   const [farmsLoading, setFarmsLoading] = useState(true);
   const [entryOpen, setEntryOpen] = useState(false);
   const [totalOpen, setTotalOpen] = useState(false);
@@ -64,6 +69,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   const [pending, setPending] = useState<DairyWorksheetCommand | null>(null);
   const [revision, setRevision] = useState(0);
   const busy = useRef(false);
+  const worksheetScope = useRef<string | null>(null);
   const firstInput = useRef<HTMLInputElement>(null);
   const individualDirty = Object.keys(drafts).length > 0 || formDirty;
   const dirty = individualDirty || totalDirty;
@@ -93,26 +99,36 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
     }).catch(err => { if (!controller.signal.aborted) setFarmError(cattleError(err, language)); })
       .finally(() => { if (!controller.signal.aborted) setFarmsLoading(false); });
     return () => controller.abort();
-  }, [language, revision]);
+  }, [connected, language, revision]);
 
   useEffect(() => {
     if (!farm) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      setLoading(true); setError(''); setData(null); setSummary(null);
+      setLoading(true); setError('');
       try {
+        const scope = dairyOutboxScope(window.localStorage, organizationId);
         const [result, totals] = await Promise.all([
           service.get({farm, date, ...(batch ? {batch} : {}), search, ...(pendingOnly ? {pending_only: true} : {}), page, page_size: 20}, controller.signal),
           milkProductionService.summary(date, farm, controller.signal),
         ]);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || scope !== dairyOutboxScope(window.localStorage, organizationId)) return;
+        worksheetScope.current = scope;
         setData(result); setSummary(totals);
         if (result.tanks.length === 1) { setTank(result.tanks[0].id); setTotalTank(result.tanks[0].id); }
       } catch (err) { if (!controller.signal.aborted) setError(cattleError(err, language)); }
       finally { if (!controller.signal.aborted) setLoading(false); }
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [farm, date, batch, search, pendingOnly, page, revision, language]);
+  }, [connected, farm, date, batch, search, pendingOnly, page, revision, language, organizationId]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (!dirty && !entryOpen && !totalOpen) setRevision(value => value + 1);
+    };
+    window.addEventListener(DAIRY_OUTBOX_SYNCED, refresh);
+    return () => window.removeEventListener(DAIRY_OUTBOX_SYNCED, refresh);
+  }, [dirty, entryOpen, totalOpen]);
 
   useEffect(() => {
     if (!entryOpen) return;
@@ -186,19 +202,43 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
     setData(null);
     setRevision(current => current+1);
   }
-  function resetAfterSuccess(received: string, next?: {row: DairyWorksheetRow; values: DairyWorksheetValues}) {
+  function resetAfterSuccess(received: string, next?: {row: DairyWorksheetRow; values: DairyWorksheetValues}, queued = false) {
     setPending(null); setDrafts({}); setConfirmRemove(false);
     if (next) { setSelectedId(next.row.id); setPicked(next.row); setForm(next.values); setFormDirty(true); setPrefilled(true); }
     else { setSelectedId(''); setPicked(null); setForm(emptyDairyValues()); setFormDirty(false); setPrefilled(false); setEntryOpen(false); }
-    setData(null);
+    if (!queued) setData(null);
     setTotalOpen(false); setTotalDirty(false);
-    setMessage(`${t('dairy.worksheet.saveSuccess')}${Number(received) > 0 ? ` ${t('dairy.worksheet.received', {liters: fmt(received)})}` : ''}`);
-    setError(''); setRevision(current => current+1);
+    setMessage(queued ? t('dairy.worksheet.queueSaved') : `${t('dairy.worksheet.saveSuccess')}${Number(received) > 0 ? ` ${t('dairy.worksheet.received', {liters: fmt(received)})}` : ''}`);
+    setError('');
+    if (!queued) setRevision(current => current+1);
   }
   async function execute(command: DairyWorksheetCommand, next?: {row: DairyWorksheetRow; values: DairyWorksheetValues}): Promise<boolean> {
     if (busy.current) return false;
     busy.current = true; setSaving(true); setError(''); setMessage('');
     try {
+      const scope = dairyOutboxScope(window.localStorage, organizationId);
+      const removal = command.total?.remove || command.rows?.some(row => row.remove);
+      if ((worksheetScope.current && scope !== worksheetScope.current)
+        || (!navigator.onLine && (!scope || removal))) {
+        setError(t('dairy.worksheet.queueUnavailable'));
+        return false;
+      }
+      if (scope && !removal) {
+        try {
+          queueDairy(window.localStorage, scope, command);
+        } catch (err) {
+          setError(t(err instanceof Error && err.message === 'pending_operation' ? 'dairy.worksheet.queueDuplicate' : 'dairy.worksheet.queueUnavailable'));
+          return false;
+        }
+        const result = navigator.onLine ? await sendDairyEntry(window.localStorage, scope, command) : {status: 'pending'} as const;
+        if (result.status === 'sent') resetAfterSuccess(result.receipt.received_liters, next);
+        else if (result.status === 'rejected') {
+          removeDairy(window.localStorage, scope, command.request_key);
+          setError(cattleError(result.error, language));
+        } else resetAfterSuccess('0', next, true);
+        window.dispatchEvent(new Event(DAIRY_OUTBOX_EVENT));
+        return result.status !== 'rejected';
+      }
       const receipt = await service.save(command);
       if (!isDairyReceipt(receipt, command)) { setPending(command); setError(t('dairy.worksheet.uncertain')); return false; }
       resetAfterSuccess(receipt.received_liters, next);
@@ -270,8 +310,9 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
     <Link href={root} className={styles.back} onClick={navigate}><ArrowLeft size={15}/>{t('dairy.worksheet.operations')}</Link>
     <header className={styles.header}><div className={styles.brand}><span className={styles.brandIcon}><Milk size={25}/></span><div><h1>{t('dairy.worksheet.title')}</h1><p>{t('dairy.worksheet.description')}</p></div></div><div className={styles.actions}>
       <Link className="btn btn-outline-secondary btn-sm" href={`${root}/leite/historico`} onClick={navigate}><History size={15}/>{t('dairy.worksheet.totalHistory')}</Link>
-      <button className="btn btn-outline-secondary btn-sm" disabled={locked || dirty || loading} onClick={() => setRevision(value => value+1)} aria-label={t('dairy.home.refresh')}><RefreshCw size={15}/></button>
+      <button className="btn btn-outline-secondary btn-sm" disabled={!connected || locked || dirty || loading} onClick={() => setRevision(value => value+1)} aria-label={t('dairy.home.refresh')}><RefreshCw size={15}/></button>
     </div></header>
+    {!connected && <p className="alert alert-warning py-2" role="status">{t('dairy.worksheet.queueOffline')}</p>}
     {canWrite && <section className={styles.launch} aria-labelledby="milk-launch-title">
       <h2 id="milk-launch-title">{t('dairy.worksheet.launchChoice')}</h2>
       <div className={styles.launchOptions}>
@@ -280,14 +321,14 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
       </div>
     </section>}
     <section className={styles.filters} aria-label={t('workspace.filters')}>
-      <button type="button" className={`btn btn-sm ${pendingOnly ? 'btn-success' : 'btn-outline-secondary'}`} aria-pressed={pendingOnly} disabled={locked || dirty || entryOpen} onClick={() => {
+      <button type="button" className={`btn btn-sm ${pendingOnly ? 'btn-success' : 'btn-outline-secondary'}`} aria-pressed={pendingOnly} disabled={!connected || locked || dirty || entryOpen} onClick={() => {
         setData(null);
         setPage(1);
         setSelectedId('');
         setPendingOnly(value => !value);
       }}>{t('inventory.alerts.pending')}</button>
       <label className={styles.field}>{t('dairy.home.farm')}
-        <select className="form-select form-select-sm" value={farm} disabled={locked || dirty || entryOpen || farmsLoading} onChange={event => {
+        <select className="form-select form-select-sm" value={farm} disabled={!connected || locked || dirty || entryOpen || farmsLoading} onChange={event => {
           setData(null);
           setSummary(null);
           setFarm(event.target.value);
@@ -300,9 +341,9 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
           {farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select>
       </label>
-      <label className={styles.field}>{t('dairy.home.referenceDate')}<input className="form-control form-control-sm" type="date" max={milkToday()} required value={date} disabled={locked || dirty} onChange={event => { if (event.target.value) { setData(null); setDate(event.target.value); setPage(1); setSelectedId(''); } }}/></label>
-      <label className={styles.field}>{t('reproduction.batch')}<select className="form-select form-select-sm" value={batch} disabled={locked || dirty || loading || !data} onChange={event => { setData(null); setBatch(event.target.value); setPage(1); setSelectedId(''); }}><option value="">{t('dairy.worksheet.allBatches')}</option>{data?.batches.map(row => <option key={row.id} value={row.id}>{row.batch_code}{row.name ? ` · ${row.name}` : ''}</option>)}</select></label>
-      <label className={`${styles.field} ${styles.search}`}>{t('dairy.worksheet.search')}<input className="form-control form-control-sm" value={search} disabled={locked || dirty || !farm} onChange={event => { setData(null); setSearch(event.target.value); setPage(1); setSelectedId(''); }}/></label>
+      <label className={styles.field}>{t('dairy.home.referenceDate')}<input className="form-control form-control-sm" type="date" max={milkToday()} required value={date} disabled={!connected || locked || dirty} onChange={event => { if (event.target.value) { setData(null); setDate(event.target.value); setPage(1); setSelectedId(''); } }}/></label>
+      <label className={styles.field}>{t('reproduction.batch')}<select className="form-select form-select-sm" value={batch} disabled={!connected || locked || dirty || loading || !data} onChange={event => { setData(null); setBatch(event.target.value); setPage(1); setSelectedId(''); }}><option value="">{t('dairy.worksheet.allBatches')}</option>{data?.batches.map(row => <option key={row.id} value={row.id}>{row.batch_code}{row.name ? ` · ${row.name}` : ''}</option>)}</select></label>
+      <label className={`${styles.field} ${styles.search}`}>{t('dairy.worksheet.search')}<input className="form-control form-control-sm" value={search} disabled={!connected || locked || dirty || !farm} onChange={event => { setData(null); setSearch(event.target.value); setPage(1); setSelectedId(''); }}/></label>
     </section>
     {farmError && <p className="alert alert-danger" role="alert">{farmError}</p>}
     {!farm && !farmsLoading && <p className="alert alert-info" role="status">{t('dairy.worksheet.chooseFarm')}</p>}
@@ -335,7 +376,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
           {error && <p className="alert alert-danger" role="alert">{error}</p>}
           {receiptActions}
           {prefilled && <p className={styles.prefilled} role="status">{t('dairy.worksheet.lastEntryHint')}</p>}
-          <MilkCowPicker farm={farm} date={date} selected={selected} disabled={!ready} inputRef={firstInput} onPick={chooseAnimal}/>
+          <MilkCowPicker farm={farm} date={date} selected={selected} disabled={!ready} inputRef={firstInput} onPick={chooseAnimal} offlineRows={connected ? undefined : rows}/>
           <div className={styles.milkGrid}>
             {formSessions.map(session => <MilkStepper key={session} label={t(sessionKeys[session])} step={0.5} value={form[session]} disabled={!ready || !selected} onChange={value => setField(session, value)}/>)}
             <div className={styles.stepField}><span>{t('dairy.worksheet.total')} (L)</span><output className={styles.totalBox}>{dairyLiters(form).toLocaleString(language, {minimumFractionDigits: 1, maximumFractionDigits: 2})}</output></div>
@@ -365,7 +406,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
           </tbody></table></div>
           <div className={styles.footer}><div><span>{t('dairy.worksheet.pageTotals')}</span><strong>{fmt(totalLiters)} L</strong></div>{dairyFeedSlots.map(slot => <div key={slot}><span>{t(slotKeys[slot])}</span><strong>{fmt(feedTotal(slot))} kg</strong></div>)}<div><span>{t('dairy.worksheet.oxytocin')}</span><strong>{fmt(visible.reduce((sum, row) => sum + Number(row.oxytocin_ml || 0), 0))} mL</strong></div></div>
         </section>
-        <div className={styles.pagination}><span>{data.count} · {t('workspace.countRecordsPagePage', {count: data.count, page})}</span><div className={styles.actions}><button className="btn btn-outline-secondary btn-sm" disabled={locked || dirty || page <= 1} onClick={() => { setData(null); setPage(value => value-1); setSelectedId(''); }}>{t('notifications.previous')}</button><button className="btn btn-outline-secondary btn-sm" disabled={locked || dirty || !data.next} onClick={() => { setData(null); setPage(value => value+1); setSelectedId(''); }}>{t('notifications.next')}</button></div></div>
+        <div className={styles.pagination}><span>{data.count} · {t('workspace.countRecordsPagePage', {count: data.count, page})}</span><div className={styles.actions}><button className="btn btn-outline-secondary btn-sm" disabled={!connected || locked || dirty || page <= 1} onClick={() => { setData(null); setPage(value => value-1); setSelectedId(''); }}>{t('notifications.previous')}</button><button className="btn btn-outline-secondary btn-sm" disabled={!connected || locked || dirty || !data.next} onClick={() => { setData(null); setPage(value => value+1); setSelectedId(''); }}>{t('notifications.next')}</button></div></div>
       </>}
       {dirty && !locked && <button className="btn btn-outline-secondary btn-sm" onClick={discardDrafts}>{t('dairy.worksheet.discardDraft')}</button>}
     </>}

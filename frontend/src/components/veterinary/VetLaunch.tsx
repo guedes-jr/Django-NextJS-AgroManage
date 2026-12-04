@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarDays, NotebookPen, Save } from "lucide-react";
+import { useOrganizationLocale } from "@/lib/locale";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { submitWorkspaceOperation } from "@/services/registrationOutbox";
 import {
   veterinaryService, vetError, type VetConduct, type VetCycling, type VetDiscardReason, type VetLookup,
   type VetInputRow, type VetMethod, type VetRegisterPayload, type VetRegisterResult, type VetResult,
@@ -82,6 +85,7 @@ export function savedMessage(t: Translate, fmt: { fd: (d?: string | null) => str
 }
 
 export function VetLaunch({ ctx, preset }: { ctx: VetContext; preset: LaunchPreset }) {
+  const { organizationId } = useOrganizationLocale();
   const { t, fmt, clients, today, workspace } = ctx;
   const [form, setForm] = useState<Form>(() => {
     const initial = blank(preset.client || clients[0]?.id || NEW, today, workspace.settings.last_responsible);
@@ -176,7 +180,17 @@ export function VetLaunch({ ctx, preset }: { ctx: VetContext; preset: LaunchPres
     }
     setSaving(true);
     try {
-      const result = await veterinaryService.register(payload);
+      const submission = form.edit
+        ? { status: "sent", data: await veterinaryService.register(payload) } as const
+        : await submitWorkspaceOperation<VetRegisterResult>(dairyOutboxScope(window.localStorage, organizationId), "vet", { ...payload });
+      if (submission.status === "queued") {
+        ctx.notify(t("dairy.worksheet.queueSaved"));
+        setForm(blank(form.client, form.date, form.responsible));
+        setInputs([]);
+        setLookup(null);
+        return;
+      }
+      const result = submission.data;
       ctx.notify(savedMessage(t, fmt, result));
       setForm(blank(result.client.id, form.date, form.responsible));
       setInputs([]);

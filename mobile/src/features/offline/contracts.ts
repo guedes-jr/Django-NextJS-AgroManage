@@ -41,6 +41,8 @@ export interface LocalCache{
  clearScope(scope:string):Promise<void>;
  /** Removes the scope's snapshots whose key starts with ``prefix`` (a farm download). */
  deletePrefix(scope:string,prefix:string):Promise<void>;
+ /** Keys of the scope's live snapshots starting with ``prefix`` (e.g. the downloaded farm herds). */
+ listKeys(scope:string,prefix:string):Promise<string[]>;
 }
 
 /** Process memory: tests and the web preview (nothing is kept on disk there). */
@@ -55,6 +57,7 @@ export function createMemoryLocalCache(namespace:string,now:()=>number=Date.now)
   async saveSnapshot(scope,key,data){const text=JSON.stringify(data);if(text.length>MAX_SNAPSHOT_BYTES)return;rows.set(`${scope}\n${key}`,{data:text,updatedAt:now()});},
   async clearScope(scope){for(const key of [...rows.keys()])if(key.startsWith(`${scope}\n`))rows.delete(key);},
   async deletePrefix(scope,prefix){for(const key of [...rows.keys()])if(key.startsWith(`${scope}\n${prefix}`))rows.delete(key);},
+  async listKeys(scope,prefix){return [...rows.entries()].filter(([key,row])=>key.startsWith(`${scope}\n${prefix}`)&&now()-row.updatedAt<=SNAPSHOT_MAX_AGE_MS).map(([key])=>key.slice(scope.length+1));},
  };
 }
 

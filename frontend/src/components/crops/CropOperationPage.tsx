@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useOrganizationLocale } from "@/lib/locale";
+import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue } from "@/services/registrationOutbox";
 import { CropPageHeader } from "./CropPageHeader";
 import productionStyles from "./production.module.css";
 
@@ -332,7 +335,8 @@ const getErrorMessage = (error: unknown) => {
 };
 
 export function CropOperationPage({ kind }: { kind: OperationKind }) {
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
+  const { showToast } = useToast();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const config = Object.fromEntries(
@@ -562,7 +566,7 @@ export function CropOperationPage({ kind }: { kind: OperationKind }) {
 
     try {
       setSaving(true);
-      await cropService.createIrrigation({
+      const status = await registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "irrigation", {
         plantation: plantation.id,
         start_date: irrigationForm.start_date,
         end_date: irrigationForm.end_date || irrigationForm.start_date,
@@ -573,13 +577,14 @@ export function CropOperationPage({ kind }: { kind: OperationKind }) {
         operator: irrigationForm.operator,
         notes: irrigationForm.notes,
       });
+      if (status === "queued") showToast(t("dairy.worksheet.queueSaved"), "success");
 
       if (conclude) {
         router.push(`/home/plantacoes/${id}`);
         return;
       }
 
-      await fetchHistory();
+      if (status === "sent") await fetchHistory();
       setIrrigationForm({ start_date: "", end_date: "", irrigation_system: "", pump_equipment: "", hours_per_day: "", kwh_value: "", operator: "", notes: "" });
     } catch (error) {
       console.error("Erro ao salvar irrigação", error);

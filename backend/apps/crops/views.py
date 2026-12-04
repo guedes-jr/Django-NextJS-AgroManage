@@ -2,6 +2,7 @@ from decimal import Decimal
 from django.utils.translation import gettext as translate_message
 from common.operator_access import operator_scoped
 from common.permissions import OrganizationRolePermission
+from common.replay import ReplayableCreateMixin
 """
 ViewSets for the crops app.
 """
@@ -416,7 +417,7 @@ class PesticideApplicationViewSet(CropOperationFinanceMixin, viewsets.ModelViewS
 
 
 @operator_scoped
-class IrrigationViewSet(CropOperationFinanceMixin, viewsets.ModelViewSet):
+class IrrigationViewSet(ReplayableCreateMixin, CropOperationFinanceMixin, viewsets.ModelViewSet):
     serializer_class = IrrigationSerializer
     permission_classes = [OrganizationRolePermission]
     write_roles = {"admin", "manager", "operator"}

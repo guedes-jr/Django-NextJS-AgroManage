@@ -8,6 +8,8 @@ import { Plus, Search, Download, Eye, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue, REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
 import { financeError, financeService, FinanceTransaction, FinanceCategory, FinanceAccount, FinanceFilters } from "@/services/financeService";
 
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -19,7 +21,7 @@ const SEGMENT_OPTIONS = ["", "plantacoes", "suinos", "gado-de-corte", "pecuaria-
 const emptyLookups: Lookups = { farms: [], species: [], batches: [], plantations: [] };
 
 export function TransactionManager() {
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
 const statuses: Record<string, string> = { paid: "Pago", pending: "Pendente", overdue: "Atrasado", cancelled: "Cancelado" };
 
   const access = useOrganizationAccess();
@@ -52,6 +54,11 @@ const statuses: Record<string, string> = { paid: "Pago", pending: "Pendente", ov
   const [seriesId, setSeriesId] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  useEffect(() => {
+    const refresh = () => setRefresh(value => value + 1);
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, refresh);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -86,7 +93,14 @@ const statuses: Record<string, string> = { paid: "Pago", pending: "Pendente", ov
       if (modal === "new") {
         const { series_kind, series_count, ...values } = draft;
         const payload = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, ["bank_account", "farm", "species", "animal_batch", "planting_cycle"].includes(key) && !value ? null : value]));
-        if (series_kind === "single") await financeService.create({ ...payload, status: "pending" });
+        if (series_kind === "single") {
+          const result = await registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "finance", { ...payload, status: "pending" });
+          if (result === "queued") {
+            setModal(null);
+            showToast(t("dairy.worksheet.queueSaved"), "success");
+            return;
+          }
+        }
         else await financeService.series({ transaction: { ...payload, status: "pending" }, series_id: seriesId, kind: series_kind, count: Number(series_count) });
       } else if (modal === "pay" && selected) {
         await financeService.settle(selected.id, payment);

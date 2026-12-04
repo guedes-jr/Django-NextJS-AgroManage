@@ -91,6 +91,23 @@ cache can restore obsolete React code after refresh. Production PWA registration
 and caching remain enabled. Do not clear authentication storage or unrelated
 service workers/caches to troubleshoot this issue.
 
+The dairy milk worksheet can keep individual and total submissions in a local
+outbox. Open the worksheet online first to load the farm, date and animals. The
+outbox keeps the original command and request key per signed-in user and
+organization, sends through the normal API client while the workspace is open,
+and removes entries only after a matching server receipt. It retries on
+reconnection, when reopening the workspace online, and periodically. Rejected
+entries require review. The service worker does not cache API data.
+
+New individual cattle and group swine/poultry registrations use a separate local
+queue through the existing forms. Load farms while online before entering a
+registration offline. Group registration sends the selected farm explicitly.
+The workspace only retries once the API advertises registration sync support,
+and reconciles with its original key. Edits, deletions and other transactions
+need their own replay and conflict contracts before joining a queue.
+The cattle workspace also queues individual and lot weighings using the
+existing weighing request-key contract, which is already available in Mobile.
+
 ## Reproduction presentation
 
 Swine and cattle share ReproducaoLayout header, phase cards and phase tabs,

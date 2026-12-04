@@ -34,5 +34,9 @@ export function createOfflineCache(namespace:string):LocalCache{
   },
   async clearScope(scope){await (await localDatabase()).runAsync('DELETE FROM snapshots WHERE scope = ?',scope);},
   async deletePrefix(scope,prefix){await (await localDatabase()).runAsync("DELETE FROM snapshots WHERE scope = ? AND substr(key,1,?) = ?",scope,prefix.length,prefix);},
+  async listKeys(scope,prefix){
+   const rows=await (await localDatabase()).getAllAsync<{key:string}>("SELECT key FROM snapshots WHERE scope = ? AND substr(key,1,?) = ? AND format = ? AND updated_at >= ?",scope,prefix.length,prefix,format,Date.now()-SNAPSHOT_MAX_AGE_MS);
+   return rows.map(row=>row.key);
+  },
  };
 }

@@ -12,14 +12,20 @@
       img { width: 88px; height: 88px; border-radius: 20px; }
       h1 { margin: 20px 0 10px; font-size: 24px; }
       p { margin: 0 0 22px; color: #5a6b5e; line-height: 1.5; }
-      button { padding: 11px 18px; color: #fff; font: inherit; font-weight: 700; background: #176b3a; border: 0; border-radius: 9px; cursor: pointer; }
+      nav { display: grid; gap: 8px; margin-bottom: 16px; }
+      button, nav a { display: block; padding: 11px 18px; color: #fff; font: inherit; font-weight: 700; background: #176b3a; border: 0; border-radius: 9px; cursor: pointer; text-decoration: none; }
+      button { margin: auto; }
     </style>
   </head>
   <body>
     <main>
       <img src="/pwa-leaf-v2-192x192.png" alt="" />
       <h1>Você está sem conexão</h1>
-      <p>Reconecte-se à internet para continuar usando o Fazenda Mais.</p>
+      <p>Abra uma tela que você já usou neste aparelho com internet. Algumas informações só ficam disponíveis depois de carregadas.</p>
+      <nav aria-label="Telas com acesso offline">
+        <a href="/home/seguimento/pecuaria-leiteira/leite">Produção de leite</a>
+        <a href="/home/agenda">Agenda</a>
+      </nav>
       <button type="button" onclick="location.reload()">Tentar novamente</button>
     </main>
   </body>

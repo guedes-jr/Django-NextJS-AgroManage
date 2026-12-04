@@ -329,6 +329,11 @@ class CattleAnimalViewSet(AnimalViewSet):
 
     @action(detail=True, methods=["post"], url_path="register-vaccination")
     def register_vaccination(self, request, pk=None):
+        from .registration_replay import register_once
+
+        return register_once(request, f"cattle-vaccination:{pk}", lambda: self._register_vaccination(request, pk))
+
+    def _register_vaccination(self, request, pk):
         animal = self.get_object()
         data = CattleVaccinationInput(data=request.data)
         data.is_valid(raise_exception=True)

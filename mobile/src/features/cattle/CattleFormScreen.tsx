@@ -17,6 +17,7 @@ import { cattleFormMessages } from './formMessages';
 import { draftStore, useDraftScope, useLocalDraft } from '../drafts/useLocalDraft';
 import { notifyDrafts } from '../drafts/store';
 import { queueWeight } from '../offline/weightOutbox';
+import { queueAnimalRegistration } from '../offline/animalRegistrationOutbox';
 import { outboxMessages } from '../offline/outboxMessages';
 import { randomUUID } from 'expo-crypto';
 import { DraftNotice } from '../drafts/DraftScreens';
@@ -75,6 +76,8 @@ export function useMutationState(isDirty:boolean,isSubmitting:boolean,production
 }
 function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleAnimal;today:string;timezone:string}){
   const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();const f=cattleFormMessages[language];
+  const queueScope=useDraftScope();const offline=state.status==='signedIn'&&!!state.offline;
+  const [queued,setQueued]=useState(false);
   const finance=state.status==='signedIn'&&canSeeCattleValues(state.session.user);const t=cattleMessages[language];const w=workspaceMessages[language];
   const {control,setValue,handleSubmit,reset,getValues,formState:{isDirty,isSubmitting,errors}}=useForm<AnimalInput>({resolver:zodResolver(animalInputSchema(today)),defaultValues:{identifier:record?.identifier??'',name:record?.name??'',gender:record?.gender==='M'?'M':'F',category:(record?.category as AnimalInput['category'])??'Bezerro',birth_date:record?.birth_date??'',entry_date:record?record.entry_date??'':today,notes:record?.notes??'',breed_name_input:'',initial_weight_kg:'',origin:record?record.origin??'':'born',...(finance?{supplier:record?.supplier??'',...(!record?{purchase_value:''}:{})}:{})}});
   // Local draft only for a new animal on the selected farm; editing always starts from the server record.
@@ -89,10 +92,19 @@ function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleA
   useEffect(()=>{if(mutation.saved){if(created)router.replace({pathname:'/cattle/[production]/[id]',params:{production:route.production,id:created.id,kind:'animals'}});else if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]',params:{production:route.production}});}},[mutation.saved,created,router,route.production]);
   const persist=async(values:AnimalInput)=>{
     if(!record&&!farm){mutation.invalid();return;}
+    if(!record&&offline&&farm&&queueScope){
+      const saved=await mutation.execute(async()=>{
+        await queueAnimalRegistration(draftStore,queueScope,randomUUID(),route.production,farm,today,values);
+        notifyDrafts();
+        return true;
+      });
+      if(saved){setQueued(true);reset(values);await draft.discard();}
+      return;
+    }
     const result=await mutation.execute(()=>controller.saveCattleAnimal(values,route.production,record?.farm??farm?.id,record?.id));
     if(result){if(!record){setCreated(result);await draft.discard();}mutation.finish();void client.invalidateQueries({queryKey:['cattle']});void client.invalidateQueries({queryKey:['cattle-detail']});void client.invalidateQueries({queryKey:['cattle-history']});void client.invalidateQueries({queryKey:['cattle-overview']});}
   };
-  const disabled=isSubmitting||mutation.uncertain||mutation.saved||!draft.ready;
+  const disabled=isSubmitting||mutation.uncertain||mutation.saved||queued||!draft.ready||(offline&&(!!record||!queueScope));
   const origin=useWatch({control,name:'origin'});
   const input=(name:'identifier'|'name'|'birth_date'|'entry_date'|'notes'|'breed_name_input'|'initial_weight_kg'|'purchase_value'|'supplier',label:string,multiline=false)=> <View key={name} style={{gap:6}}><Text style={s.label}>{label}</Text><Controller control={control} name={name} render={({field})=><TextInput accessibilityLabel={label} value={field.value} onChangeText={field.onChange} onBlur={field.onBlur} ref={field.ref} editable={!disabled} multiline={multiline} autoCapitalize={name.includes('date')||name==='initial_weight_kg'||name==='purchase_value'?'none':'sentences'} keyboardType={name==='initial_weight_kg'||name==='purchase_value'?'decimal-pad':'default'} style={[s.input,multiline&&{minHeight:90,textAlignVertical:'top',paddingVertical:12},errors[name]&&{borderColor:'#9A3028'}]}/>} /></View>;
   return <AgendaShell title={record?f.edit:f.create} backLabel={w.back} onBack={mutation.back}><KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
@@ -108,7 +120,8 @@ function AnimalEditor({route,record,today,timezone}:{route:Route;record?:CattleA
     {finance&&origin==='purchased'&&<><Text style={s.muted}>{f.originHint}</Text>{!record&&input('purchase_value',f.paidValue)}{input('supplier',f.supplier)}</>}
     {input('notes',t.notes,true)}
     {!!mutation.message&&<Text accessibilityRole="alert" style={s.error}>{mutation.message}</Text>}
-    <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:f.save} disabled={disabled||(!record&&!farm)} onPress={()=>{void handleSubmit(persist,mutation.invalid)();}}/>
+    {queued&&<Text accessibilityRole="alert" style={s.body}>{outboxMessages[language].queued}</Text>}
+    <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:offline&&!record?outboxMessages[language].queue:f.save} disabled={disabled||(!record&&!farm)} onPress={()=>{void handleSubmit(persist,mutation.invalid)();}}/>
     {mutation.uncertain&&<AgendaButton label={f.reconcile} onPress={mutation.review}/>}
   </ScrollView></KeyboardAvoidingView></AgendaShell>;
 }

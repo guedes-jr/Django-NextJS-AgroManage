@@ -9,7 +9,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { isAxiosError } from 'axios';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
+import { randomUUID } from 'expo-crypto';
 import { AuthFailure } from '../../services/authApi';
+import { draftStore, useDraftScope } from '../drafts/useLocalDraft';
+import { notifyDrafts } from '../drafts/store';
+import { submitOrQueue } from '../offline/submitOrQueue';
+import { outboxMessages } from '../offline/outboxMessages';
 import { taskInputSchema, taskWriteAccess, taskStatuses, taskPriorities, daySchema, reminderChannels, zonedIso, zonedLocal, type AgendaTask, type ReminderChannel, type taskOptionsSchema, type TaskInput } from './contracts';
 import { agendaLabel, agendaMessages } from './messages';
 import { taskFormMessages } from './formMessages';
@@ -49,6 +54,8 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
   const t=agendaMessages[language];const f=taskFormMessages[language];
   const [error,setError]=useState('');const [uncertain,setUncertain]=useState(false);const [saved,setSaved]=useState(false);
   const saving=useRef(false);const mounted=useRef(true);
+  // New activity offline: queued with an Idempotency-Key kept across retries (sent once when online).
+  const key=useRef(randomUUID());const scope=useDraftScope();const offline=controller.isOffline();const o=outboxMessages[language];const [queued,setQueued]=useState(false);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const {control,handleSubmit,formState:{isDirty,isSubmitting,errors}}=useForm<TaskInput>({resolver:zodResolver(taskInputSchema),defaultValues:{
     farm:task?undefined:creationFarm?.id??null,title:task?.title??'',description:task?.description??'',due_date:task?.due_date??initialDate,
@@ -70,7 +77,7 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
       if(window.confirm(`${f.leaveTitle}\n${f.leaveBody}`))discard();
     }else Alert.alert(f.leaveTitle,f.leaveBody,[{text:f.stay,style:'cancel'},{text:f.discard,style:'destructive',onPress:()=>discard()}]);
   });
-  useEffect(()=>{if(saved)onBack();},[saved,onBack]);
+  useEffect(()=>{if(saved&&!queued)onBack();},[saved,queued,onBack]);
   const persist=async(input:TaskInput)=>{
     if(saving.current||uncertain||contextChanged||saved)return;
     let values=input;
@@ -80,7 +87,16 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
       values={...input,remind_at:remindAt,reminder_channels:reminderOn&&externalAllowed?channels:[]};
     }
     saving.current=true;setError('');
-    try{await controller.saveAgendaTask(access==='status'?{status:values.status}:values,task?.id,{farm:creationFarm?.id??null,taskFarm:task?.farm,assertCurrent});if(mounted.current)setSaved(true);}
+    try{
+      const context={farm:creationFarm?.id??null,taskFarm:task?.farm,assertCurrent};
+      if(task){await controller.saveAgendaTask(access==='status'?{status:values.status}:values,task.id,context);if(mounted.current)setSaved(true);return;}
+      const body={...taskInputSchema.parse(values),assigned_to:options.user_id};
+      const sent=await submitOrQueue({controller,store:draftStore,scope,route:{pathname:'/agenda',params:{},farm:creationFarm?{id:creationFarm.id,name:creationFarm.name}:null},
+        command:{key:key.current,path:'tasks/',params:{},body,label:values.title.slice(0,200),invalidate:['agenda','agenda-task']},
+        send:()=>controller.saveAgendaTask(values,undefined,context,key.current)});
+      if(sent.kind==='queued'){notifyDrafts();if(mounted.current){setQueued(true);setSaved(true);}return;}
+      if(mounted.current)setSaved(true);
+    }
     catch(error){if(mounted.current){const unknown=!(error instanceof AuthFailure)&&(!isAxiosError(error)||!error.response||error.response.status>=500);setUncertain(unknown);setError(unknown?f.uncertain:f.serverError);}}
     finally{saving.current=false;}
   };
@@ -102,7 +118,9 @@ function TaskEditor({task,options,access,initialDate,onBack}:{task?:AgendaTask;o
     </View>}
     {contextChanged&&<Text accessibilityRole="alert" style={s.error}>{t.contextChanged}</Text>}
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-    <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:f.save} disabled={isSubmitting||uncertain||saved||contextChanged} onPress={()=>{void handleSubmit(persist,()=>setError(f.invalid))();}}/>
+    {queued&&<><Text accessibilityRole="alert" style={s.title}>{o.queued}</Text><AgendaButton label={t.back} onPress={onBack}/></>}
+    {!task&&offline&&!queued&&<Text style={s.muted}>{o.offlineNote}</Text>}
+    {!queued&&<AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?f.saving:!task&&offline?o.queue:f.save} disabled={isSubmitting||uncertain||saved||contextChanged} onPress={()=>{void handleSubmit(persist,()=>setError(f.invalid))();}}/>}
     {uncertain&&<AgendaButton label={f.openAgenda} onPress={()=>router.push('/agenda')}/>}
   </ScrollView></KeyboardAvoidingView></AgendaShell>;
 }

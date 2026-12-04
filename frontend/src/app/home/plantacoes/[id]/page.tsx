@@ -14,6 +14,9 @@ import { Modal } from "@/components/ui/Modal";
 import { Badge } from "@/components/ui/Badge";
 import { PieChart, Pie, Cell, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from "recharts";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
+import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue } from "@/services/registrationOutbox";
 
 type PlantationDetail = Plantation & PlantationDashboard;
 type PlantingOperation = {
@@ -376,7 +379,8 @@ function ShortcutCard({
 }
 
 export default function PlantacaoDetailPage() {
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
+  const { showToast } = useToast();
 const pesticideTypeOptions = [
   { value: "insecticide", label: t("plantations.pesticide.insecticide") },
   { value: "herbicide", label: t("plantations.pesticide.herbicide") },
@@ -813,7 +817,7 @@ const irrigationSystemOptions = [
     if (!plantation || !irrigacaoForm.start_date || !irrigacaoForm.pump_equipment) return;
     try {
       setSavingIrrigacao(true);
-      await cropService.createIrrigation({
+      const status = await registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "irrigation", {
         plantation: plantation.id,
         start_date: irrigacaoForm.start_date,
         end_date: irrigacaoForm.end_date || irrigacaoForm.start_date,
@@ -825,6 +829,7 @@ const irrigationSystemOptions = [
       });
       setShowIrrigacao(false);
       setIrrigacaoForm({ start_date: "", end_date: "", irrigation_system: "", pump_equipment: "", hours_per_day: "", kwh_value: "", operator: "" });
+      if (status === "queued") { showToast(t("dairy.worksheet.queueSaved"), "success"); return; }
       const { data: r } = await cropService.listIrrigations({ plantation: plantation.id });
       setIrrigations(Array.isArray(r?.results) ? r.results : []);
       await refreshDashboard();

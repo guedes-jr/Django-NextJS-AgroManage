@@ -6,6 +6,7 @@ import { CalendarDays, List, ChevronLeft, ChevronRight, Download, ArrowUpRight, 
 import { organizationAgendaService, allAgendaEvents, type AgendaEvent, type AgendaPage, holidayService, type Holiday } from "@/services/organizationAgendaService";
 import { financeError, financeService, type NamedOption } from "@/services/financeService";
 import { AgendaTaskForm } from "@/components/agenda/AgendaTaskForm";
+import { REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
 import { getOrganizationAccess } from "@/services/organizationAccess";
 import { HolidayManager } from "@/components/agenda/HolidayManager";
 import styles from "./page.module.css";
@@ -35,6 +36,11 @@ export default function AgendaPageView() {
   const [taskForm,setTaskForm] = useState<{id?:string;date:string}|null>(null);
   const [canCreate,setCanCreate] = useState(false);
   const [selected,setSelected] = useState<AgendaEvent | null>(null);
+  useEffect(()=>{
+    const reload=()=>setRefresh(value=>value+1);
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED,reload);
+    return ()=>window.removeEventListener(REGISTRATION_OUTBOX_SYNCED,reload);
+  },[]);
   const {start:periodStart,end:periodEnd} = useMemo(()=>agendaRange(week,view),[week,view]);
   const dates = useMemo(()=>agendaDays(periodStart,periodEnd),[periodStart,periodEnd]);
   const cells = useMemo(()=>view === "month" ? agendaDays(monday(periodStart),add(monday(periodEnd),6)) : dates,[view,periodStart,periodEnd,dates]);

@@ -3,9 +3,8 @@ import {z} from 'zod';
 /**
  * Local drafts (P08.03–P08.10). A draft is user input that was never sent: it lives only on this device,
  * per API environment, user and organization, and is never queued for automatic sending.
- * Exception (plan section 10, pilot): an individual weighing the user explicitly saves "to send when
- * back online" becomes `pending` and is sent with its idempotency key after reconnection; a refusal
- * turns it into `conflict` and keeps it for review.
+ * A supported operation explicitly saved for later becomes `pending`. It is sent with its original
+ * idempotency key after reconnection; a definitive refusal becomes `conflict` and stays for review.
  */
 export const DRAFT_RETENTION_MS=30*24*60*60*1000;
 export const DRAFT_WARN_MS=5*24*60*60*1000;
@@ -13,7 +12,7 @@ export const MAX_DRAFT_BYTES=64*1024;
 export const MAX_DRAFTS_PER_SCOPE=50;
 
 /** Each feature owns a payload version; a draft saved by an older form version is not reapplied blindly. */
-export const draftFeatures={'cattle-animal':{version:1},'support-ticket':{version:1},'milk-worksheet':{version:1},'milk-record':{version:1},'daily-feeding':{version:1},'cattle-weighing':{version:1},'cattle-weight':{version:1},'field-inspection':{version:1},'milk-queued':{version:1},'feeding-queued':{version:1},'weighing-queued':{version:1},'command-queued':{version:1}} as const;
+export const draftFeatures={'cattle-animal':{version:1},'cattle-animal-queued':{version:1},'support-ticket':{version:1},'milk-worksheet':{version:1},'milk-record':{version:1},'daily-feeding':{version:1},'cattle-weighing':{version:1},'cattle-weight':{version:1},'field-inspection':{version:1},'milk-queued':{version:1},'feeding-queued':{version:1},'weighing-queued':{version:1},'command-queued':{version:1}} as const;
 export type DraftFeature=keyof typeof draftFeatures;
 
 export const draftRouteSchema=z.object({

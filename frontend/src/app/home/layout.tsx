@@ -14,6 +14,8 @@ import { ClientAnnouncementBanner } from "@/components/platform/ClientAnnounceme
 import { NotificationProvider } from "@/components/notifications";
 import CampaignAlertBanner from "@/components/notifications/CampaignAlertBanner";
 import { OrganizationLocaleProvider, useOrganizationLocale } from "@/lib/locale";
+import { isAxiosError } from "axios";
+import { DairyOutboxStatus } from "@/components/pwa/DairyOutboxStatus";
 
 export default function HomeLayout({
   children,
@@ -31,22 +33,30 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
   const [accessLoading,setAccessLoading] = useState(true);
   const [accessError,setAccessError] = useState(false);
   useEffect(() => {
+    if (!navigator.onLine || !("serviceWorker" in navigator)
+      || !["/home/agenda", "/home/seguimento/pecuaria-leiteira/leite"].includes(pathname)) return;
+    navigator.serviceWorker.controller?.postMessage({ kind: "prepare-offline-page", path: pathname });
+  }, [pathname]);
+  useEffect(() => {
     let active = true;
     const refresh = () => {
       getOrganizationAccess().then(value => {
         if (active) { setAccess(value); setAccessError(false); }
-      }).catch(() => {
+      }).catch(error => {
+        if (isAxiosError(error) && !error.response && !navigator.onLine) return;
         if (active) { setAccess(null); setAccessError(true); }
       }).finally(() => { if (active) setAccessLoading(false); });
     };
     refresh();
     const interval = window.setInterval(refresh, 60000);
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
     window.addEventListener(ACCESS_CHANGED_EVENT, refresh);
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
       window.removeEventListener(ACCESS_CHANGED_EVENT, refresh);
     };
   }, []);
@@ -103,6 +113,7 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
         <ClientAnnouncementBanner />
         <TopBar onMenuClick={openSidebar} isMenuOpen={isSidebarOpen} />
         <main className="workspace-content flex-grow-1 overflow-auto">
+          {!accessLoading && !accessError && <DairyOutboxStatus />}
           {!accessLoading && !accessError && <CampaignAlertBanner />}
           {!accessLoading && !accessError && <TrialBanner access={access} />}
           {accessLoading ? <p role="status">{t("layout.verifyingAccess")}</p> : accessError ? <div className="alert alert-danger" role="alert">{t("layout.permissionsError")}</div> : canAccessOrganizationPath(access,pathname) ? children : <div className="alert alert-info"><h1 className="h5">{t("layout.unauthorizedTitle")}</h1><p>{t("layout.unauthorizedDescription")}</p><Link href="/home" className="btn btn-success">{t("layout.backToDashboard")}</Link></div>}

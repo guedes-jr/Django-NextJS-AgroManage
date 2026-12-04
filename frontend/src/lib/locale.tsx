@@ -2,6 +2,9 @@
 
 import { translateMessage, type AppLanguage, type TranslationKey } from "./localeMessages";
 import apiClient, { setApiLanguage } from "@/services/api";
+import { isAxiosError } from "axios";
+import { dairyOutboxUser } from "@/services/dairyOutboxScope";
+import { pwaProfile, storePwaProfile } from "@/services/pwaOfflineRead";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export const organizationLanguages = [
@@ -14,6 +17,7 @@ export const organizationLanguages = [
 export type { AppLanguage, TranslationKey } from "./localeMessages";
 
 type LocaleContextValue = {
+  organizationId: string;
   language: AppLanguage;
   updateLanguage: (language: AppLanguage) => Promise<AppLanguage>;
   t: (key: TranslationKey, values?: Record<string, string | number>) => string;
@@ -27,6 +31,7 @@ function isAppLanguage(value: string): value is AppLanguage {
 
 export function OrganizationLocaleProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguage] = useState<AppLanguage>("pt-BR");
+  const [organizationId, setOrganizationId] = useState("");
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -38,25 +43,42 @@ export function OrganizationLocaleProvider({ children }: { children: React.React
     async function refreshLanguage() {
       if (document.visibilityState === "hidden") return;
       const version = ++requestVersion.current;
+      const identity = dairyOutboxUser(window.localStorage);
       try {
-        const { data } = await apiClient.get<{ language?: string }>("/organizations/me/", { signal: controller.signal });
+        const { data } = await apiClient.get<{ id?: string; language?: string }>("/organizations/me/", { signal: controller.signal });
         if (controller.signal.aborted || version !== requestVersion.current) return;
         if (!data.language || !isAppLanguage(data.language)) throw new Error("Unsupported organization language.");
+        if (data.id && identity && identity === dairyOutboxUser(window.localStorage)) {
+          storePwaProfile(window.localStorage, { id: data.id, language: data.language });
+        }
         setApiLanguage(data.language);
         setLanguage(data.language);
+        setOrganizationId(data.id ?? "");
         setLoaded(true);
         setLoadError(false);
-      } catch {
-        if (!controller.signal.aborted && version === requestVersion.current) setLoadError(true);
+      } catch (error) {
+        if (controller.signal.aborted || version !== requestVersion.current) return;
+        const cached = !navigator.onLine && isAxiosError(error) && !error.response ? pwaProfile(window.localStorage) : null;
+        if (cached && isAppLanguage(cached.language)) {
+          setApiLanguage(cached.language);
+          setLanguage(cached.language);
+          setOrganizationId(cached.id);
+          setLoaded(true);
+          setLoadError(false);
+          return;
+        }
+        setLoadError(true);
       }
     }
     void refreshLanguage();
     const onVisible = () => { void refreshLanguage(); };
     window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       controller.abort();
       window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [retry]);
@@ -78,10 +100,11 @@ export function OrganizationLocaleProvider({ children }: { children: React.React
   }, []);
 
   const value = useMemo<LocaleContextValue>(() => ({
+    organizationId,
     language,
     updateLanguage,
     t: (key, values) => translateMessage(language, key, values),
-  }), [language, updateLanguage]);
+  }), [organizationId, language, updateLanguage]);
 
   if (!loaded) {
     return <div className="app-workspace p-3" role={loadError ? "alert" : "status"}>

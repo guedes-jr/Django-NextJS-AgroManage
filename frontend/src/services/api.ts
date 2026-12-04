@@ -2,8 +2,17 @@
  * Axios API client with JWT interceptors.
  * Handles token refresh and error normalization.
  */
-import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
+import axios, { AxiosError, AxiosHeaders, CanceledError, InternalAxiosRequestConfig } from "axios";
 import { AuthTokens, ApiError } from "@/types";
+import { matchesDairyOutboxUser } from "./dairyOutboxScope";
+import { pwaReadKey, readPwaRead, storePwaRead } from "./pwaOfflineRead";
+
+declare module "axios" {
+  interface AxiosRequestConfig {
+    dairyQueueScope?: string;
+    pwaReadCacheKey?: string;
+  }
+}
 
 const computeBaseUrl = (): string => {
   const envUrl = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
@@ -64,11 +73,18 @@ apiClient.interceptors.request.use(
     let access: string | null = null;
     config.headers.set("Accept-Language", requestLanguage);
 
-    if (organizationOperatorMode && /\/(crops|livestock|inventory)\//.test(config.url || "") && ["post", "patch", "put"].includes(config.method || "")) {
+    const queuedRegistration = config.dairyQueueScope && config.headers.has("Idempotency-Key");
+    if (organizationOperatorMode && !queuedRegistration && /\/(crops|livestock|inventory)\//.test(config.url || "") && ["post", "patch", "put"].includes(config.method || "")) {
       config.data = operationalPayload(config.data);
     }
 
     if (typeof window !== "undefined") {
+      if ((config.method || "get").toLowerCase() === "get") {
+        config.pwaReadCacheKey = pwaReadKey(localStorage, apiClient.getUri(config)) ?? undefined;
+      }
+      if (config.dairyQueueScope && !matchesDairyOutboxUser(localStorage, config.dairyQueueScope)) {
+        throw new CanceledError("The workspace session changed.");
+      }
       access = localStorage.getItem("support_access_token") || localStorage.getItem("access_token");
 
       const isPublicRoute = 
@@ -135,9 +151,22 @@ const processQueue = (error: unknown, token: string | null = null) => {
 };
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const key = response.config.pwaReadCacheKey;
+    if (typeof window !== "undefined" && key && key === pwaReadKey(localStorage, apiClient.getUri(response.config))) {
+      storePwaRead(localStorage, key, response.data);
+    }
+    return response;
+  },
   async (error: AxiosError<ApiError>) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    if (typeof window !== "undefined" && !navigator.onLine && !error.response && !axios.isCancel(error) && originalRequest?.pwaReadCacheKey) {
+      const key = originalRequest.pwaReadCacheKey;
+      if (key === pwaReadKey(localStorage, apiClient.getUri(originalRequest))) {
+        const data = readPwaRead(localStorage, key);
+        if (data !== undefined) return { data, status: 200, statusText: "Offline", headers: new AxiosHeaders(), config: originalRequest };
+      }
+    }
 
     // Subscription suspended for non-payment: the only reachable screen is the payment page.
     // 402: a blocking stage (suspended, first access pending, free trial over) opens only its page.

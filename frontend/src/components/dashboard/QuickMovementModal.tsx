@@ -11,6 +11,9 @@ import {
 import { financeService, FinanceAccount, NamedOption } from "@/services/financeService";
 import { apiClient } from "@/services/api";
 import { useOrganizationLocale } from "@/lib/locale";
+import { useToast } from "@/components/ui/Toast";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { registerOrQueue } from "@/services/registrationOutbox";
 
 interface InventoryItem {
   id: string;
@@ -65,7 +68,8 @@ const DESTINATION_OPTIONS = [
 ];
 
 export function QuickMovementModal({ isOpen, onClose, item: initialItem, type: initialType }: QuickMovementModalProps) {
-  const { t } = useOrganizationLocale();
+  const { t, organizationId } = useOrganizationLocale();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [mainType, setMainType] = useState<"in" | "out">(initialType);
   const [subType, setSubType] = useState<string>("");
@@ -252,7 +256,11 @@ export function QuickMovementModal({ isOpen, onClose, item: initialItem, type: i
           payload.purchase_payment_method = purchasePaymentMethod;
         }
       }
-      await apiClient.post("/inventory/movimentacoes/", payload);
+      if (payload.purchase_payment_status === "paid") await apiClient.post("/inventory/movimentacoes/", payload);
+      else {
+        const status = await registerOrQueue(dairyOutboxScope(window.localStorage, organizationId), "stock", payload);
+        if (status === "queued") showToast(t("dairy.worksheet.queueSaved"), "success");
+      }
       onClose();
     } catch (err: unknown) {
       if (isAxiosError(err)) {

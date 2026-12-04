@@ -11,6 +11,9 @@ import { AnimalTechnicalSheetModal } from "@/components/animal/AnimalTechnicalSh
 import { BatchTechnicalSheetModal } from "@/components/animal/BatchTechnicalSheetModal";
 import { isAxiosError } from "axios";
 import { apiClient } from "@/services/api";
+import { registerOrQueue, REGISTRATION_OUTBOX_SYNCED } from "@/services/registrationOutbox";
+import { dairyOutboxScope } from "@/services/dairyOutboxScope";
+import { cattleService } from "@/services/cattleService";
 import { useToast } from "@/components/ui/Toast";
 import { useOrganizationLocale } from "@/lib/locale";
 import "./animais.css";
@@ -43,12 +46,14 @@ function KPIcon({ icon }: { icon: any }) {
 
 export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
   const { showToast } = useToast();
-  const { language, t } = useOrganizationLocale();
+  const { language, t, organizationId } = useOrganizationLocale();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"inventory" | "reports" | "history">("inventory");
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [registrationScope, setRegistrationScope] = useState<string | null>(null);
+  const [farms, setFarms] = useState<{ id: string; name: string }[]>([]);
   const [modalInitialData, setModalInitialData] = useState<{ categoria: string; sexo: string; isMatrixShortcut?: boolean; isSireShortcut?: boolean } | undefined>();
 
   // States for List and Edit/Delete
@@ -89,9 +94,18 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
 
   useEffect(() => {
     fetchAnimals();
+    window.addEventListener(REGISTRATION_OUTBOX_SYNCED, fetchAnimals);
+    return () => window.removeEventListener(REGISTRATION_OUTBOX_SYNCED, fetchAnimals);
   }, [species]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadFarms = () => { void cattleService.farms(controller.signal).then(setFarms).catch(() => undefined); };
+    loadFarms();
+    window.addEventListener("online", loadFarms);
+    return () => { controller.abort(); window.removeEventListener("online", loadFarms); };
+  }, [organizationId]);
 
-  const handleSaveAnimals = async (payload: any[]) => {
+  const handleSaveAnimals = async (payload: any[], farmId: string) => {
     try {
       const PHASE_LABELS: Record<string, string> = {
         creche: t("livestock.labor.sector.nursery"),
@@ -100,6 +114,7 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
       };
 
       const formattedPayload = payload.map(row => ({
+        farm_id: farmId,
         batch_code: row.numero,
         quantity: parseInt(row.quantidade, 10) || 1,
         name: row.nome || "",
@@ -123,14 +138,19 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
         .map(r => PHASE_LABELS[r.phase] || r.phase);
       const uniqueFases = [...new Set(fasesMensagem)];
 
-      console.log("Sending payload from SpeciesDashboard:", formattedPayload);
-      await apiClient.post("/livestock/batches/bulk_create_batches/", formattedPayload);
+      const status = await registerOrQueue(registrationScope, "group", formattedPayload);
+      if (status === "queued") {
+        showToast(t("dairy.worksheet.queueSaved"), "success", 15000);
+        setIsModalOpen(false);
+        return true;
+      }
       const successMsg = uniqueFases.length > 0
         ? t("livestock.registration.savedForPhases", { phases: uniqueFases.join(", ") })
         : t("livestock.registration.saved");
       showToast(successMsg, "success", 15000);
       await fetchAnimals();
       setIsModalOpen(false);
+      return true;
     } catch (err: any) {
       console.error("Error saving animals:", err);
       console.error("Full error object:", {
@@ -165,6 +185,7 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
       }
 
       showToast(errorMessage, "error", 15000);
+      return false;
     }
   };
 
@@ -188,6 +209,7 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
       else { categoria = "Pinto"; sexo = "Misto"; }
     }
 
+    setRegistrationScope(dairyOutboxScope(window.localStorage, organizationId));
     setModalInitialData({ categoria, sexo, isMatrixShortcut, isSireShortcut });
     setIsModalOpen(true);
   };
@@ -571,6 +593,7 @@ export function SpeciesDashboard({ species }: SpeciesDashboardProps) {
       )}
       <AnimalFormModal
         isOpen={isModalOpen}
+        farms={farms}
         onClose={() => setIsModalOpen(false)}
         type={species}
         onSave={handleSaveAnimals}

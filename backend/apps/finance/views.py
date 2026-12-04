@@ -21,6 +21,7 @@ from .serializers import (
     TransactionSerializer, SettlementSerializer, ReversalSerializer, SeriesSerializer, PaymentEventSerializer
 )
 from common.permissions import OrganizationRolePermission
+from common.replay import ReplayableCreateMixin
 
 class FinancialCategoryViewSet(viewsets.ModelViewSet):
     serializer_class = FinancialCategorySerializer
@@ -47,7 +48,7 @@ class BankAccountViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(organization=self.request.user.organization)
 
-class TransactionViewSet(viewsets.ModelViewSet):
+class TransactionViewSet(ReplayableCreateMixin, viewsets.ModelViewSet):
     serializer_class = TransactionSerializer
     permission_classes = [OrganizationRolePermission]
     write_roles = {"admin", "manager", "operator"}

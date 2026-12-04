@@ -80,3 +80,19 @@ test('offline vet lookup uses the last known state of the saved list',()=>{
  assert.deepEqual(offlineLookup(animals,id(8),'101'),{found:false});
  assert.deepEqual(offlineLookup(animals,client,'999'),{found:false});
 });
+
+test('offline exam picker answers from the downloaded herds',async()=>{
+ const {clinicAnimalsFromBundles}=await import('../src/features/clinic/offlineAnimals');
+ const farmA=id(1),farmB=id(2);
+ const bundle=(farm:string,dataset:string,rows:Record<string,unknown>[])=>({dataset:dataset as never,farm,updatedAt:1,rows,details:{},truncated:false});
+ const bundles=[
+  bundle(farmA,'herd:dairy:animals',[{id:id(3),identifier:'V-10',farm:farmA,farm_name:'Sede'},{id:id(4),identifier:'V-2',farm:farmA,farm_name:'Sede'}]),
+  bundle(farmB,'herd:beef:animals',[{id:id(5),identifier:'Nelore 7',farm:farmB,farm_name:'Retiro'}]),
+  bundle(farmA,'herd:dairy:batches',[{id:id(6),batch_code:'L1'}]),
+ ];
+ const query=(patch:Record<string,unknown>={})=>({kind:'health' as const,page:1,search:'',species:'',start:'',end:'',...patch});
+ assert.deepEqual(clinicAnimalsFromBundles(bundles,query()).results.map(a=>a.identifier),['Nelore 7','V-2','V-10']);
+ assert.deepEqual(clinicAnimalsFromBundles(bundles,query({farm:farmA,search:'v-1'})).results.map(a=>a.identifier),['V-10']);
+ assert.equal(clinicAnimalsFromBundles(bundles,query({animal:id(5)})).results[0]?.species,'bovinos');
+ assert.equal(clinicAnimalsFromBundles(bundles,query({species:'suinos'})).count,0);
+});

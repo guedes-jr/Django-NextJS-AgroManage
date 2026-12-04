@@ -16,6 +16,10 @@ import {DairyIcon} from './DairyIcon';
 import type {CattleAnimal} from './contracts';
 import {canReadCattleSales,canSellCattle} from './saleContracts';
 import {dairySaleCommandSchema,dairySaleReasons,dairySalesMessages,fill,parseSaleAmount,type DairySale,type DairySaleCommand,type DairySaleReason,type DairySalesPage} from './dairySales';
+import {draftStore,useDraftScope} from '../drafts/useLocalDraft';
+import {notifyDrafts} from '../drafts/store';
+import {submitOrQueue} from '../offline/submitOrQueue';
+import {outboxMessages} from '../offline/outboxMessages';
 
 const money=(v:number|string|null|undefined,language:string)=>v==null?'—':new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(Number(v));
 const day=(v:string,language:string)=>new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(`${v}T12:00:00Z`));
@@ -43,9 +47,9 @@ export function DairySalesScreen(){
   else Alert.alert(t.deleteTitle,body,[{text:t.cancel,style:'cancel'},{text:t.delete,style:'destructive',onPress:()=>void run()}]);
  };
  const header=<View style={ms.header}>
-  <ScreenIntro title={t.title} subtitle={farm?.name??t.subtitle} action={writable?<HeaderAction label={t.newSale} onPress={()=>router.push({pathname:'/cattle/[production]/dairy-sale',params:{production:'dairy'}})}/>:undefined}/>
+  <ScreenIntro title={t.title} subtitle={farm?.name??t.subtitle} action={state.status==='signedIn'&&canSellCattle(state.session.user)?<HeaderAction label={t.newSale} onPress={()=>router.push({pathname:'/cattle/[production]/dairy-sale',params:{production:'dairy'}})}/>:undefined}/>
   <MetricGrid columns={2} items={[{label:t.animals,value:totals?String(totals.animals):'—'},{label:t.total,value:money(totals?.value,language)},{label:t.average,value:money(totals?.average,language)},{label:t.month,value:money(totals?.month,language)}]}/>
-  {state.status==='signedIn'&&state.offline&&<Notice text={t.offline}/>}
+  {state.status==='signedIn'&&state.offline&&<Notice text={outboxMessages[language].offlineNote}/>}
   {!!message&&<Notice tone="success" text={message}/>}
   {!!error&&<Notice tone="danger" text={error}/>}
   <Text accessibilityRole="header" style={ui.title}>{t.history}{list.count!=null?` · ${list.count}`:''}</Text>
@@ -70,6 +74,7 @@ export function DairySalesScreen(){
 /** New sale: animals (several at once), date, buyer, reason, total value split evenly, note; review before sending. */
 export function DairySaleFormScreen(){
  const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();
+ const scope=useDraftScope();const [queued,setQueued]=useState(false);
  const t=dairySalesMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canSellCattle(state.session.user);
  const online=state.status==='signedIn'&&!state.offline;
@@ -92,10 +97,12 @@ export function DairySaleFormScreen(){
   setReview(command.data);
  }
  async function send(){
-  if(!review||lock.current||!online)return;
+  if(!review||lock.current||(!online&&!scope))return;
   lock.current=true;setBusy(true);setError('');
   try{
-   await controller.sellDairyAnimals(review);
+   const command={path:'livestock/cattle/dairy-sales/',key:review.request_key,params:{},body:review,label:t.newSale,invalidate:['dairy-sales','cattle-list','dairy-overview','cattle-sales']};
+   const outcome=await submitOrQueue({controller,store:draftStore,scope,command,route:{pathname:'/cattle/[production]/sales',params:{production:'dairy'},farm:farm?{id:farm.id,name:farm.name}:null},send:()=>controller.sendCommand(command)});
+   if(outcome.kind==='queued'){setQueued(true);notifyDrafts();}
    setSaved(true);
    for(const k of ['dairy-sales','cattle-list','dairy-overview','cattle-sales'])void client.invalidateQueries({queryKey:[k]});
   }catch(reason){
@@ -105,11 +112,11 @@ export function DairySaleFormScreen(){
   }finally{lock.current=false;setBusy(false);}
  }
  const back=()=>{if(busy)return;if(router.canGoBack())router.back();else router.replace({pathname:'/cattle/[production]/sales',params:{production:'dairy'}});};
- const disabled=busy||saved||!online;
+ const disabled=busy||saved||(!online&&!scope);
  return <WorkspaceShell active="dairy" title={t.newTitle} onBack={back}>{!allowed?<View style={ms.list}><EmptyState title={w.noAccess}/></View>:
   <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={ui.content}>
    <ScreenIntro title={t.newTitle} subtitle={farm?.name??t.newHint}/>
-   {saved?<><Notice tone="success" text={t.saved}/><AgendaButton label={t.back} variant="primary" onPress={back}/></>:review?<>
+   {saved?<><Notice tone="success" text={queued?outboxMessages[language].queued:t.saved}/><AgendaButton label={t.back} variant="primary" onPress={back}/></>:review?<>
     <Text accessibilityRole="header" style={ui.title}>{t.review}</Text>
     <View style={ui.card}>
      <Text style={ui.body}>{animals.map(row=>row.identifier).join(', ')}</Text>
@@ -135,7 +142,7 @@ export function DairySaleFormScreen(){
     <FormField label={t.notes}><TextInput value={notes} onChangeText={setNotes} maxLength={1500} editable={!disabled} multiline accessibilityLabel={t.notes} style={[ui.fieldControl,{minHeight:80,textAlignVertical:'top'}]}/></FormField>
     <AgendaButton label={t.review} variant="primary" disabled={disabled} onPress={prepare}/>
    </>}
-   {!online&&<Notice text={t.offline}/>}
+   {!online&&<Notice text={outboxMessages[language].offlineNote}/>}
    {!!error&&<Text style={ui.error} accessibilityRole="alert">{error}</Text>}
   </ScrollView></KeyboardAvoidingView>}
   {picking&&<PickerModal<CattleAnimal> title={t.chooseAnimals} language={language} onClose={()=>setPicking(false)} search={search} onSearch={setSearch} searchPlaceholder={t.animalsSearch} list={pick} keyExtractor={row=>row.id}

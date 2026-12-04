@@ -9,6 +9,23 @@ from django.db import models
 CATTLE_PURPOSES = [("unknown", "Não informado"), ("beef", "Corte"), ("dairy", "Leite"), ("dual", "Dupla finalidade")]
 
 
+class RegistrationReceipt(models.Model):
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    request_key = models.UUIDField()
+    fingerprint = models.CharField(max_length=64)
+    result = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "recorded_by", "request_key"],
+                name="livestock_unique_registration_command",
+            )
+        ]
+
+
 class CattlePasture(BaseModel):
     farm = models.ForeignKey("farms.Farm", on_delete=models.CASCADE, related_name="cattle_pastures")
     name = models.CharField(max_length=100)
