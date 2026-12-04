@@ -8,7 +8,6 @@
 .header p, .muted { margin: 2px 0 0; color: var(--muted-foreground); font-size: .8rem; line-height: 1.45; }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .actions :is(button, a) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.farm select { min-width: 180px; }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .kpis article { display: grid; gap: 3px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .kpis span { color: var(--muted-foreground); font-size: .74rem; }

@@ -10,7 +10,6 @@ import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {useQuery} from '@tanstack/react-query';
 import {z} from 'zod';
 import {useAuth} from '../auth/AuthProvider';
-import {useWorkspace} from '../workspace/WorkspaceProvider';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
 import {workspaceMessages} from '../workspace/messages';
 import {AgendaButton,StatusPill,styles as s} from '../agenda/ui';
@@ -23,8 +22,9 @@ import {canReadCattle} from '../cattle/contracts';
 import {formatMilkVolume,milkCents} from '../cattle/milkTrendContracts';
 import {tankMessages} from './tankMessages';
 import type {MilkTank,TankQuery} from './tankContracts';
+import { useDairyFarm } from './useDairyFarm';
 export function TankListScreen(){
- const {state,controller,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=tankMessages[language],w=workspaceMessages[language];
+ const {state,controller,language}=useAuth(),farm=useDairyFarm(),router=useRouter(),t=tankMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canReadCattle(state.session.user),[status,setStatus]=useState<TankQuery['status']>('active');
  const list=useInfinitePages<MilkTank>({queryKey:['milk-tanks','infinite',farm?.id,status],enabled:allowed,fetchPage:(page,signal)=>controller.milkTanks({farm:farm?.id,status,page},signal)}),{refetch}=list;
  useFocusEffect(useCallback(()=>{if(allowed)void refetch();},[allowed,refetch]));

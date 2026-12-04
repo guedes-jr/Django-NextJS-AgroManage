@@ -11,7 +11,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../auth/AuthProvider';
-import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { workspaceMessages } from '../workspace/messages';
 import { organizationDay } from '../workspace/contracts';
 import { canCreateCattle } from '../cattle/contracts';
@@ -25,10 +24,11 @@ import { dairyWorksheetCopy } from './DairyWorksheetScreen';
 import { draftStore, useDraftScope, useLocalDraft } from '../drafts/useLocalDraft';
 import { DraftNotice } from '../drafts/DraftScreens';
 import { textDraft } from '../drafts/contracts';
+import { useDairyFarm } from './useDairyFarm';
 const milkDraftSchema=textDraft({liters:z.string().max(20),discarded_liters:z.string().max(20),discard_reason:z.string().max(500),notes:z.string().max(5000),session:z.enum(['morning','afternoon','evening']).nullable()});
 const routeSchema=z.object({mode:z.enum(['individual','total']),id:z.uuid().optional(),date:z.iso.date(),animal:z.uuid().optional(),farm:z.uuid().optional(),session:z.enum(['morning','afternoon','evening']).optional()}).refine(v=>v.mode==='individual'?!!v.animal:!!v.farm);
 export function MilkFormScreen(){
- const instanceId=useId();const params=useLocalSearchParams();const route=routeSchema.safeParse(params);const {state,controller,language}=useAuth();const {farm}=useWorkspace();const [creationFarm]=useState(farm);const w=workspaceMessages[language],t=milkMessages[language];const router=useRouter();
+ const instanceId=useId();const params=useLocalSearchParams();const route=routeSchema.safeParse(params);const {state,controller,language}=useAuth();const farm=useDairyFarm();const [creationFarm]=useState(farm);const w=workspaceMessages[language],t=milkMessages[language];const router=useRouter();
  const allowed=route.success&&state.status==='signedIn'&&canCreateCattle(state.session.user);
  const query=useQuery({queryKey:['milk-form',instanceId,params.mode,params.id,params.animal,params.farm,params.date],enabled:allowed,staleTime:0,gcTime:0,refetchOnMount:'always',refetchOnReconnect:false,networkMode:'always',queryFn:async({signal})=>{
   if(!route.success)throw new Error('invalid route');const v=route.data;const options=await controller.agendaOptions(signal);const today=organizationDay(options.timezone);

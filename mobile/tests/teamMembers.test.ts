@@ -62,5 +62,5 @@ test('member activity requests only user audit entries and keeps the fields disp
   return {config,data:{results:[{...event,extra_data:{role:'admin'}}]},status:200,statusText:'OK',headers:{}};
  };
  const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
- assert.deepEqual(await api.memberActivity({access:'a',refresh:'r'},'pt-BR',3),[event]);
+ assert.deepEqual(await api.memberActivity({access:'a'},'pt-BR',3),[event]);
 });

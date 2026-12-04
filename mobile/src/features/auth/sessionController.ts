@@ -369,6 +369,7 @@ export class SessionController {
     if(this.state.status!=='signedIn'||!canReadAgenda(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
     return this.workspaceRead(tokens=>this.api.farms(tokens,this.language,page,signal),['farms',[page]]);
   }
+  organizationFarm(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.organizationFarm(tokens,this.language,signal),['organization-farm',[]]);}
   searchEntities(query:SearchQuery,signal?:AbortSignal){
     if(this.state.status!=='signedIn'||!canSearch(this.state.session.user,query.kind))return Promise.reject(new AuthFailure('unsupported'));
     return this.workspaceRead(tokens=>this.api.searchEntities(tokens,this.language,query,signal));

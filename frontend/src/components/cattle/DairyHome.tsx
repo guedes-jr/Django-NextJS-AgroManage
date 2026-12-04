@@ -356,7 +356,6 @@ const shortcuts: Array<{
       <section className={shared.summaryPanel} aria-labelledby="dairy-daily-title" aria-busy={loading}>
         <div className={shared.sectionHeading}>
           <h2 id="dairy-daily-title">{t("workspace.dailySummary")}</h2>
-          <small className={base.summaryScope}>{t("dairy.home.allFarms")}</small>
         </div>
         <div className={shared.metricsGrid}>
           {dailyMetrics.map(({label, value, icon: Icon, tone}) => (
@@ -382,7 +381,6 @@ const shortcuts: Array<{
             <span>{t("workspace.dairyHerdOverview")}</span>
             <h2 id="dairy-summary-title">{t("workspace.summaryDairyFarming")}</h2>
           </div>
-          <small className={base.summaryScope}>{t("dairy.home.allFarms")}</small>
         </div>
 
         <div className={shared.metricsGrid} aria-busy={loading}>

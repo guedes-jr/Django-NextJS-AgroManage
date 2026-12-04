@@ -34,7 +34,7 @@ export function DairyFeedingWorkspace() {
   const {t, language, organizationId} = useOrganizationLocale();
   const manager = !!access && ['admin', 'manager'].includes(access.role);
   const [farm, setFarm] = useState('');
-  const [farms, setFarms] = useState<{id: string; name: string}[]>([]);
+  const [farmName, setFarmName] = useState('');
   const [date, setDate] = useState(milkToday);
   const [start, setStart] = useState(milkToday);
   const [category, setCategory] = useState<string[]>(['cows']);
@@ -85,10 +85,10 @@ export function DairyFeedingWorkspace() {
   useEffect(() => {
     if (!manager) return;
     const controller = new AbortController();
-    cattleService.farms(controller.signal).then(rows => {
+    // The organization is the farm (no subdivisions): feeding is always recorded on it.
+    cattleService.organizationFarm(controller.signal).then(row => {
       if (controller.signal.aborted) return;
-      setFarms(rows);
-      setFarm(current => rows.some(row => row.id === current) ? current : rows[0]?.id ?? '');
+      setFarm(row.id); setFarmName(row.name);
     })
       .catch(err => { if (!controller.signal.aborted) setError(cattleError(err, language)); });
     return () => controller.abort();
@@ -226,7 +226,7 @@ export function DairyFeedingWorkspace() {
       const pdf = new jsPDF({orientation: 'landscape'});
       pdf.text(t('dairy.feeding.title'), 14, 16);
       pdf.setFontSize(10);
-      pdf.text(`${farms.find(row => row.id === farm)?.name ?? ''} · ${filters.start ? day(filters.start) : '—'} / ${filters.end ? day(filters.end) : '—'}`, 14, 23);
+      pdf.text(`${farmName} · ${filters.start ? day(filters.start) : '—'} / ${filters.end ? day(filters.end) : '—'}`, 14, 23);
       pdf.text(`${t('dairy.feeding.periodTotal')} ${number(totals.total_kg)} kg · ${money(totals.cost_total)}`, 14, 29);
       const activeFilters = [
         filters.categories && categoryLabel([filters.categories]), filters.situation && situationLabel([filters.situation]),
@@ -285,16 +285,13 @@ export function DairyFeedingWorkspace() {
     {error && <p className="alert alert-danger" role="alert">{error}</p>}
     {success && <p className="alert alert-success" role="status">{success}</p>}
     {pending && <div className="alert alert-warning"><p>{t('dairy.worksheet.uncertain')}</p><div className={styles.actions}><button className="btn btn-outline-dark btn-sm" disabled={saving} onClick={checkReceipt}>{t('dairy.worksheet.checkReceipt')}</button><button className="btn btn-outline-dark btn-sm" disabled={saving} onClick={() => execute(pending)}>{t('dairy.worksheet.sameRequest')}</button></div></div>}
-    {!farm && <p role="status">{t('dairy.worksheet.chooseFarm')}</p>}
+    {!farm && <p role="status">{t('workspace.loading')}</p>}
     <section className={styles.panel}>
       <h2 className={styles.bar}><Wheat size={14}/>{t('dairy.feeding.entry')}</h2>
       <div className={styles.body}>
         <div className={styles.dates}>
           <label className={styles.field}>{t('dairy.worksheet.periodStart')} <input required type="date" className="form-control form-control-sm" max={date} value={start} disabled={!canWrite || !!groups.length} onChange={event => {setStart(event.target.value); setSelected({}); setPage(1);}}/></label>
           <label className={styles.field}>{t('dairy.worksheet.periodEnd')} <input required type="date" className="form-control form-control-sm" min={start} max={milkToday()} value={date} disabled={!canWrite || !!groups.length} onChange={event => {setDate(event.target.value); setPage(1);}}/></label>
-          {farms.length > 1 && <label className={styles.field}>{t('dairy.home.farm')}<select className="form-select form-select-sm" value={farm} disabled={dirty || locked || selecting || !!cancelTarget || exporting} onChange={event => {
-            setCatalog(null); setHistory(null); setPage(1); setHistoryPage(1); setError(''); setSuccess(''); setFarm(event.target.value);
-          }}>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
         </div>
         {groups.map((group, index) => <div className={styles.staged} key={index}><div><strong>{group.name} · {t('dairy.worksheet.heads', {count: group.animals.length})}</strong>
           <small>{group.feeds.map(feed => `${products.find(product => product.id === feed.item)?.name ?? '—'} · ${number(quantity(feed, group.animals.length))} kg`).join(' / ')}</small></div>

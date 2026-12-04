@@ -29,8 +29,8 @@ const SERIES = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
 
 export function DairyReports() {
   const { t, language } = useOrganizationLocale();
-  const [farms, setFarms] = useState<{ id: string; name: string }[]>([]);
-  const [farm, setFarm] = useState("");
+  // The organization is the farm (no subdivisions): reports always cover the whole operation.
+  const [farmName, setFarmName] = useState("");
   const [tab, setTab] = useState<DairyReportTab>("resumo");
   const [period, setPeriod] = useState<DairyReportPeriod>("90");
   const [search, setSearch] = useState("");
@@ -42,8 +42,8 @@ export function DairyReports() {
   const [revision, setRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const body = useRef<HTMLDivElement>(null);
-  const query = useMemo(() => ({ tab, farm, period, search, filter, order, page, revision, language }),
-    [tab, farm, period, search, filter, order, page, revision, language]);
+  const query = useMemo(() => ({ tab, period, search, filter, order, page, revision, language }),
+    [tab, period, search, filter, order, page, revision, language]);
   const [settledQuery, setSettledQuery] = useState<typeof query | null>(null);
   const loading = settledQuery !== query;
   const canExport = !loading && data?.tab === tab;
@@ -53,16 +53,16 @@ export function DairyReports() {
 
   useEffect(() => {
     const controller = new AbortController();
-    cattleService.farms(controller.signal).then(rows => { if (!controller.signal.aborted) setFarms(rows); }).catch(() => undefined);
+    cattleService.organizationFarm(controller.signal).then(row => { if (!controller.signal.aborted) setFarmName(row.name); }).catch(() => undefined);
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    const { tab, farm, period, search, page, filter, order, language } = query;
+    const { tab, period, search, page, filter, order, language } = query;
     const timer = window.setTimeout(() => {
       setError("");
-      service.get(tab, { farm: farm || undefined, period, ...(tab === "vacas" || tab === "rebanho" ? { search, page } : {}), ...(tab === "vacas" ? { filter, order } : {}) }, controller.signal)
+      service.get(tab, { period, ...(tab === "vacas" || tab === "rebanho" ? { search, page } : {}), ...(tab === "vacas" ? { filter, order } : {}) }, controller.signal)
         .then(result => { if (!controller.signal.aborted) setData(result); })
         .catch(err => { if (!controller.signal.aborted) { setData(null); setError(cattleError(err, language)); } })
         .finally(() => { if (!controller.signal.aborted) setSettledQuery(query); });
@@ -71,7 +71,6 @@ export function DairyReports() {
   }, [query]);
 
   const header = data?.header;
-  const farmName = farm ? farms.find(row => row.id === farm)?.name ?? "" : t("dairy.home.allFarms");
 
   async function exportPdf() {
     const report = body.current;
@@ -120,7 +119,6 @@ export function DairyReports() {
     <header className={styles.header}>
       <div className={styles.title}><span className={styles.icon}><BarChart3 size={21} /></span><div><h1>{t("dairyReport.title")}</h1><p>{t("dairyReport.subtitle")}</p></div></div>
       <div className={styles.actions}>
-        <label className={styles.field}>{t("dairy.home.farm")}<select className="form-select" value={farm} onChange={event => { setFarm(event.target.value); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!canExport || exporting} onClick={() => void exportPdf()}><FileText size={15} />PDF</button>
         <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!canExport} onClick={exportExcel}><FileSpreadsheet size={15} />{t("dairyReport.excel")}</button>
       </div>
@@ -143,14 +141,14 @@ export function DairyReports() {
 
     {error && <div className="alert alert-danger" role="alert">{t("dairyReport.failed")} {error} <button type="button" className="btn btn-sm btn-outline-danger ms-2" onClick={() => setRevision(value => value + 1)}>{t("dairyReport.retry")}</button></div>}
     <div ref={body} className={styles.body} aria-busy={loading}>
-      {loading && !data ? <p className={styles.muted} role="status">{t("workspace.loading")}</p> : data && data.tab === tab && <ReportContext.Provider value={{ t, language, period, farm, farmName, page, setPage, search, setSearch, filter, setFilter, order, setOrder, loading, reload: () => setRevision(value => value + 1) }}><TabContent tab={tab} report={data} /></ReportContext.Provider>}
+      {loading && !data ? <p className={styles.muted} role="status">{t("workspace.loading")}</p> : data && data.tab === tab && <ReportContext.Provider value={{ t, language, period, farmName, page, setPage, search, setSearch, filter, setFilter, order, setOrder, loading, reload: () => setRevision(value => value + 1) }}><TabContent tab={tab} report={data} /></ReportContext.Provider>}
     </div>
   </div>;
 }
 
 type Report = DairyReport;
 type Ctx = {
-  t: ReturnType<typeof useOrganizationLocale>["t"]; language: ReturnType<typeof useOrganizationLocale>["language"]; period: DairyReportPeriod; farm: string; farmName: string;
+  t: ReturnType<typeof useOrganizationLocale>["t"]; language: ReturnType<typeof useOrganizationLocale>["language"]; period: DairyReportPeriod; farmName: string;
   page: number; setPage: Dispatch<SetStateAction<number>>; search: string; setSearch: (value: string) => void;
   filter: string; setFilter: (value: string) => void; order: string; setOrder: (value: string) => void; loading: boolean; reload: () => void;
 };
@@ -336,14 +334,14 @@ function Indicadores({ report }: { report: DairyReport }) {
 }
 
 function Custo({ report }: { report: DairyReport }) {
-  const { t, language, n, money, farm, farmName, reload } = useReport();
+  const { t, language, n, money, farmName, reload } = useReport();
   const [values, setValues] = useState<DairyMilkCosts>(() => (report.monthly_costs as DairyMilkCosts) ?? { labor: "0", energy: "0", veterinary: "0", maintenance: "0", other: "0" });
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState("");
   const rows = (report.rows ?? []) as { key: string; value: string; per_liter: string | null }[];
   async function save() {
     setSaving(true); setSaved("");
-    try { await service.saveCosts({ ...values, farm: farm || null }); setSaved(t("dairyReport.cost.saved")); reload(); }
+    try { await service.saveCosts({ ...values, farm: null }); setSaved(t("dairyReport.cost.saved")); reload(); }
     catch (err) { setSaved(cattleError(err, language)); }
     finally { setSaving(false); }
   }

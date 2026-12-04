@@ -81,7 +81,7 @@ import {batchPayload,transferInput,transferPreviewSchema,cattleOverviewSchema,ty
 import { milkSummarySchema,milkQuerySchema,milkCowPageSchema,milkRecordPageSchema,milkTotalPageSchema,milkRecordSchema,milkTotalSchema,milkCommandSchema,milkPayload,isPeriodMilkTotal,type MilkQuery,type MilkCommand,type MilkValues } from '../features/milk/contracts';
 import { dairyFeedingCatalog,dairyFeedingCatalogQuerySchema,dairyFeedingCancellationSchema,dairyFeedingCommandSchema,dairyFeedingHistoryPage,dairyFeedingHistoryQuerySchema,validateDairyFeedingWriteReceipt,type DairyFeedingCatalogQuery,type DairyFeedHistoryFilters,type DairyFeedingWrite } from '../features/milk/dairyFeedingContracts';
 import { cattleQuerySchema, productionSchema, ensureCattleScope, animalPageSchema, batchPageSchema, animalSchema, batchSchema, historyPageSchema, animalPayload, type AnimalInput, type WeightInput, type CattleQuery, type CattleKind, type Production } from '../features/cattle/contracts';
-import { farmsSchema, profileSchema, parseSearch, searchQuerySchema, type SearchQuery } from '../features/workspace/contracts';
+import { farmSchema, farmsSchema, profileSchema, parseSearch, searchQuerySchema, type SearchQuery } from '../features/workspace/contracts';
 import {organizationContactSchema, type OrganizationContactDraft} from '../features/workspace/contracts';
 import {userContactsSchema, type UserContact} from '../features/auth/contactContracts';
 import { checklistSchema } from '../features/onboarding/gettingStartedContracts';
@@ -1119,6 +1119,8 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       await http.delete(`organizations/contacts/${encodeURIComponent(id)}/`, options(language, tokens.access));
     },
     async profile(tokens:Tokens,language:Language,signal?:AbortSignal){return profileSchema.parse((await http.get('auth/me/',{...options(language,tokens.access),signal})).data);},
+    /** The organization's own farm: dairy has no subdivisions and always records on it. */
+    async organizationFarm(tokens:Tokens,language:Language,signal?:AbortSignal){return farmSchema.parse((await http.get('farms/organization/',{...options(language,tokens.access),signal})).data);},
     async farms(tokens:Tokens,language:Language,page:number,signal?:AbortSignal){return farmsSchema.parse((await http.get('farms/',{...options(language,tokens.access),params:{page:z.number().int().min(1).parse(page),page_size:25},signal})).data);},
     async searchEntities(tokens:Tokens,language:Language,query:SearchQuery,signal?:AbortSignal){
       const parsed=searchQuerySchema.parse(query);

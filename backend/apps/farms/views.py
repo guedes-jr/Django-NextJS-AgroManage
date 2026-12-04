@@ -36,6 +36,18 @@ class FarmViewSet(viewsets.ModelViewSet):
             raise serializers.ValidationError({"organization": translate_message("Usuário sem organização vinculada.")})
         serializer.save(organization=organization)
 
+    @action(detail=False, methods=["get"], url_path="organization")
+    def organization_farm(self, request):
+        """The organization's own farm: segments without subdivisions (dairy) always use it.
+
+        The oldest active farm wins; an organization without any farm gets one named after it."""
+        organization = getattr(request.user, "organization", None)
+        if not organization:
+            raise serializers.ValidationError({"organization": translate_message("Usuário sem organização vinculada.")})
+        farms = Farm.objects.filter(organization=organization).order_by("-is_active", "created_at")
+        farm = farms.first() or Farm.objects.create(organization=organization, name=organization.name[:255])
+        return Response(FarmSerializer(farm, context={"request": request}).data)
+
 
 @operator_scoped
 class SectorViewSet(viewsets.ModelViewSet):

@@ -6,7 +6,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../auth/AuthProvider';
-import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { workspaceMessages } from '../workspace/messages';
 import { organizationDay } from '../workspace/contracts';
 import { AgendaButton, Busy, StatusPill, styles as s } from '../agenda/ui';
@@ -20,6 +19,7 @@ import { milkCalendarDate,isPeriodMilkTotal,milkKinds,type MilkQuery,type MilkCo
 import { milkMessages } from './messages';
 import { MilkPeriodDetails } from './MilkPeriodDetails';
 import { dairyReferenceDate } from '../cattle/dairyOverviewContracts';
+import { useDairyFarm } from './useDairyFarm';
 const denied=(error:unknown)=>isAxiosError(error)&&[401,403,404].includes(error.response?.status??0);
 export function MilkScreen(){
  const params=useLocalSearchParams<{date?:string;pending?:string}>();
@@ -37,7 +37,7 @@ export function MilkScreen(){
  return <MilkContents key={`${initialDate??'default'}:${pendingOnly}`} today={today} initialDate={initialDate??today} initialPendingOnly={pendingOnly} readOnly={options.data.read_only||state.status!=='signedIn'||options.data.user_id!==state.session.user.id}/>;
 }
 function MilkContents({today,initialDate,initialPendingOnly,readOnly}:{today:string;initialDate:string;initialPendingOnly:boolean;readOnly:boolean}){
- const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const t=milkMessages[language],w=workspaceMessages[language];
+ const {state,controller,language}=useAuth();const farm=useDairyFarm();const router=useRouter();const t=milkMessages[language],w=workspaceMessages[language];
  const [date,setDate]=useState(initialDate),[kind,setKind]=useState<MilkQuery['kind']>('cows'),[search,setSearch]=useState(''),[details,setDetails]=useState(false);
  const summary=useQuery({queryKey:['milk-summary',date,farm?.id],queryFn:({signal})=>controller.milkSummary(date,farm?.id,signal)});
  const [pendingOnly,setPendingOnly]=useState(initialPendingOnly);
@@ -78,19 +78,18 @@ function MilkContents({today,initialDate,initialPendingOnly,readOnly}:{today:str
   <View style={ms.wrap}><Shortcut label={tankMessages[language].open} icon={<HomeIcon name="box" size={18} color={colors.primary}/>} onPress={()=>router.push('/milk/tanks')}/></View>
   <Segmented value={kind} onChange={selectMode} options={milkKinds.map(value=>({value,label:t[value]}))}/>
   {kind==='cows'&&<AgendaButton label={t.pendingEntry} selected={pendingOnly} onPress={()=>setPendingOnly(value=>!value)}/>}
-  {kind!=='totals'?<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>:writable&&<Notice text={farm?t.modeHint:t.selectFarm}/>}
-  {writable&&kind==='totals'&&!farm&&<Shortcut label={w.farms} onPress={()=>router.push('/farms')}/>}
+  {kind!=='totals'?<SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>:writable&&!!farm&&<Notice text={t.modeHint}/>}
   {list.isError&&!!list.rows.length&&<ErrorState message={t.stale} language={language} onRetry={()=>void refreshList()}/>}
  </View>;
  const render=({item}:{item:MilkCow|MilkRecord|MilkTotal})=>{
   if('entry_status' in item){const pending=item.entry_status==='pending';const canOpen=writable&&item.entry_status!=='total'&&!busy;
-   return <ListRow meta={item.farm_name} title={`${item.identifier}${item.name?` · ${item.name}`:''}`} value={item.liters==null?undefined:`${number(item.liters)} L`} status={{label:pending?t.pendingEntry:t[item.entry_status],tone:pending?'warning':item.entry_status==='total'?'info':'success'}} leading={<IconTile tone={pending?'warning':'brand'}><DairyIcon name="cow" size={20} color={pending?colors.warning:colors.primary}/></IconTile>} accessibilityLabel={canOpen?`${t.newIndividual}: ${item.identifier}`:undefined} onPress={canOpen?()=>{
+   return <ListRow title={`${item.identifier}${item.name?` · ${item.name}`:''}`} value={item.liters==null?undefined:`${number(item.liters)} L`} status={{label:pending?t.pendingEntry:t[item.entry_status],tone:pending?'warning':item.entry_status==='total'?'info':'success'}} leading={<IconTile tone={pending?'warning':'brand'}><DairyIcon name="cow" size={20} color={pending?colors.warning:colors.primary}/></IconTile>} accessibilityLabel={canOpen?`${t.newIndividual}: ${item.identifier}`:undefined} onPress={canOpen?()=>{
     const params={animal:item.id,farm:item.farm,date};
     if(canUseWorksheet&&(pending||editable)) router.push({pathname:'/milk/worksheet',params});
     else router.push({pathname:'/milk/form',params:{...params,mode:'individual'}});
    }:undefined}/>;}
   if('animal' in item){const canEdit=editable&&!busy;
-   return <ListRow meta={`${t[item.session]} · ${item.farm_name}`} title={item.identifier} value={`${number(item.liters)} L`} valueCaption={Number(item.discarded_liters)>0?`${unitless(t.discarded)}: ${number(item.discarded_liters)} L`:undefined} accessibilityLabel={canEdit?`${t.edit}: ${item.identifier}`:undefined} onPress={canEdit?()=>router.push({pathname:'/milk/form',params:{mode:'individual',id:item.id,date:item.date,animal:item.animal,session:item.session,...(farm?{farm:farm.id}:{})}}):undefined}/>;}
+   return <ListRow meta={t[item.session]} title={item.identifier} value={`${number(item.liters)} L`} valueCaption={Number(item.discarded_liters)>0?`${unitless(t.discarded)}: ${number(item.discarded_liters)} L`:undefined} accessibilityLabel={canEdit?`${t.edit}: ${item.identifier}`:undefined} onPress={canEdit?()=>router.push({pathname:'/milk/form',params:{mode:'individual',id:item.id,date:item.date,animal:item.animal,session:item.session,...(farm?{farm:farm.id}:{})}}):undefined}/>;}
   const period=isPeriodMilkTotal(item),canEdit=editable&&!period&&!busy;
   return <ListRow meta={period?undefined:milkCalendarDate(item.date,language)} title={item.farm_name} value={`${number(item.liters)} L`} valueCaption={Number(item.discarded_liters)>0?`${unitless(t.discarded)}: ${number(item.discarded_liters)} L`:undefined} status={{label:t.total,tone:'info'}} extra={period?<MilkPeriodDetails record={item}/>:undefined} accessibilityLabel={canEdit?`${t.edit}: ${item.farm_name}`:undefined} onPress={canEdit?()=>router.push({pathname:'/milk/form',params:{mode:'total',id:item.id,date:item.date,farm:item.farm}}):undefined}/>;
  };

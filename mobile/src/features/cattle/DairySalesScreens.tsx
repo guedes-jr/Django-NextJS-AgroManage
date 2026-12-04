@@ -5,7 +5,6 @@ import {useQueryClient} from '@tanstack/react-query';
 import {isAxiosError} from 'axios';
 import {randomUUID} from 'expo-crypto';
 import {useAuth} from '../auth/AuthProvider';
-import {useWorkspace} from '../workspace/WorkspaceProvider';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
 import {workspaceMessages} from '../workspace/messages';
 import {AgendaButton,FormField,styles as ui} from '../agenda/ui';
@@ -20,6 +19,7 @@ import {draftStore,useDraftScope} from '../drafts/useLocalDraft';
 import {notifyDrafts} from '../drafts/store';
 import {submitOrQueue} from '../offline/submitOrQueue';
 import {outboxMessages} from '../offline/outboxMessages';
+import { useDairyFarm } from '../milk/useDairyFarm';
 
 const money=(v:number|string|null|undefined,language:string)=>v==null?'—':new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(Number(v));
 const day=(v:string,language:string)=>new Intl.DateTimeFormat(language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(`${v}T12:00:00Z`));
@@ -27,7 +27,7 @@ const flat=(v:unknown):string[]=>typeof v==='string'?[v]:Array.isArray(v)?v.flat
 
 /** Pecuária leiteira › Vendas de animais: indicators, new sale and history (same API as the web). */
 export function DairySalesScreen(){
- const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();
+ const {state,controller,language}=useAuth();const farm=useDairyFarm();const router=useRouter();const client=useQueryClient();
  const t=dairySalesMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canReadCattleSales(state.session.user);
  const writable=state.status==='signedIn'&&canSellCattle(state.session.user)&&!state.offline;
@@ -73,7 +73,7 @@ export function DairySalesScreen(){
 
 /** New sale: animals (several at once), date, buyer, reason, total value split evenly, note; review before sending. */
 export function DairySaleFormScreen(){
- const {state,controller,language}=useAuth();const {farm}=useWorkspace();const router=useRouter();const client=useQueryClient();
+ const {state,controller,language}=useAuth();const farm=useDairyFarm();const router=useRouter();const client=useQueryClient();
  const scope=useDraftScope();const [queued,setQueued]=useState(false);
  const t=dairySalesMessages[language],w=workspaceMessages[language];
  const allowed=state.status==='signedIn'&&canSellCattle(state.session.user);

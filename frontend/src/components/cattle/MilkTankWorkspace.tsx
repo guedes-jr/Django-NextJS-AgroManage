@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Coins, Cylinder, FileText, Milk, RefreshCw, Trash2, Truck } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
-import { cattleService, cattleError, type Page } from "@/services/cattleService";
+import { cattleError, type Page } from "@/services/cattleService";
 import { milkTankService as service, type MilkTank, type TankMovement, type TankQuality, type AvailableMilk, type MilkDeliveryFilters, type MilkDeliveryPage } from "@/services/milkTankService";
 import { milkToday, milkNumber as formatMilkNumber } from "@/services/milkProductionService";
 import { CattleForm, type CattleFormSpec, type CattleField } from "./CattleForm";
@@ -27,8 +27,6 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
   const manager = !!access && ["admin", "manager"].includes(access.role);
   const canWrite = !!access && !access.read_only;
   const [tanks, setTanks] = useState<MilkTank[]>([]);
-  const [farms, setFarms] = useState<{ id: string; name: string }[]>([]);
-  const [farm, setFarm] = useState("");
   const [tankId, setTankId] = useState(initialTank);
   // "deliveries" is the prototype's main view; movements and quality keep the existing tank tools.
   const [view, setView] = useState<"deliveries" | "tank" | "quality">(initialTab === "quality" ? "quality" : initialTab === "movements" ? "tank" : "deliveries");
@@ -47,10 +45,8 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [form, setForm] = useState<CattleFormSpec | null>(null);
-  // One farm = one milk tank: choosing the farm chooses its tank.
-  const tankOf = (farmId: string) => (tanks.find(row => row.farm === farmId && row.is_active) ?? tanks.find(row => row.farm === farmId))?.id ?? "";
   const selected = tanks.find(tank => tank.id === tankId);
-  const scoped = tanks.filter(tank => (!farm || tank.farm === farm) && (!tankId || tank.id === tankId));
+  const scoped = tanks.filter(tank => !tankId || tank.id === tankId);
   const active = scoped.filter(tank => tank.is_active);
   const balance = scoped.reduce((value, tank) => value + Number(tank.balance_liters), 0);
   const capacity = active.reduce((value, tank) => value + Number(tank.capacity_liters), 0);
@@ -61,15 +57,16 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       setLoading(true); setError("");
-      Promise.all([service.tanks(controller.signal), cattleService.farms(controller.signal),
-        tab === "movements" ? service.movements({ ...(farm ? { farm } : {}), ...(tankId ? { tank: tankId } : {}), ...(kind ? { kind } : {}), page }, controller.signal) : Promise.resolve(null),
-        tab === "quality" ? service.quality({ ...(farm ? { farm } : {}), ...(tankId ? { tank: tankId } : {}), page }, controller.signal) : Promise.resolve(null)])
-        .then(([tanks, farms, records, quality]) => { if (!controller.signal.aborted) { setTanks(tanks); setFarms(farms); setRecords(records); setQuality(quality); } })
+      // The organization is the farm (no subdivisions) and has one milk tank: it is selected automatically.
+      Promise.all([service.tanks(controller.signal),
+        tab === "movements" ? service.movements({ ...(tankId ? { tank: tankId } : {}), ...(kind ? { kind } : {}), page }, controller.signal) : Promise.resolve(null),
+        tab === "quality" ? service.quality({ ...(tankId ? { tank: tankId } : {}), page }, controller.signal) : Promise.resolve(null)])
+        .then(([tanks, records, quality]) => { if (!controller.signal.aborted) { setTanks(tanks); setTankId(current => current || ((tanks.find(row => row.is_active) ?? tanks[0])?.id ?? "")); setRecords(records); setQuality(quality); } })
         .catch(error => { if (!controller.signal.aborted) setError(cattleError(error, language)); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 100);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [farm, tankId, tab, kind, page, revision, language]);
+  }, [tankId, tab, kind, page, revision, language]);
   useEffect(() => {
     if (!tankId || !sourceDate) return;
     const controller = new AbortController();
@@ -84,9 +81,9 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
   }, [tankId, sourceDate, revision, language]);
   function editTank(tank: MilkTank) {
     // The farm's tank is created with the farm: only its name, capacity and notes are adjusted here.
-    setForm({ title: t("workspace.editMilkTank"), description: t("workspace.theBalanceStartsEmptyAndChangesOnlyThroughIntakesCollections"), initial: { farm: tank.farm, name: tank.name, capacity_liters: tank.capacity_liters, notes: tank.notes || "" }, fields: [
-      { name: "farm", label: t("dairy.home.farm"), type: "select", required: true, readOnly: true, options: farms.map(farm => ({ value: farm.id, label: farm.name })) }, { name: "name", label: t("workspace.nameIdentification"), required: true, maxLength: 100 }, numeric("capacity_liters", t("workspace.tankCapacity")), notes
-    ], save: async values => { const { farm: _farm, ...changes } = clean(values); void _farm; const result = await service.saveTank(changes, tank.id); setTankId(result.id); setFarm(result.farm); setAvailable(null); } });
+    setForm({ title: t("workspace.editMilkTank"), description: t("workspace.theBalanceStartsEmptyAndChangesOnlyThroughIntakesCollections"), initial: { name: tank.name, capacity_liters: tank.capacity_liters, notes: tank.notes || "" }, fields: [
+      { name: "name", label: t("workspace.nameIdentification"), required: true, maxLength: 100 }, numeric("capacity_liters", t("workspace.tankCapacity")), notes
+    ], save: async values => { const result = await service.saveTank(clean(values), tank.id); setTankId(result.id); setAvailable(null); } });
   }
   function receive() {
     if (!selected || !available) return;
@@ -121,7 +118,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     setExporting(true);
     try {
       const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-      const filters = { ...deliveries.filters, farm: farm || undefined };
+      const filters = deliveries.filters;
       let pageNumber = 1;
       let result = await service.deliveries(filters, pageNumber, undefined, 100);
       const rows = [...result.results];
@@ -131,7 +128,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
       const pdf = new jsPDF({ orientation: "landscape" });
       pdf.text(t("workspace.milkTank"), 14, 16);
       pdf.setFontSize(10);
-      pdf.text(`${farm ? farms.find(row => row.id === farm)?.name ?? "" : t("dairy.home.allFarms")} · ${filters.start ? day(filters.start) : "—"} / ${filters.end ? day(filters.end) : "—"}${filters.buyer ? ` · ${filters.buyer}` : ""}`, 14, 23);
+      pdf.text(`${filters.start ? day(filters.start) : "—"} / ${filters.end ? day(filters.end) : "—"}${filters.buyer ? ` · ${filters.buyer}` : ""}`, 14, 23);
       pdf.text(`${t("tank.delivery.periodTotal")} ${milkNumber(totals.sold)} L · ${t("tank.delivery.discarded")} ${milkNumber(totals.discarded)} L${manager ? ` · ${money(totals.value ?? 0)}` : ""}`, 14, 29);
       autoTable(pdf, { startY: 34, head: [[t("tank.delivery.date"), t("tank.delivery.destination"), t("tank.delivery.sold"), t("tank.delivery.discarded"), ...(manager ? [t("tank.delivery.priceShort"), t("tank.delivery.saleValue")] : []), t("tank.delivery.stock")]],
         body: rows.map(row => [day(row.date), row.buyer, milkNumber(row.liters), milkNumber(row.discarded_liters), ...(manager ? [row.unit_price == null ? "—" : Number(row.unit_price).toLocaleString(language, { minimumFractionDigits: 2 }), row.amount == null ? "—" : money(row.amount)] : []), row.balance_after == null ? "—" : milkNumber(row.balance_after)]) });
@@ -140,7 +137,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     finally { setExporting(false); }
   }
   const totals = deliveries.page?.totals;
-  const stock = tanks.filter(row => row.is_active && (!farm || row.farm === farm)).reduce((sum, row) => sum + Number(row.balance_liters), 0);
+  const stock = tanks.filter(row => row.is_active).reduce((sum, row) => sum + Number(row.balance_liters), 0);
   const kpi = (value: number | string) => `${Number(value).toLocaleString(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} L`;
   const count = tab === "movements" ? records?.count : quality?.count;
   const next = tab === "movements" ? records?.next : quality?.next;
@@ -148,7 +145,6 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     <header className={tank.header}>
       <div className={tank.brand}>
         <div className={tank.title}><span className={tank.icon}><Cylinder size={21} /></span><div><h1>{t("workspace.milkTank")}</h1><p>{t("tank.delivery.subtitle")}</p></div></div>
-        <label className={`${tank.field} ${tank.farm}`}>{t("dairy.home.farm")}<select className="form-select" value={farm} onChange={event => { setFarm(event.target.value); setTankId(event.target.value ? tankOf(event.target.value) : ""); setAvailable(null); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
       </div>
       <div className={tank.actions}>
         <button className="btn btn-outline-secondary btn-sm" disabled={exporting || !totals?.count} onClick={() => void exportPdf()} aria-label={t("swine.exportPdf")}><FileText size={15} />PDF</button>
@@ -166,19 +162,19 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
         <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => { setView(value); setPage(1); }}>{label}</button>)}
     </nav>
     <div hidden={view !== "deliveries"} className={tank.page}>
-      <MilkDeliveries farm={farm} tanks={tanks} manager={manager} canWrite={canWrite} onChanged={() => setRevision(value => value + 1)} onTotals={(page, filters) => setDeliveries({ page, filters })} />
+      <MilkDeliveries tanks={tanks} manager={manager} canWrite={canWrite} onChanged={() => setRevision(value => value + 1)} onTotals={(page, filters) => setDeliveries({ page, filters })} />
     </div>
     {view !== "deliveries" && <>
-    <section className={styles.panel}><div className={styles.toolbar}><label className={styles.field}>{t("dairy.home.farm")}<select className="form-select form-select-sm" value={farm} onChange={event => { setFarm(event.target.value); setTankId(event.target.value ? tankOf(event.target.value) : ""); setAvailable(null); setSourceError(""); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>
+    <section className={styles.panel}>
       <div className={styles.metrics}>{[[t("workspace.storedMilk"), `${milkNumber(balance)} L`], [t("workspace.activeCapacity"), `${milkNumber(capacity)} L`], [t("workspace.availableSpace"), `${milkNumber(Math.max(0, capacity-balance))} L`]].map(([label,value]) => <article key={label} className={styles.metric}><span>{label}</span><strong>{loading ? "…" : value}</strong></article>)}</div>
-      {selected ? <><p className="small mt-3">{selected.name} · {selected.farm_name} · {milkNumber(selected.balance_liters)} de {milkNumber(selected.capacity_liters)} L {selected.notes && `· ${selected.notes}`}</p><div className={styles.actions}><button className="btn btn-success btn-sm" disabled={!ready} onClick={() => withdraw(true)}>{t("poultryReproduction.registerCollection")}</button><button className="btn btn-outline-success btn-sm" disabled={!ready} onClick={analyze}>{t("workspace.recordQuality")}</button><button className="btn btn-outline-danger btn-sm" disabled={!ready} onClick={() => withdraw(false)}>{t("workspace.recordDiscard")}</button>{manager && canWrite && <button className="btn btn-outline-secondary btn-sm" onClick={() => editTank(selected)}>{t("workspace.editTank")}</button>}</div></> : <p className={styles.muted}>{t("workspace.selectATankToRecordMovementsAndQualityResults")}</p>}
+      {selected ? <><p className="small mt-3">{selected.name} · {milkNumber(selected.balance_liters)} de {milkNumber(selected.capacity_liters)} L {selected.notes && `· ${selected.notes}`}</p><div className={styles.actions}><button className="btn btn-success btn-sm" disabled={!ready} onClick={() => withdraw(true)}>{t("poultryReproduction.registerCollection")}</button><button className="btn btn-outline-success btn-sm" disabled={!ready} onClick={analyze}>{t("workspace.recordQuality")}</button><button className="btn btn-outline-danger btn-sm" disabled={!ready} onClick={() => withdraw(false)}>{t("workspace.recordDiscard")}</button>{manager && canWrite && <button className="btn btn-outline-secondary btn-sm" onClick={() => editTank(selected)}>{t("workspace.editTank")}</button>}</div></> : <p className={styles.muted}>{t("workspace.selectATankToRecordMovementsAndQualityResults")}</p>}
       {!loading && !tanks.length && !error && <p>{t("workspace.noTanksRegisteredRegisterATankToBeginProductionIntakes")}</p>}
     </section>
     {error && <div className="alert alert-danger" role="alert">{error}</div>}
     {selected && <section className={styles.panel}><h2>{t("workspace.receiveProductionInTank")}</h2><p className={styles.muted}>{t("workspace.productionIsRecordedInMilkAndReceivedHereWithoutDuplicating")}</p><div className={styles.toolbar}><label className={styles.field}>{t("inventory.feed.productionDate")}<input type="date" className="form-control form-control-sm" max={milkToday()} value={sourceDate} onChange={event => { setSourceDate(event.target.value); setAvailable(null); }}/></label><div>{sourceLoading ? t("workspace.checkingProduction") : available && <>{t("workspace.usable")} <strong>{milkNumber(available.produced_usable)} L</strong>  {t("workspace.alreadyAllocated")} <strong>{milkNumber(available.allocated)} L</strong>  {t("workspace.available")} <strong>{milkNumber(available.available)} L</strong></>}</div><button className="btn btn-success btn-sm" disabled={!sourceReady} onClick={receive}>{t("workspace.receiveProduction")}</button></div>{sourceError && <p className="alert alert-danger" role="alert">{sourceError}</p>}<Link className="small" href="/home/seguimento/pecuaria-leiteira/leite">{t("workspace.openMilkProductionEntry")}</Link></section>}
     <section className={styles.panel}><div className={styles.toolbar}><h2 className="h6 m-0">{tab === "movements" ? t("workspace.movementsAndCollections") : t("workspace.quality")}</h2>{tab === "movements" && <label className={styles.field}>{t("plantations.labor.workerType")}<select className="form-select form-select-sm" value={kind} onChange={event => { setKind(event.target.value); setPage(1); }}><option value="">{t("inventory.alerts.allTypes")}</option>{Object.entries(kinds).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select></label>}</div>
       {loading ? <p role="status">{t("workspace.loadingTankAndHistory")}</p> : !error && <div className="table-responsive"><table className={styles.table}><thead><tr>{(tab === "movements" ? ["Data / tanque", t("workspace.entry"), t("workspace.volume"), t("workspace.details"), t("reproduction.responsible"), ...(manager ? [t("lotReport.actions")] : [])] : ["Data / tanque", t("workspace.sample"), t("workspace.temperature"), t("workspace.fatProtein"), "CCS / CBT", t("workspace.antibiotics"), t("reproduction.responsible")]).map(label => <th key={label}>{label}</th>)}</tr></thead><tbody>
-        {tab === "movements" ? records?.results.map(row => <tr key={row.id}><td>{day(row.date)}<small>{row.tank_name} · {row.farm_name}</small></td><td>{kinds[row.kind]}{row.cancelled_at && <small className="text-danger">{t("workspace.cancelledLabel")} {row.cancellation_reason}</small>}</td><td>{milkNumber(row.liters)} L</td><td>{row.buyer || row.reason || "—"}<small>{[row.driver,row.vehicle,row.document,row.notes].filter(Boolean).join(" · ")}</small>{manager && row.amount && <small>{t("workspace.recordedAmount")} {Number(row.amount).toLocaleString(language,{style:"currency",currency:"BRL"})}</small>}{manager && row.receivable && <Link className="small" href="/home/financeiro">{t("workspace.financialReceivable")}</Link>}</td><td>{row.recorded_by}</td>{manager && <td>{canWrite && !row.cancelled_at && <button className="btn btn-outline-danger btn-sm" onClick={() => cancel(row)}>{t("workspace.cancelEntry")}</button>}</td>}</tr>) : quality?.results.map(row => <tr key={row.id}><td>{day(row.date)}<small>{row.tank_name} · {row.farm_name}</small></td><td>{row.sample || "—"}<small>{row.notes}</small></td><td>{milkNumber(row.temperature_c)} °C</td><td>{milkNumber(row.fat_percent)}% / {milkNumber(row.protein_percent)}%</td><td>{row.scc == null ? "—" : row.scc.toLocaleString(language)}  {t("workspace.cellsMl")}<small>{row.tbc == null ? "—" : row.tbc.toLocaleString(language)} UFC/mL</small></td><td><span className={row.antibiotics === "positive" ? "text-danger fw-bold" : ""}>{antibioticLabels[row.antibiotics]}</span></td><td>{row.recorded_by}</td></tr>)}
+        {tab === "movements" ? records?.results.map(row => <tr key={row.id}><td>{day(row.date)}<small>{row.tank_name}</small></td><td>{kinds[row.kind]}{row.cancelled_at && <small className="text-danger">{t("workspace.cancelledLabel")} {row.cancellation_reason}</small>}</td><td>{milkNumber(row.liters)} L</td><td>{row.buyer || row.reason || "—"}<small>{[row.driver,row.vehicle,row.document,row.notes].filter(Boolean).join(" · ")}</small>{manager && row.amount && <small>{t("workspace.recordedAmount")} {Number(row.amount).toLocaleString(language,{style:"currency",currency:"BRL"})}</small>}{manager && row.receivable && <Link className="small" href="/home/financeiro">{t("workspace.financialReceivable")}</Link>}</td><td>{row.recorded_by}</td>{manager && <td>{canWrite && !row.cancelled_at && <button className="btn btn-outline-danger btn-sm" onClick={() => cancel(row)}>{t("workspace.cancelEntry")}</button>}</td>}</tr>) : quality?.results.map(row => <tr key={row.id}><td>{day(row.date)}<small>{row.tank_name}</small></td><td>{row.sample || "—"}<small>{row.notes}</small></td><td>{milkNumber(row.temperature_c)} °C</td><td>{milkNumber(row.fat_percent)}% / {milkNumber(row.protein_percent)}%</td><td>{row.scc == null ? "—" : row.scc.toLocaleString(language)}  {t("workspace.cellsMl")}<small>{row.tbc == null ? "—" : row.tbc.toLocaleString(language)} UFC/mL</small></td><td><span className={row.antibiotics === "positive" ? "text-danger fw-bold" : ""}>{antibioticLabels[row.antibiotics]}</span></td><td>{row.recorded_by}</td></tr>)}
         {!count && <tr><td colSpan={7}>{t("workspace.noRecordsMatchThisFilter")}</td></tr>}
       </tbody></table></div>}
       <div className={styles.pagination}><span>{t("workspace.countRecordsPagePage", { count: count || 0, page })}</span><button className="btn btn-outline-secondary btn-sm" disabled={loading || page === 1 || !!error} onClick={() => setPage(value => value-1)}>{t("notifications.previous")}</button><button className="btn btn-outline-secondary btn-sm" disabled={loading || !next || !!error} onClick={() => setPage(value => value+1)}>{t("notifications.next")}</button></div>

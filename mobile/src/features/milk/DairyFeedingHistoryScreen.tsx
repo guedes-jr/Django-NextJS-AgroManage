@@ -1,20 +1,20 @@
 import { useCallback, useRef, useState } from 'react';
 import { Alert, FlatList, Platform, RefreshControl, Text, TextInput, View } from 'react-native';
 import { colors } from '../../theme/tokens';
-import { BottomSheet, EmptyState, ErrorState, HeaderAction, InfoList, Notice, ScreenIntro, Shortcut, SkeletonList, mobileStyles as ms } from '../../components/mobile';
+import { BottomSheet, EmptyState, ErrorState, HeaderAction, InfoList, Notice, ScreenIntro, SkeletonList, mobileStyles as ms } from '../../components/mobile';
 import { useFocusEffect, useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { isAxiosError } from 'axios';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
-import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { workspaceMessages } from '../workspace/messages';
 import { AgendaButton, FormField, StatusPill, styles as s } from '../agenda/ui';
 import { AgendaShell } from '../workspace/AppShell';
 import { DairyFeedingSaveUnconfirmed, authError } from '../../services/authApi';
 import { canReadDairyFeeding, canWriteDairyFeeding, dairyFeedingCategories, dairyFeedingSituations, dairyFeedHistoryFiltersSchema, type DairyFeedHistoryFilters, dairyFeedingCancellationSchema, dairyFeedingHistoryQuerySchema, type DairyFeedingWrite } from './dairyFeedingContracts';
 import { dairyFeedingFormMessages, dairyFeedingLayoutMessages, dairyFeedingMessages } from './dairyFeedingMessages';
+import { useDairyFarm } from './useDairyFarm';
 
 const routeSchema = z.object({ farm: z.uuid().optional() });
 
@@ -30,7 +30,7 @@ export function DairyFeedingHistoryScreen() {
   const params = useLocalSearchParams<{ farm?: string }>();
   const route = routeSchema.safeParse(params);
   const { state, controller, language } = useAuth();
-  const { farm } = useWorkspace();
+  const farm = useDairyFarm();
   const router = useRouter();
   const client = useQueryClient();
   const t = dairyFeedingMessages[language];
@@ -47,7 +47,7 @@ export function DairyFeedingHistoryScreen() {
   const [paging, setPaging] = useState({ farm: '', page: 1 });
   const farmId = farm?.id;
   const page = paging.farm === farmId ? paging.page : 1;
-  const routeFarmChanged = route.success && !!route.data.farm && route.data.farm !== farmId;
+  const routeFarmChanged = route.success && !!route.data.farm && !!farmId && route.data.farm !== farmId;
   const allowed = route.success && state.status === 'signedIn' && canReadDairyFeeding(state.session.user) && !routeFarmChanged;
   const writable = allowed && state.status === 'signedIn' && canWriteDairyFeeding(state.session.user);
   const [cancelTarget, setCancelTarget] = useState<{ source: string; index: number; name: string } | null>(null);
@@ -173,8 +173,6 @@ export function DairyFeedingHistoryScreen() {
           <View style={ms.header}>
             <ScreenIntro title={t.history} subtitle={farm?.name} action={writable && farmId ? <HeaderAction label={f.openForm} onPress={() => { if (!busy && !pending && !query.isFetching) router.push({ pathname: '/milk/group-feeding', params: { farm: farmId } }); }} /> : undefined} />
             {!allowed && <EmptyState title={routeFarmChanged ? t.contextChanged : w.noAccess} />}
-            {allowed && !farmId && <Notice tone="info" text={t.selectFarm} />}
-            {allowed && !farmId && <Shortcut label={w.farms} onPress={() => router.push('/farms')} />}
             {allowed && farmId && <AgendaButton label={labels.filter} onPress={() => {
               setFilterDraft(filters);setProductSearch('');setFilterOpen(true);
             }} disabled={busy || !!pending} />}

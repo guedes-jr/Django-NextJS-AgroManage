@@ -34,8 +34,6 @@ export function DairySales() {
   const canWrite = manager && !access?.read_only;
   const money = (value: string | number | null | undefined) => value == null ? "—" : Number(value).toLocaleString(language, { style: "currency", currency: "BRL" });
   const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(language);
-  const [farms, setFarms] = useState<{ id: string; name: string }[]>([]);
-  const [farm, setFarm] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DairySalesPage | null>(null);
@@ -51,22 +49,15 @@ export function DairySales() {
   useEffect(() => {
     if (!manager) return;
     const controller = new AbortController();
-    cattleService.farms(controller.signal).then(rows => { if (!controller.signal.aborted) setFarms(rows); }).catch(() => undefined);
-    return () => controller.abort();
-  }, [manager]);
-
-  useEffect(() => {
-    if (!manager) return;
-    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true); setError("");
-      service.list({ ...(farm ? { farm } : {}), search: search.trim(), page, page_size: PAGE_SIZE }, controller.signal)
+      service.list({ search: search.trim(), page, page_size: PAGE_SIZE }, controller.signal)
         .then(result => { if (!controller.signal.aborted) setData(result); })
         .catch(err => { if (!controller.signal.aborted) { setData(null); setError(cattleError(err, language)); } })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [manager, farm, search, page, revision, language]);
+  }, [manager, search, page, revision, language]);
 
   async function remove() {
     if (!deleting || busy) return;
@@ -91,18 +82,18 @@ export function DairySales() {
       const rows: DairySale[] = [];
       let pageNumber = 1, more = true, totals = data.totals;
       while (more) {
-        const result = await service.list({ ...(farm ? { farm } : {}), search: search.trim(), page: pageNumber, page_size: 100 });
+        const result = await service.list({ search: search.trim(), page: pageNumber, page_size: 100 });
         rows.push(...result.results); totals = result.totals; more = !!result.next; pageNumber += 1;
       }
       const pdf = new jsPDF({ orientation: "landscape" });
       pdf.text(t("dairySales.pdfTitle"), 14, 16);
       pdf.setFontSize(10);
-      pdf.text(`${farm ? farms.find(row => row.id === farm)?.name ?? "" : t("dairySales.allFarms")}${search.trim() ? ` · ${search.trim()}` : ""}`, 14, 23);
+      if (search.trim()) pdf.text(search.trim(), 14, 23);
       pdf.text(`${t("dairySales.kpi.animals")}: ${totals.animals} · ${t("dairySales.kpi.total")}: ${money(totals.value)} · ${t("dairySales.kpi.average")}: ${money(totals.average)}`, 14, 29);
       autoTable(pdf, {
         startY: 34,
         head: [[t("dairySales.col.date"), t("dairySales.col.animal"), t("dairySales.col.category"), t("dairySales.col.buyer"), t("dairySales.col.weight"), t("dairySales.col.value")]],
-        body: rows.map(row => [day(row.date), `${row.name || row.identifier} · ${row.identifier}${row.lot ? ` · ${row.lot}` : ""} · ${row.farm_name}`,
+        body: rows.map(row => [day(row.date), `${row.name || row.identifier} · ${row.identifier}${row.lot ? ` · ${row.lot}` : ""}`,
           `${row.category || "—"}${row.reason ? ` · ${row.reason}` : ""}`, row.buyer || "—", row.weight_kg ? `${Number(row.weight_kg).toLocaleString(language)} kg` : "—", money(row.amount)]),
         foot: [["", "", "", "", t("dairySales.kpi.total"), money(totals.filtered_value)]],
       });
@@ -125,7 +116,6 @@ export function DairySales() {
     <header className={styles.header}>
       <div className={styles.brand}><span className={styles.brandIcon}><Coins size={22} /></span><div><h1>{t("dairySales.title")}</h1><p>{t("dairySales.subtitle")}</p></div></div>
       {manager && <div className={styles.actions}>
-        {farms.length > 1 && <label className={styles.farm}><span className="visually-hidden">{t("dairySales.farm")}</span><select className="form-select form-select-sm" aria-label={t("dairySales.farm")} value={farm} onChange={event => { setFarm(event.target.value); setPage(1); }}><option value="">{t("dairySales.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
         <button type="button" className="btn btn-outline-secondary btn-sm" disabled={exporting || !data?.count} onClick={() => void exportPdf()}><FileText size={15} />{t("dairySales.pdf")}</button>
         <button type="button" className="btn btn-outline-secondary btn-sm" disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label={t("dairySales.retry")}><RefreshCw size={15} /></button>
       </div>}
@@ -148,14 +138,14 @@ export function DairySales() {
             <thead><tr><th>{t("dairySales.col.animal")}</th><th>{t("dairySales.col.category")}</th><th>{t("dairySales.col.heads")}</th><th>{t("dairySales.col.weight")}</th><th>{t("dairySales.col.value")}</th><th>{t("dairySales.col.actions")}</th></tr></thead>
             <tbody>
               {data?.results.map(row => <tr key={row.id}>
-                <td><strong>{row.name || row.identifier}</strong><small>{[row.identifier, row.lot, row.farm_name].filter(Boolean).join(" · ")}</small><small>{day(row.date)}{row.buyer ? ` · ${row.buyer}` : ""}</small></td>
+                <td><strong>{row.name || row.identifier}</strong><small>{[row.identifier, row.lot].filter(Boolean).join(" · ")}</small><small>{day(row.date)}{row.buyer ? ` · ${row.buyer}` : ""}</small></td>
                 <td>{row.category || "—"}{row.reason && <small>{t("dairySales.reasonLabel", { reason: row.reason })}</small>}</td>
                 <td className={styles.num}>1</td>
                 <td className={styles.num}>{row.weight_kg ? `${Number(row.weight_kg).toLocaleString(language, { maximumFractionDigits: 1 })} kg` : "—"}</td>
                 <td className={styles.num}><strong>{money(row.amount)}</strong></td>
                 <td>{canWrite && <button type="button" className={styles.iconButton} title={t("dairySales.delete")} aria-label={`${t("dairySales.delete")} · ${row.identifier}`} onClick={() => setDeleting(row)}><Trash2 size={15} /></button>}</td>
               </tr>)}
-              {data && !data.results.length && <tr><td colSpan={6} className={styles.empty}>{search || farm ? t("dairySales.empty") : t("dairySales.emptyStart")}</td></tr>}
+              {data && !data.results.length && <tr><td colSpan={6} className={styles.empty}>{search ? t("dairySales.empty") : t("dairySales.emptyStart")}</td></tr>}
             </tbody>
           </table></div>}
         {data && <div className={styles.footer}>
@@ -164,7 +154,7 @@ export function DairySales() {
         </div>}
       </section>
     </>}
-    {creating && <SaleForm farm={farm} onClose={() => setCreating(false)} onSaved={text => { setCreating(false); setMessage(text); setPage(1); setRevision(value => value + 1); }} />}
+    {creating && <SaleForm onClose={() => setCreating(false)} onSaved={text => { setCreating(false); setMessage(text); setPage(1); setRevision(value => value + 1); }} />}
     {deleting && <Modal isOpen title={t("dairySales.deleteTitle")} onClose={() => { if (!busy) setDeleting(null); }} maxWidth={styles.confirmDialog}>
       <div className={styles.dialogBody}>
         <p><strong>{deleting.name || deleting.identifier} · {deleting.identifier} · {money(deleting.amount)}</strong></p>
@@ -178,7 +168,7 @@ export function DairySales() {
   </div>;
 }
 
-function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => void; onSaved: (message: string) => void }) {
+function SaleForm({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
   const { t, language, organizationId } = useOrganizationLocale();
   const money = (value: number) => value.toLocaleString(language, { style: "currency", currency: "BRL" });
   const [selected, setSelected] = useState<CattleAnimal[]>([]);
@@ -195,7 +185,7 @@ function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => voi
   const [saving, setSaving] = useState(false);
   const requestKey = useRef(crypto.randomUUID());
   const box = useRef<HTMLDivElement>(null);
-  const key = JSON.stringify([farm, query.trim()]);
+  const key = JSON.stringify([query.trim()]);
   const current = options?.key === key ? options : null;
   const selectedIds = new Set(selected.map(row => row.id));
   const value = Number(parseSaleAmount(amount) || 0);
@@ -205,12 +195,12 @@ function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => voi
     if (!open) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      cattleService.list<CattleAnimal>("animals", { production: "dairy", status: "active", ...(farm ? { farm } : {}), ...(query.trim() ? { search: query.trim() } : {}), page_size: PICK_SIZE }, controller.signal)
+      cattleService.list<CattleAnimal>("animals", { production: "dairy", status: "active", ...(query.trim() ? { search: query.trim() } : {}), page_size: PICK_SIZE }, controller.signal)
         .then(result => { if (!controller.signal.aborted) setOptions({ key, rows: result.results, count: result.count }); })
         .catch(err => { if (!controller.signal.aborted) setOptions({ key, rows: [], count: 0, error: cattleError(err, language) }); });
     }, 200);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [open, farm, query, key, language]);
+  }, [open, query, key, language]);
 
   useEffect(() => {
     if (!open) return;
@@ -263,7 +253,7 @@ function SaleForm({ farm, onClose, onSaved }: { farm: string; onClose: () => voi
           {current && !current.error && !current.rows.length && <li className={styles.listNote}>{t("dairySales.animalsEmpty")}</li>}
           {current?.rows.map(row => <li key={row.id} role="option" aria-selected={selectedIds.has(row.id)} onMouseDown={event => event.preventDefault()} onClick={() => toggle(row)}>
             <span className={styles.check} aria-hidden="true">{selectedIds.has(row.id) && <Check size={13} />}</span>
-            <span><strong>{row.identifier}</strong>{row.name && <small>{row.name}</small>}<small>{[row.category, row.batch_code, row.farm_name].filter(Boolean).join(" · ")}</small></span>
+            <span><strong>{row.identifier}</strong>{row.name && <small>{row.name}</small>}<small>{[row.category, row.batch_code].filter(Boolean).join(" · ")}</small></span>
           </li>)}
           {current && current.count > current.rows.length && <li className={styles.listNote}>{t("dairySales.animalsMore", { shown: current.rows.length, count: current.count })}</li>}
         </ul>}

@@ -6,7 +6,6 @@ import { randomUUID } from 'expo-crypto';
 import { isAxiosError } from 'axios';
 import { z } from 'zod';
 import { useAuth } from '../auth/AuthProvider';
-import { useWorkspace } from '../workspace/WorkspaceProvider';
 import { organizationDay } from '../workspace/contracts';
 import { workspaceMessages } from '../workspace/messages';
 import { AgendaButton, Busy, FormField, styles as s } from '../agenda/ui';
@@ -31,6 +30,7 @@ import {draftStore,useDraftScope} from '../drafts/useLocalDraft';
 import {notifyDrafts} from '../drafts/store';
 import {submitOrQueue} from '../offline/submitOrQueue';
 import {outboxMessages} from '../offline/outboxMessages';
+import { useDairyFarm } from './useDairyFarm';
 
 const routeSchema = z.object({ farm: z.uuid().optional() });
 type FeedDraft = { item: string; quantity_kg: string; mode: 'total' | 'per_head_day'; kind?: 'roughage' | 'concentrate'; search: string };
@@ -40,12 +40,12 @@ export function DairyFeedingFormScreen() {
   const params = useLocalSearchParams<{ farm?: string }>();
   const route = routeSchema.safeParse(params);
   const { state, controller, language } = useAuth();
-  const { farm } = useWorkspace();
+  const farm = useDairyFarm();
   const router = useRouter();
   const t = dairyFeedingFormMessages[language];
   const w = workspaceMessages[language];
   const farmId = farm?.id;
-  const contextChanged = route.success && !!route.data.farm && route.data.farm !== farmId;
+  const contextChanged = route.success && !!route.data.farm && !!farmId && route.data.farm !== farmId;
   const canRead = route.success && state.status === 'signedIn' && canReadDairyFeeding(state.session.user);
   const canWrite = canRead && state.status === 'signedIn' && canWriteDairyFeeding(state.session.user);
   const options = useQuery({
@@ -72,7 +72,7 @@ export function DairyFeedingFormScreen() {
     return <AgendaShell title={t.title} backLabel={w.back} onBack={back}><View style={s.content}><Text style={s.error}>{dairyFeedingMessages[language].contextChanged}</Text></View></AgendaShell>;
   }
   if (!farmId) {
-    return <AgendaShell title={t.title} backLabel={w.back} onBack={back}><View style={s.content}><Text style={s.muted}>{dairyFeedingMessages[language].selectFarm}</Text></View></AgendaShell>;
+    return <AgendaShell title={t.title} backLabel={w.back} onBack={back}><View style={s.content}><Busy label={w.loading}/></View></AgendaShell>;
   }
   if (!options.data && (options.isPending || options.isFetching)) {
     return <AgendaShell title={t.title} backLabel={w.back} onBack={back}><Busy label={w.loading} /></AgendaShell>;

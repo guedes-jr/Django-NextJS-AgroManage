@@ -7,7 +7,7 @@
 .filters { display: flex; align-items: flex-end; gap: .6rem; flex-wrap: wrap; }
 .filters label { font-size: .75rem; font-weight: 600; color: var(--muted-foreground); display: grid; gap: 5px; min-width: 180px; max-width: 260px; }
 .filters select { width: 100%; min-width: 0; }
-.filters select, .historyFilter select, .modalFarm select { border-radius: 8px; }
+.filters select, .historyFilter select { border-radius: 8px; }
 .filters select, .filters > button { min-height: 36px; height: 36px; }
 .filters > button { border-radius: 8px; white-space: nowrap; }
 .filters button, .saveActions button { display: inline-flex; gap: .5rem; align-items: center; justify-content: center; }
@@ -64,7 +64,6 @@
 .volumeSlider button { width: 2.75rem; height: 2.75rem; border-radius: .65rem; border: 1px solid var(--border); background: var(--background); color: var(--primary); font-size: 1.4rem; }
 
 .modalBody { padding: 1.25rem; color: var(--foreground); }
-.modalFarm { display: grid; gap: .4rem; font-size: .85rem; font-weight: 600; }
 @media (max-width: 575px) { .modalBody { padding: .85rem; } }
 
 .recordTabs { display: flex; flex-wrap: wrap; gap: .4rem; border-bottom: 1px solid var(--border); padding-bottom: .5rem; }

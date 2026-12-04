@@ -26,9 +26,10 @@ export type Worksheet=z.infer<typeof worksheetSchema>;
 export type WorksheetValues=z.infer<typeof values>;
 export const worksheetCommandSchema=z.object({
  mode:z.literal('individual'),farm:z.uuid(),date:z.iso.date(),tank:z.uuid().nullable(),request_key:z.uuid(),
- rows:z.tuple([values.extend({animal:z.uuid(),expected_version:revision,remove:z.literal(false)})]),
+ rows:z.tuple([values.extend({animal:z.uuid(),expected_version:revision,remove:z.boolean()})]),
 }).refine(command=>{
  const item=command.rows[0];
+ if(item.remove)return true;
  const total=worksheetSessions.reduce((sum,session)=>sum+Math.round(Number(item[session])*100),0);
  const discarded=Math.round(Number(item.discarded_liters)*100);
  return discarded<=total&&(!discarded||!!item.discard_reason.trim())&&new Set(item.feeds.map(feed=>feed.slot)).size===item.feeds.length;

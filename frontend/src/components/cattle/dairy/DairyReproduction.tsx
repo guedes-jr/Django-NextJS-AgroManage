@@ -17,8 +17,8 @@ export type DairyTab = "dashboard" | "launch" | "herd";
 export type DairyAnimalRef = { id: string; farm: string; identifier: string; nextStep?: DairyNextStep };
 
 /** Reproduction of the dairy segment only (cattle_purpose="dairy"): summary, guided launch, herd by phase and animal record. */
-export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, canWrite, preparing, submitting, onSubmitStateChange, manager, canUseSemenStock, initialTab, initialPhase, initialRecord, onNavigate, onDiscardLaunch, onAction, launchForm, onEditGoals, classificationHref, protocolsHref }: {
-  farm: string; farms: { id: string; name: string }[]; onFarm: (farm: string) => void; refresh: number; onRefresh: () => void;
+export function DairyReproduction({ farm, refresh, onRefresh, canWrite, preparing, submitting, onSubmitStateChange, manager, canUseSemenStock, initialTab, initialPhase, initialRecord, onNavigate, onDiscardLaunch, onAction, launchForm, onEditGoals, classificationHref, protocolsHref }: {
+  farm: string; refresh: number; onRefresh: () => void;
   canWrite: boolean; preparing: boolean; submitting: boolean; onSubmitStateChange: (busy: boolean) => void; manager: boolean; canUseSemenStock: boolean; initialTab: DairyTab; initialPhase: DairyPhase;
   onNavigate: (tab: DairyTab, phase?: DairyPhase) => void; onDiscardLaunch: () => void; onAction: (action: DairyAction, animal: DairyAnimalRef) => void; launchForm?: ReactNode; onEditGoals: () => void;
   classificationHref: string; protocolsHref: string; initialRecord?: string;
@@ -52,11 +52,6 @@ export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, can
     setPhase(nextPhase);
     onNavigate(next, nextPhase);
   };
-  const changeFarm = (next: string) => {
-    if (navigationLocked || next === farm) return;
-    discardLaunch();
-    onFarm(next);
-  };
   const openGroup = (mode: GroupMode, rows: DairyAnimalRow[]) => setGroup({ mode, animals: rows.map(row => ({ id: row.id, identifier: row.identifier, farm: row.farm })) });
   const act = (action: DairyAction, animal: DairyAnimalRef) => { setRecord(null); setGroup(null); onAction(action, animal); };
   const tabs: { id: DairyTab; label: string; icon: React.ReactNode }[] = [
@@ -72,8 +67,6 @@ export function DairyReproduction({ farm, farms, onFarm, refresh, onRefresh, can
     <header className={styles.header}>
       <div><h1>{t("dairyRepro.title")}</h1><p>{t("dairyRepro.subtitle")}</p></div>
       <div className={styles.headerActions}>
-        <label>{t("dairyRepro.farm")}<select className="form-select form-select-sm" value={farm} disabled={navigationLocked} onChange={event => changeFarm(event.target.value)}>
-          <option value="">{t("dairyRepro.allFarms")}</option>{farms.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
         <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" disabled={navigationLocked} onClick={onRefresh}><RefreshCw size={15} aria-hidden="true"/>{t("dairyRepro.refresh")}</button>
         <Link className="btn btn-outline-success btn-sm" href={protocolsHref}>{t("dairyRepro.protocols")}</Link>
       </div>

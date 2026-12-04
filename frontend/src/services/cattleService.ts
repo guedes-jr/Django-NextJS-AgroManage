@@ -121,6 +121,8 @@ export const cattleService = {
     }
     return farms;
   },
+  /** The organization's own farm (dairy has no subdivisions: every record goes to it). */
+  organizationFarm: async (signal?: AbortSignal) => (await apiClient.get<{ id: string; name: string }>("/farms/organization/", { signal })).data,
   create: async (resource: CattleResource, data: Record<string, unknown>) => (await apiClient.post(`${base}/${resource}/`, data)).data,
   update: async (resource: CattleResource, id: string, data: Record<string, unknown>) => (await apiClient.patch(`${base}/${resource}/${id}/`, data)).data,
   action: async (resource: "animals" | "batches" | "grazings" | "managements", id: string, action: string, data: Record<string, unknown>, params?: CattleFilters) =>

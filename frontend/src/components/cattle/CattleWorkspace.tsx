@@ -137,7 +137,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
   const [reproductionCounts, setReproductionCounts] = useState<Record<string, number>>({});
   const [dairyTab, setDairyTab] = useState("all");
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
-  const [farm, setFarm] = useState("");
+  const [farm] = useState("");
   const [withdrawal, setWithdrawal] = useState<string>(initialWithdrawal);
   // Cadastro leiteiro: explicit lot filter, as in the prototype ("Todos os lotes").
   const [batchFilter, setBatchFilter] = useState("");
@@ -186,7 +186,8 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
       if (dairyAnimals) params.dairy_category = dairyTab;
       Promise.all([
         cattleService.overview(controller.signal, farm, production),
-        cattleService.farms(controller.signal),
+        // Dairy: the organization is the farm (no subdivisions), so only its own farm is offered.
+        production === "dairy" ? cattleService.organizationFarm(controller.signal).then(row => [row]) : cattleService.farms(controller.signal),
         (["overview", "reports", "management"].includes(view) || (view === "reproduction" && (reproductionGroup === "dashboard" || dairyReproductionPage))) ? Promise.resolve(null) : cattleService.list<Row>(resource, params, controller.signal),
         view === "sales" && manager ? cattleService.sales(controller.signal, farm, production) : Promise.resolve([]),
         dairyAnimals ? cattleService.categoryCounts(countParams, controller.signal) : Promise.resolve({}),
@@ -217,7 +218,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
     return () => controller.abort();
   }, [historyAnimal, language]);
 
-  const farmField: CattleField = { name: "farm_id", label: t("dairy.home.farm"), type: "select", required: true, options: farms.map(farm => ({ value: farm.id, label: farm.name })) };
+  const farmField: CattleField = { name: "farm_id", label: t("dairy.home.farm"), type: "select", required: true, options: farms.map(farm => ({ value: farm.id, label: farm.name })), ...(production === "dairy" ? { showIf: () => false } : {}) };
   const farmInitial = farm || (farms.length === 1 ? farms[0].id : "");
   const openHistory = (animal: CattleAnimal) => { setHistory([]); setHistoryError(""); setHistoryLoading(true); setHistoryAnimal(animal); };
   async function resolveAnimal(values: Record<string, string>) {
@@ -487,7 +488,7 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         const yesNo = (value: unknown) => typeof value === "boolean" ? (value ? t("workspace.exportYes") : t("workspace.exportNo")) : value == null || value === "" ? "—" : String(value);
         pdf.text(modules.find(module => module.id === view)?.label ?? t("workspace.exportFilterPdf"), 14, 16);
         pdf.setFontSize(9);
-        pdf.text([farm ? farms.find(row => row.id === farm)?.name ?? "" : t("dairy.home.allFarms"), search && `${t("workspace.searchRecords")}: ${search}`, `${records.length} · ${new Date().toLocaleDateString(language)}`].filter(Boolean).join(" · "), 14, 22);
+        pdf.text([farm ? farms.find(row => row.id === farm)?.name ?? "" : production === "dairy" ? farms[0]?.name ?? "" : t("dairy.home.allFarms"), search && `${t("workspace.searchRecords")}: ${search}`, `${records.length} · ${new Date().toLocaleDateString(language)}`].filter(Boolean).join(" · "), 14, 22);
         autoTable(pdf, { startY: 27, styles: { fontSize: 7 }, head: [columns.map(([, label]) => label)], body: records.map(record => columns.map(([key]) => yesNo((record as unknown as Record<string, unknown>)[key]))) });
         pdf.save(`bovinos-${resource}-${today()}.pdf`);
         return;
@@ -667,21 +668,14 @@ const dayField: CattleField = { name: "date", label: t("lotReport.date"), type: 
         })}</div>
       </section>}
       {view === "feeding" && manager && <CattleNutrition key={farm || "all"} farm={farm} canWrite={canWrite} onChanged={() => setRefresh(value => value + 1)} />}
-      {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} farms={farms} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
-        onFarm={value => setFarm(value)} canWrite={canWrite} preparing={preparing} submitting={submittingDairyProcedure} onSubmitStateChange={setSubmittingDairyProcedure} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
+      {dairyReproductionPage && <DairyReproduction key={farm || "all"} farm={farm} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)}
+        canWrite={canWrite} preparing={preparing} submitting={submittingDairyProcedure} onSubmitStateChange={setSubmittingDairyProcedure} manager={manager} canUseSemenStock={!!access && ["admin", "manager"].includes(access.role)}
         launchForm={inlineReproductionForm || (inlineProtocol ? protocolStart || stageForm || matingForm || vaccinationForm : null)} initialTab={dairyInitial.tab} initialPhase={dairyInitial.phase} onAction={(action, animal) => void dairyAction(action, animal)} onEditGoals={() => void dairyGoals()}
         onDiscardLaunch={discardDairyLaunch} initialRecord={initialDairyRecord}
         onNavigate={(tab, phase) => router.replace(cattleHref(`${root}/reproducao?tab=${tab}${tab === "herd" && phase ? `&phase=${phase}` : ""}`, "dairy"), { scroll: false })}
         classificationHref={cattleHref(`${root}/operacoes?tab=classification`, "dairy")} protocolsHref={cattleHref(`${root}/operacoes?tab=protocols`, "dairy")}/>}
       {view === "reproduction" && !dairyReproductionPage && <CattleReproduction key={farm} production={production} counts={reproductionCounts} selected={reproductionGroup} loading={loading || preparing}
         headerActions={<>
-          {production === "dairy" && <label className="small">{t("dairy.home.farm")}<select className="form-select form-select-sm" value={farm} onChange={event => {
-            setFarm(event.target.value);
-            setPage(1);
-            setLoading(true);
-            setRows([]);
-            setReproductionCounts({});
-          }}><option value="">{language === "en" ? "All farms" : language === "es" ? "Todas las fincas" : "Todas as fazendas"}</option>{farms.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>}
           <button className="btn btn-outline-secondary btn-sm" disabled={loading} onClick={() => setRefresh(value => value+1)}><RefreshCw size={15} aria-hidden="true"/>  {t("inventory.alerts.refresh")}</button>
         </>}
         onNew={canWrite ? () => newAnimal({ gender: "F", category: reproductionGroup === "heifers" ? "Novilha" : "Vaca" }) : undefined}

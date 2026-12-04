@@ -14,8 +14,8 @@ const toNumber = (text: string) => Number(text.replace(",", ".")) || 0;
 const decimalText = (text: string) => /^\d{0,9}([.,]\d{0,4})?$/.test(text);
 
 /** Tanque de leite → Entregas: launch, filters, deliveries, report and period total (prototype layout, system style). */
-export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTotals }: {
-  farm: string; tanks: MilkTank[]; manager: boolean; canWrite: boolean;
+export function MilkDeliveries({ tanks, manager, canWrite, onChanged, onTotals }: {
+  tanks: MilkTank[]; manager: boolean; canWrite: boolean;
   onChanged: () => void; onTotals: (page: MilkDeliveryPage | null, filters: MilkDeliveryFilters) => void;
 }) {
   const { t, language } = useOrganizationLocale();
@@ -23,9 +23,9 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
   const number = (value: number | string, digits = 1) => Number(value).toLocaleString(language, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const money = (value: number | string) => Number(value).toLocaleString(language, { style: "currency", currency: "BRL" });
   const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(language);
-  const active = tanks.filter(tank => tank.is_active && (!farm || tank.farm === farm));
-  const [tankId, setTankId] = useState("");
-  const tank = active.find(row => row.id === tankId) ?? active[0];
+  const active = tanks.filter(tank => tank.is_active);
+  // The organization is the farm and has a single milk tank: deliveries always leave from it.
+  const tank = active[0];
   const [buyer, setBuyer] = useState("");
   const [date, setDate] = useState(milkToday);
   const [sold, setSold] = useState("");
@@ -49,7 +49,7 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setLoading(true);
-      service.deliveries({ ...filters, farm: farm || undefined }, page, controller.signal)
+      service.deliveries(filters, page, controller.signal)
         .then(result => {
           if (controller.signal.aborted) return;
           setData(result); setError("");
@@ -62,7 +62,7 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
     return () => { controller.abort(); window.clearTimeout(timer); };
     // onTotals is a stable setter wrapper from the parent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [farm, filters, page, revision, language]);
+  }, [filters, page, revision, language]);
 
   const soldValue = toNumber(sold), discardedValue = toNumber(discarded), priceValue = toNumber(price);
   const stockAfter = tank ? Number(tank.balance_liters) - soldValue - discardedValue : null;
@@ -112,7 +112,6 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
       <form className={styles.body} onSubmit={event => { event.preventDefault(); void register(); }}>
         {!active.length && <p className={styles.muted} role="status">{t("tank.delivery.needTank")}</p>}
         <div className={styles.entryGrid} data-manager={manager}>
-          {active.length > 1 && <label className={styles.field}>{t("dairy.home.farm")} *<select className="form-select" value={tank?.id ?? ""} disabled={!canWrite || saving} onChange={event => setTankId(event.target.value)}>{active.map(row => <option key={row.id} value={row.id}>{active.filter(other => other.farm === row.farm).length > 1 ? `${row.farm_name} · ${row.name}` : row.farm_name}</option>)}</select></label>}
           <label className={styles.field}>{t("tank.delivery.destination")} *<input className="form-control" list="milk-delivery-buyers" maxLength={200} required placeholder={t("tank.delivery.destinationPlaceholder")} value={buyer} disabled={!ready} onChange={event => setBuyer(event.target.value)} /></label>
           <datalist id="milk-delivery-buyers">{data?.buyers.map(name => <option key={name} value={name} />)}</datalist>
           <label className={styles.field}>{t("tank.delivery.date")} *<input type="date" className="form-control" required max={milkToday()} value={date} disabled={!ready} onChange={event => setDate(event.target.value)} /></label>
@@ -143,7 +142,7 @@ export function MilkDeliveries({ farm, tanks, manager, canWrite, onChanged, onTo
           {manager && <><th>{t("tank.delivery.priceShort")}</th><th>{t("tank.delivery.saleValue")}</th></>}<th>{t("tank.delivery.stock")}</th><th><span className="visually-hidden">{t("lotReport.actions")}</span></th>
         </tr></thead><tbody>
           {rows.map(row => <tr key={row.id}>
-            <td>{day(row.date)}{!farm && tanks.length > 1 && <small>{row.farm_name}</small>}</td><td className={styles.buyer}>{row.buyer}</td>
+            <td>{day(row.date)}</td><td className={styles.buyer}>{row.buyer}</td>
             <td>{number(row.liters)}</td><td>{number(row.discarded_liters)}</td>
             {manager && <><td>{row.unit_price == null ? "—" : number(row.unit_price, 2)}</td><td>{row.amount == null ? "—" : number(row.amount, 2)}</td></>}
             <td>{row.balance_after == null ? "—" : number(row.balance_after)}</td>

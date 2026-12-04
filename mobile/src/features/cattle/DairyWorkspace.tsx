@@ -4,7 +4,6 @@ import {Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'rea
 import {useLocalSearchParams,useRouter} from 'expo-router';
 import type {Href} from 'expo-router';
 import {useAuth} from '../auth/AuthProvider';
-import {useWorkspace} from '../workspace/WorkspaceProvider';
 import {WorkspaceShell} from '../workspace/WorkspaceShell';
 import {FarmContextButton} from '../workspace/FarmContextButton';
 import {workspaceMessages} from '../workspace/messages';
@@ -28,6 +27,7 @@ import {dairySalesMessages} from './dairySales';
 import {dairyMessages} from './dairyMessages';
 import {DairyOverview} from './DairyOverview';
 import {CattleListScreen} from './CattleScreens';
+import { useDairyFarm } from '../milk/useDairyFarm';
 type Tab='overview'|'herd'|'routines';
 export function CattleLandingScreen(){
  const {production,withdrawal}=useLocalSearchParams();
@@ -44,7 +44,7 @@ function DairyWorkspace({milkWithdrawal}:{milkWithdrawal:boolean}){
 }
 function Routines(){
  const {width,fontScale}=useWindowDimensions(),wide=width>=600&&fontScale<1.5;
- const {state,language}=useAuth(),{farm}=useWorkspace(),router=useRouter(),t=dairyMessages[language];
+ const {state,language}=useAuth(),farm=useDairyFarm(),router=useRouter(),t=dairyMessages[language];
  const route=(pathname:string)=>({pathname,params:{production:'dairy',...(farm?{farm:farm.id}:{})}} as Href);
  const groups:{title:string;rows:{label:string;hint:string;icon:DairyIconName;href:Href}[]}[]=[
   {title:t.production,rows:[{label:milkMessages[language].title,hint:t.milkHint,icon:'milk',href:'/milk'},{label:tankMessages[language].title,hint:t.tankHint,icon:'tank',href:'/milk/tanks'},{label:milkTrendMessages[language].title,hint:t.trendHint,icon:'trend',href:route('/cattle/[production]/milk-trends')}]},
