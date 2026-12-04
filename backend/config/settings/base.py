@@ -237,6 +237,7 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "common.exceptions.custom_exception_handler",
     "DEFAULT_THROTTLE_RATES": {
+        "account_security": "20/min",
         "invoice_payment": "30/hour",
         "saved_cards": "30/hour",
         "affiliate_tracking": env("AFFILIATE_TRACKING_RATE", default="60/min"),

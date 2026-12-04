@@ -1,3 +1,4 @@
+import {accountSecuritySchema} from '../features/security/accountSecurityContracts';
 import type {PickedFile} from '../features/support/attachments';
 import {createSavedCardEndpoints} from "./savedCards";
 import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, planInvoicesSchema, invoicePaymentSchema, priceSchema, couponSchema, type PaymentMethod, type OrganizationUpdate } from '../features/organization/contracts';
@@ -151,6 +152,14 @@ export class GrazingEntryChanged extends Error {}
 export class InventorySaveUnconfirmed extends Error {}
 export class AuthFailure extends Error {
   constructor(public readonly key: MessageKey, public readonly detail?: string) { super(key); }
+}
+export class MfaChallenge extends AuthFailure {
+  constructor(public readonly challenge: string) { super('invalidCredentials'); }
+}
+function loginTokens(data: unknown): Tokens {
+  const challenge = z.object({challenge:z.string().min(1).max(512)}).safeParse(data);
+  if (challenge.success) throw new MfaChallenge(challenge.data.challenge);
+  return tokensSchema.parse(data);
 }
 export class MilkPeriodReadOnly extends AuthFailure { constructor(){super('unsupported');} }
 export class RegistrationFailure extends AuthFailure {
@@ -1138,7 +1147,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     },
     async google(credential: string, language: Language) {
       if (!credential.trim()) throw new AuthFailure('googleFailed');
-      return tokensSchema.parse((await http.post('auth/google/', { credential }, options(language))).data);
+      return loginTokens((await http.post('auth/google/', { credential }, options(language))).data);
     },
     async dashboard(tokens: Tokens, language: Language, period: string, signal?: AbortSignal) {
       return dashboardSchema.parse((await http.get('reports/dashboard/', { ...options(language, tokens.access), params: { period: 'month', period_value: period }, signal })).data);
@@ -1149,7 +1158,28 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       await http.post('auth/register/', registrationSchema.parse(values), options(language));
     },
     async login(credentials: Credentials, language: Language) {
-      return tokensSchema.parse((await http.post('auth/login/', credentials, options(language))).data);
+      return loginTokens((await http.post('auth/login/', credentials, options(language))).data);
+    },
+    async verifyLogin(challenge: string, code: string, language: Language) {
+      return tokensSchema.parse((await http.post('auth/login/verify/', {challenge,code}, options(language))).data);
+    },
+    async accountSecurity(tokens: Tokens, language: Language, signal?: AbortSignal) {
+      return accountSecuritySchema.parse((await http.get('auth/security/', {...options(language,tokens.access),signal})).data);
+    },
+    async revokeOtherSessions(tokens: Tokens, language: Language) {
+      await http.post('auth/security/sessions/revoke-others/',{},options(language,tokens.access));
+    },
+    async startAuthenticator(tokens: Tokens, language: Language, password: string) {
+      return z.object({secret:z.string()}).parse((await http.post('auth/security/authenticator/start/',{password},options(language,tokens.access))).data);
+    },
+    async enableAuthenticator(tokens: Tokens, language: Language, code: string) {
+      return z.object({recovery_codes:z.array(z.string())}).parse((await http.post('auth/security/authenticator/enable/',{code},options(language,tokens.access))).data);
+    },
+    async disableAuthenticator(tokens: Tokens, language: Language, password: string, code: string) {
+      await http.post('auth/security/authenticator/disable/',{password,code},options(language,tokens.access));
+    },
+    async changeCurrentPassword(tokens: Tokens, language: Language, old: string, password: string, confirmation: string) {
+      await http.post('auth/change-password/',{old_password:old,new_password:password,new_password_confirm:confirmation},options(language,tokens.access));
     },
     async user(tokens: Tokens, language: Language) {
       return userSchema.parse((await http.get('auth/me/', options(language, tokens.access))).data);

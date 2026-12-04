@@ -260,6 +260,21 @@ The repository documentation indicates JWT-based authentication and optional Goo
 
 Security-sensitive auth changes require targeted tests and should not be bundled with unrelated refactors.
 
+When an organization account enables its authenticator, password and Google login
+return `202 {challenge}` after verifying the first factor. Submit the challenge and
+a current authenticator code or unused recovery code to `POST /auth/login/verify/`.
+The challenge expires after five minutes and can issue a single session.
+
+`GET /auth/security/` returns the account's recent security events, active sessions
+and authenticator status. `POST /auth/security/sessions/revoke-others/` keeps the
+current tracked session and revokes other tracked and legacy sessions. Sign in again
+if the current token predates session tracking. Authenticator setup starts at
+`POST /auth/security/authenticator/start/` and is completed at `.../enable/`.
+`.../disable/` requires reauthentication and a valid code. Keep the recovery codes
+returned by enable. The API does not return them again. Device and browser are
+derived from the reported user agent. No IP geolocation is collected for this view.
+
+
 ## OpenRouter integration
 
 The rural assistant and system support use the shared provider router. OpenRouter

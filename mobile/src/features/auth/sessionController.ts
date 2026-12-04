@@ -529,6 +529,12 @@ export class SessionController {
   wikiFavorites(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.wikiFavorites(tokens,this.language,signal),['wikiFavorites',[]]);}
   improvementRequests(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.improvementRequests(tokens,this.language,signal),['improvementRequests',[]]);}
   // Organization backup (plan section 15): administrator only, server is the authority.
+  accountSecurity(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.accountSecurity(tokens,this.language,signal));}
+  revokeOtherSessions(){return this.workspaceRead(tokens=>this.api.revokeOtherSessions(tokens,this.language));}
+  startAuthenticator(password:string){return this.workspaceRead(tokens=>this.api.startAuthenticator(tokens,this.language,password));}
+  enableAuthenticator(code:string){return this.workspaceRead(tokens=>this.api.enableAuthenticator(tokens,this.language,code));}
+  disableAuthenticator(password:string,code:string){return this.workspaceRead(tokens=>this.api.disableAuthenticator(tokens,this.language,password,code));}
+  changeCurrentPassword(old:string,password:string,confirmation:string){return this.workspaceRead(tokens=>this.api.changeCurrentPassword(tokens,this.language,old,password,confirmation));}
   backupOverview(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.backupOverview(tokens,this.language,signal));}
   saveBackupPolicy(input:BackupPolicyInput){return this.workspaceRead(tokens=>this.api.saveBackupPolicy(tokens,this.language,input));}
   runBackup(){return this.workspaceRead(tokens=>this.api.runBackup(tokens,this.language));}
@@ -1458,6 +1464,9 @@ export class SessionController {
   }
   async signInGoogle(credential: string, remember = false) {
     return this.authenticate(() => this.api.google(credential, this.language), remember);
+  }
+  async verifyLogin(challenge:string,code:string,remember=false){
+    return this.authenticate(()=>this.api.verifyLogin(challenge,code,this.language),remember);
   }
   private async authenticate(login: () => Promise<Tokens>, remember: boolean) {
     if (this.signingIn) return;

@@ -132,11 +132,12 @@ def _trial_ends_at(user):
 
 
 VETERINARIAN_PATHS = (
-    "auth/me", "auth/preferences", "auth/change-password", "auth/force-change-password", "auth/token",
+    "auth/me", "auth/security", "auth/preferences", "auth/change-password", "auth/force-change-password", "auth/token",
     "auth/logout", "notifications", "support", "veterinary",
 )
 PERSONAL_PATHS = (
     "auth/me",
+    "auth/security",
     "auth/preferences",
     "auth/change-password",
     "auth/force-change-password",

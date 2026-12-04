@@ -186,7 +186,7 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
 
   return <div className="settings-container">
     <Link className="btn btn-outline-secondary align-self-start d-inline-flex gap-2 align-items-center" href={back}><ArrowLeft size={16} aria-hidden="true"/>{t("cards.back")}</Link>
-    <header className="settings-tab-heading settings-tab-heading-rural">
+    <header className="settings-tab-heading">
       <span className="settings-tab-heading-icon"><CreditCard size={26} aria-hidden="true"/></span>
       <div className="settings-tab-heading-copy"><h1>{t("cards.pageTitle")}</h1><p>{t("cards.pageSubtitle")}</p></div>
     </header>

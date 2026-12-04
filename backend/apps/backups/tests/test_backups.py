@@ -87,6 +87,20 @@ class BackupPipelineTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.admin)
 
+    def test_storage_aggregates_only_verified_copies_of_the_organization(self):
+        now = timezone.now()
+        for index in range(21):
+            BackupRun.objects.create(organization=self.org, status=BackupRun.Status.VERIFIED, size=100 + index, verified_at=now)
+        BackupRun.objects.create(organization=self.org, status=BackupRun.Status.EXPIRED, size=999)
+        BackupRun.objects.create(organization=self.other, status=BackupRun.Status.VERIFIED, size=888, verified_at=now)
+
+        with patch.object(service, "destination", return_value=FakeDestination()):
+            response = self.client.get("/api/v1/organizations/me/backup/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["runs"]), 20)
+        self.assertEqual(response.data["storage"], {"verified_count": 21, "verified_bytes": sum(range(100, 121))})
+
     def run_with(self, fake):
         with patch.object(service, "destination", return_value=fake), patch("apps.backups.tasks.process_backup.apply_async"):
             run, _ = service.request_run(self.org)

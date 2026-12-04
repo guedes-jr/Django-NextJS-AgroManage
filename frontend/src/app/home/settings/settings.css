@@ -21,22 +21,9 @@
   padding: 12px 16px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: linear-gradient(105deg, var(--card) 42%, var(--secondary));
+  background: linear-gradient(90deg, var(--card) 28%, color-mix(in srgb, var(--card), transparent 8%) 43%, transparent 78%),
+    var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
 }
-.settings-tab-heading::before, .settings-tab-heading::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  right: -12%;
-  bottom: -170%;
-  width: 54%;
-  height: 260%;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--primary) 13%, transparent);
-  transform: rotate(-13deg);
-}
-.settings-tab-heading::after { right: 17%; bottom: -215%; transform: rotate(15deg); }
 .settings-tab-heading-icon {
   display: grid;
   flex: none;
@@ -50,15 +37,10 @@
 .settings-tab-heading-copy { min-width: 0; }
 .settings-tab-heading h2 { margin: 0 0 3px; color: var(--foreground); font-size: clamp(1.2rem, 2.2vw, 1.65rem); font-weight: 800; overflow-wrap: anywhere; }
 .settings-tab-heading p { margin: 0; color: var(--muted-foreground); font-size: 0.86rem; overflow-wrap: anywhere; }
-.settings-tab-heading-rural {
-  background: linear-gradient(90deg, var(--card) 28%, color-mix(in srgb, var(--card), transparent 8%) 43%, transparent 78%),
-    var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
-}
-.settings-tab-heading-rural::before, .settings-tab-heading-rural::after { content: none; }
 @media (max-width: 575.98px) {
   .settings-tab-heading { min-height: 74px; padding: 10px 12px; gap: 9px; }
   .settings-tab-heading-icon { width: 42px; height: 42px; }
-  .settings-tab-heading-rural {
+  .settings-tab-heading {
     background: linear-gradient(90deg, var(--card) 36%, color-mix(in srgb, var(--card), transparent 8%) 76%, var(--card)),
       var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
   }
@@ -793,3 +775,48 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   justify-self: center;
   image-rendering: pixelated;
 }
+
+.backup-dashboard, .backup-dashboard-aside { display: grid; min-width: 0; gap: 12px; align-content: start; }
+.backup-dashboard-grid { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+.backup-overview { background: linear-gradient(110deg, var(--card), var(--secondary)); }
+.backup-overview .backup-icon {
+  display: grid; flex: none; place-items: center; width: 38px; height: 38px;
+  border-radius: 9px; background: var(--secondary); color: var(--primary);
+}
+.backup-overview .backup-icon[data-enabled="false"] { color: var(--muted-foreground); background: var(--muted); }
+.backup-history-table { border: 1px solid var(--border); border-radius: 9px; }
+.backup-history-table :is(th, td) { padding: 8px; font-size: .84rem; }
+.backup-history-table thead th { background: var(--secondary); }
+.backup-history-table tbody tr:last-child > * { border-bottom: 0; }
+.backup-history-table time { white-space: nowrap; }
+.backup-history-table summary { cursor: pointer; }
+.backup-trigger { display: inline-flex; gap: 5px; align-items: center; }
+.backup-trigger svg { flex: none; color: var(--primary); }
+.backup-pagination { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.backup-pagination .btn { min-width: 34px; min-height: 34px; }
+.backup-storage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.backup-storage > div { display: grid; gap: 2px; padding: 8px; background: var(--muted); border-radius: 8px; }
+.backup-storage strong { color: var(--primary); font-size: 1.05rem; }
+.backup-storage span, .backup-policy-fields label { color: var(--muted-foreground); font-size: .8rem; }
+.backup-policy, .backup-tip { background: var(--secondary); }
+.backup-policy-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 8px; }
+.backup-policy-fields label { display: grid; min-width: 0; gap: 4px; }
+.backup-tip {
+  background: linear-gradient(90deg, var(--secondary) 50%, color-mix(in srgb, var(--secondary), transparent 30%)),
+    var(--secondary) url("/login-rural-landscape.webp") right 64% / cover no-repeat;
+}
+@media (max-width: 991.98px) {
+  .backup-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .backup-pagination .btn { min-width: 44px; min-height: 44px; }
+}
+
+.security-overview { background: linear-gradient(110deg, var(--secondary), var(--card)); }
+.security-overview svg { flex: none; }
+.security-auth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 8px; }
+.security-auth-tile { display: flex; align-items: flex-start; gap: 9px; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted); }
+.security-auth-tile > svg, .security-tip-list svg { flex: none; color: var(--primary); }
+.security-auth-tile h3 { margin: 0 0 4px; font-size: .91rem; font-weight: 700; }
+.security-auth-tile p { margin: 0 0 8px; color: var(--muted-foreground); font-size: .82rem; }
+.security-tip-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.security-tip-list li { display: flex; align-items: center; gap: 7px; font-size: .84rem; }
+.security-auth-tile > div { min-width: 0; overflow-wrap: anywhere; }

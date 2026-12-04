@@ -166,8 +166,11 @@ Configuration:
   prefetch 1), so large copies never delay the default queue. Beat `backups-schedule`
   (every 15 min) queues due organizations and requeues expired leases.
 
-API: `GET/PATCH /organizations/me/backup/` and `POST .../run/` (organization admin only);
-`GET /platform/backups/` (staff) and `PATCH /platform/backups/<org>/ {retention}` (platform admin).
+The organization admin can use `GET/PATCH /organizations/me/backup/` and `POST .../run/`.
+`storage.verified_count` and `storage.verified_bytes` summarize verified copies for the
+organization across the full retention set. The history response contains up to 20 runs.
+Platform staff use `GET /platform/backups/`. Platform admins can update retention via
+`PATCH /platform/backups/<org>/ {retention}`.
 Errors keep only codes (`key_unavailable`, `destination_not_configured`, `quota_exceeded`,
 `timeout`, `checksum_mismatch`, `http_<status>`).
 

@@ -1,3 +1,4 @@
+import {AccountSecurityPanel} from '../security/AccountSecurityPanel';
 import {SettingsBanner} from './SettingsBanner';
 import {downloadMessages} from '../offline/downloadMessages';
 import {OrganizationContacts, PersonalContacts} from './ProfileContacts';
@@ -54,6 +55,7 @@ export function ProfileScreen(){
     </ActionGroup>
     {linkFailed&&<ErrorState message={t.failedLink} language={language}/>}
     <SettingsBanner title={securityMessages[language].security} icon="shield"/>
+    <AccountSecurityPanel/>
     <BiometricSetting language={language}/>
     {state.status==='signedIn'&&<ProfileDocs/>}
     <ActionGroup><ActionRow label={draftCount?`${draftMessages[language].open} (${draftCount})`:draftMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/drafts')}/><ActionRow label={downloadMessages[language].open} icon={<HomeIcon name="arrow" size={20} color={colors.primary}/>} onPress={()=>router.push('/offline')}/></ActionGroup>

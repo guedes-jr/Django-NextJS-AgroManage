@@ -4,6 +4,7 @@ import type { PaymentMethod } from "@/services/onboarding";
 
 import WhatsAppContactOptions from "@/components/auth/WhatsAppContactOptions";
 import SegmentFeaturesPanel from "@/components/settings/SegmentFeaturesPanel";
+import { SecurityPanel } from "@/components/settings/SecurityPanel";
 import { BackupPanel } from "@/components/settings/BackupPanel";
 import type { Member } from "@/services/memberService";
 import { MembersPanel } from "@/components/settings/MembersPanel";
@@ -255,7 +256,7 @@ export default function SettingsPage() {
     new_password_confirm: ''
   });
   const [savingPassword, setSavingPassword] = useState(false);
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [securityVersion, setSecurityVersion] = useState(0);
   const [preferences, setPreferences] = useState<UserPreferences>(() => getInitialPreferences());
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [languageDraft, setLanguageDraft] = useState<typeof language | null>(null);
@@ -654,26 +655,12 @@ export default function SettingsPage() {
       setPasswordModalOpen(false);
       setPasswordForm({ old_password: '', new_password: '', new_password_confirm: '' });
       setSuccess(t("settings.passwordChanged"));
+      setSecurityVersion(value => value + 1);
     } catch (err: any) {
       const msg = err.response?.data?.old_password || err.response?.data?.detail || t("settings.passwordChangeError");
       setError(msg);
     } finally {
       setSavingPassword(false);
-    }
-  };
-
-  const handleToggle2FA = async () => {
-    try {
-      if (twoFactorEnabled) {
-        await apiClient.post("/auth/disable-2fa/");
-        setTwoFactorEnabled(false);
-        setSuccess(t("settings.twoFactorDisabled"));
-      } else {
-        setSuccess(t("settings.twoFactorSetup"));
-        setTwoFactorEnabled(true);
-      }
-    } catch {
-      setError(t("settings.twoFactorError"));
     }
   };
 
@@ -769,14 +756,14 @@ export default function SettingsPage() {
       </div>
 
       <div className="settings-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
-        {currentTab && <header className={`settings-tab-heading ${activeTab === "organization" || activeTab === "members" || activeTab === "subscription" ? "settings-tab-heading-rural" : ""}`}>
+        {currentTab && <header className="settings-tab-heading">
           <span className="settings-tab-heading-icon"><currentTab.icon size={25} aria-hidden="true"/></span>
           <div className="settings-tab-heading-copy">
             <h2>{activeTab === "organization" && org?.name ? org.name : currentTab.label}</h2>
             <p>{t(currentTab.description)}</p>
           </div>
         </header>}
-        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" || activeTab === "members" ? "settings-panel-flush" : ""}`}>
+        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" || activeTab === "members" || activeTab === "backup" || activeTab === "security" ? "settings-panel-flush" : ""}`}>
             {loading ? (
               <div className="d-flex align-items-center justify-content-center py-5">
                 <Loader2 className="animate-spin text-primary" size={32} />
@@ -1230,45 +1217,7 @@ export default function SettingsPage() {
                   />
                 )}
 
-                {/* --- Security Tab --- */}
-                {activeTab === "security" && (
-                  <div className="fade-in">
-                     <div className="section-header mb-5">
-                      <h2 className="fw-bold h5 mb-1">{t("settings.security.title")}</h2>
-                      <p className="small text-muted-foreground">{t("settings.security.description")}</p>
-                    </div>
-
-                    <div className="dashboard-card p-4 border-dashed mb-4">
-                      <div className="d-flex justify-content-between align-items-center">
-                        <div>
-                          <h4 className="fw-bold small mb-1">{t("settings.security.changePassword")}</h4>
-                          <p className="extra-small text-muted-foreground mb-0">{t("settings.security.passwordTip")}</p>
-                        </div>
-                        <button 
-                          onClick={() => setPasswordModalOpen(true)}
-                          className="btn-secondary-elegant py-2 px-4 small fw-bold"
-                        >
-                          {t("settings.security.change")}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="dashboard-card p-4 border-dashed">
-                      <div className="d-flex justify-content-between align-items-center">
-                        <div>
-                          <h4 className="fw-bold small mb-1">{t("settings.security.twoFactor")}</h4>
-                          <p className="extra-small text-muted-foreground mb-0">{t("settings.security.twoFactorDescription")}</p>
-                        </div>
-                        <button 
-                          onClick={handleToggle2FA}
-                          className={`btn-sm px-3 py-1 fw-bold rounded-xl border-0 ${twoFactorEnabled ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}`}
-                        >
-                          {twoFactorEnabled ? t("settings.security.enabled") : t("settings.security.disabled")}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                {activeTab === "security" && <SecurityPanel key={securityVersion} onChangePassword={() => setPasswordModalOpen(true)}/>}
 
               </>
             )}

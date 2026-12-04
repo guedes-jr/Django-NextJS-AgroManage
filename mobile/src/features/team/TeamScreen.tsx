@@ -30,7 +30,7 @@ export function TeamScreen(){
  const count=(r:Member['role'])=>all.filter(m=>m.is_active&&m.role===r).length;
  const initials=(name:string)=>name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';
  const header=<View style={ms.header}>
-  <SettingsBanner title={t.title} subtitle={t.subtitle} icon="group" rural/>
+  <SettingsBanner title={t.title} subtitle={t.subtitle} icon="group"/>
   <KpiStrip items={[
    {key:'active',label:copy.active,value:q.data?String(all.filter(member=>member.is_active).length):'—',selected:active==='active'&&!role,onPress:()=>{setActive('active');setRole('');}},
    {key:'inactive',label:copy.inactive,value:q.data?String(all.filter(member=>!member.is_active).length):'—',selected:active==='inactive'&&!role,onPress:()=>{setActive('inactive');setRole('');}},

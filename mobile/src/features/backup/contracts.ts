@@ -7,6 +7,7 @@ export const backupRunSchema=z.object({id:z.uuid(),status:backupStatusSchema,tri
  created_at:z.string(),verified_at:z.string().nullable(),records:z.number().nullable().optional()}).loose();
 export const backupOverviewSchema=z.object({
  policy:z.object({enabled:z.boolean(),frequency:z.enum(['daily','weekly']),hour:z.number().int().min(0).max(23),weekday:z.number().int().min(0).max(6),retention:z.number()}),
+ storage:z.object({verified_count:z.number().int().nonnegative(),verified_bytes:z.number().int().nonnegative()}).optional(),
  destination:z.string().nullable(),next_run_at:z.string().nullable(),last_verified:backupRunSchema.nullable(),runs:z.array(backupRunSchema),
  alerts:z.array(z.object({code:z.string(),severity:z.string()})),
 }).loose();

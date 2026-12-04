@@ -169,3 +169,6 @@ class OperatorRecordOwnership(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['user', 'model_label', 'object_id'], name='unique_operator_record_ownership')]
+
+# Register the separate account-security models with Django's app registry.
+from .security_models import AccountSecurity, AccountSecurityEvent, AccountSession  # noqa: E402,F401

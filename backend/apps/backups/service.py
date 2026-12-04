@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from apps.integrations.results import ConfigurationError, IntegrationError
@@ -276,8 +277,9 @@ def describe_run(run):
 def overview(organization, *, limit=20):
     policy = policy_for(organization)
     runs = list(BackupRun.objects.filter(organization=organization).order_by("-created_at")[:limit])
-    last_verified = next((run for run in runs if run.status == BackupRun.Status.VERIFIED), None) or \
-        BackupRun.objects.filter(organization=organization, status=BackupRun.Status.VERIFIED).order_by("-verified_at").first()
+    verified = BackupRun.objects.filter(organization=organization, status=BackupRun.Status.VERIFIED)
+    last_verified = verified.order_by("-verified_at").first()
+    storage = verified.aggregate(verified_count=Count("pk"), verified_bytes=Sum("size", default=0))
     try:
         destination_name = destination(organization).display_name
     except ConfigurationError:
@@ -285,7 +287,7 @@ def overview(organization, *, limit=20):
     return {
         "policy": {"enabled": policy.enabled, "frequency": policy.frequency, "hour": policy.hour, "weekday": policy.weekday, "retention": policy.retention},
         "destination": destination_name, "next_run_at": next_run_at(policy),
-        "last_verified": describe_run(last_verified) if last_verified else None,
+        "last_verified": describe_run(last_verified) if last_verified else None, "storage": storage,
         "runs": [describe_run(run) for run in runs], "alerts": alerts(organization),
     }
 

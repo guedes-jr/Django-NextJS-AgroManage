@@ -1,10 +1,11 @@
+import {accountSecurityMessages} from '../security/accountSecurityMessages';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { MessageKey } from '../../i18n/messages';
-import { authError, type AuthFailure } from '../../services/authApi';
+import { authError, MfaChallenge, type AuthFailure } from '../../services/authApi';
 import { credentialsSchema, type Credentials } from './contracts';
 import { useAuth } from './AuthProvider';
 import { Action, AuthShell, AuthSwitchLink, Brand, Field, LoginCard, Notice, styles } from './AuthControls';
@@ -25,22 +26,37 @@ export function LoginScreen() {
   const [googleBusy, setGoogleBusy] = useState(false);
   const [registrationBusy, setRegistrationBusy] = useState(false);
   const [failure, setFailure] = useState<AuthFailure | null>(null);
+  const [challenge,setChallenge]=useState("");
+  const [securityCode,setSecurityCode]=useState("");
+  const [verifying,setVerifying]=useState(false);
+  const securityText=accountSecurityMessages[language];
   const [sent, setSent] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { control, handleSubmit, formState: { errors, isSubmitting }, resetField, clearErrors, setValue } = useForm<Credentials>({
     resolver: zodResolver(credentialsSchema), defaultValues: { email: '', password: '' },
   });
   const recoveryForm = useForm<{ email: string }>({ resolver: zodResolver(recoverySchema), defaultValues: { email: '' } });
-  const busy = registrationBusy || googleBusy || isSubmitting || recoveryForm.formState.isSubmitting;
+  const busy = verifying || registrationBusy || googleBusy || isSubmitting || recoveryForm.formState.isSubmitting;
   const changeView = (value: typeof view) => {
     if (busy) return;
     Keyboard.dismiss();
     resetField('password'); clearErrors(); recoveryForm.clearErrors(); setFailure(null); setSent(false); setCreated(false); setView(value);
   };
+  const handleLoginFailure=(error:unknown)=>{
+    if(error instanceof MfaChallenge){setChallenge(error.challenge);setFailure(null);}
+    else setFailure(authError(error));
+  };
+  const verify=async()=>{
+    if(verifying||!securityCode.trim())return;
+    setVerifying(true);setFailure(null);
+    try{await controller.verifyLogin(challenge,securityCode,remember);}
+    catch(error){handleLoginFailure(error);}
+    finally{setVerifying(false);}
+  };
   const submit = handleSubmit(async values => {
     Keyboard.dismiss(); setFailure(null);
     try { await controller.signIn(values.email, values.password, remember); resetField('password'); }
-    catch (error) { setFailure(authError(error)); resetField('password'); }
+    catch (error) { handleLoginFailure(error); resetField('password'); }
   });
   const recover = recoveryForm.handleSubmit(async values => {
     Keyboard.dismiss(); setFailure(null);
@@ -74,6 +90,11 @@ export function LoginScreen() {
           <Action onGreen label={t.sendRecovery} busy={busy} disabled={!configured} onPress={() => void recover()} />
         </>}
         <AuthSwitchLink label={t.signIn} disabled={busy} onPress={() => changeView('login')} />
+      </> : challenge ? <>
+        <Field onGreen label={securityText.code} value={securityCode} onChangeText={setSecurityCode} editable={!verifying}
+          autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" maxLength={16} onSubmitEditing={()=>void verify()}/>
+        <Action onGreen label={securityText.verify} disabled={!securityCode.trim()} busy={verifying} onPress={()=>void verify()}/>
+        <AuthSwitchLink label={securityText.signInAgain} disabled={verifying} onPress={()=>{setChallenge("");setSecurityCode("");setFailure(null);}}/>
       </> : <>
         <Controller control={control} name="email" render={({ field: { onChange, onBlur, value, ref } }) =>
           <Field onGreen emailIcon ref={ref} label={t.email} placeholder={t.emailPlaceholder} value={value} onChangeText={onChange} onBlur={onBlur} editable={!busy}
@@ -96,7 +117,7 @@ export function LoginScreen() {
         </Pressable>
         </View>
         <Action onGreen icon="signIn" label={busy ? t.signingIn : t.signIn} busy={busy} disabled={!configured} onPress={() => void submit()} />
-        <GoogleLoginButton disabled={busy || !configured} onBusyChange={setGoogleBusy} onCredential={credential => controller.signInGoogle(credential, remember)} onError={error => setFailure(authError(error))} />
+        <GoogleLoginButton disabled={busy || !configured} onBusyChange={setGoogleBusy} onCredential={credential => controller.signInGoogle(credential, remember)} onError={handleLoginFailure} />
         <View style={styles.signupRow}>
           <View style={styles.signupRule} />
           <Pressable accessibilityRole="button" accessibilityLabel={t.registerLink} disabled={busy} onPress={() => changeView('register')} style={styles.signupLink}>

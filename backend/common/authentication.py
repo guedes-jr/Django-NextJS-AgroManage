@@ -29,6 +29,9 @@ class ActiveOrganizationJWTAuthentication(JWTAuthentication):
                 translate_message("Sessão encerrada. Entre novamente."),
                 code="session_revoked",
             )
+        from apps.accounts.security import enforce_session
+
+        enforce_session(user, validated_token, touch=True)
         grant_id = validated_token.get("support_grant_id")
         if grant_id:
             from apps.platform_admin.models import SupportAccessGrant

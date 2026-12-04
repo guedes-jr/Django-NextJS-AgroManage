@@ -103,6 +103,10 @@ class AffiliatePortalLoginSerializer(serializers.Serializer):
         if affiliate.status != AffiliateProfile.Status.ACTIVE:
             raise serializers.ValidationError("Acesso do afiliado está inativo.")
         data["user"] = user
+        from apps.accounts.security_models import AccountSecurity
+
+        if AccountSecurity.objects.filter(user=user).exclude(secret="").exists():
+            raise serializers.ValidationError("Entre pela página principal para confirmar a autenticação em dois fatores.")
         data["affiliate"] = affiliate
         return data
 

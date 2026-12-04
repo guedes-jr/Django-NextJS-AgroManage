@@ -4,12 +4,17 @@ Accounts app URLs — authentication and user management.
 from django.urls import path, include, re_path
 from rest_framework.routers import DefaultRouter
 
-from . import views, invitation_views
+from . import views, invitation_views, security_views
 
 router = DefaultRouter()
 router.register(r"users", views.UserViewSet, basename="user")
 
 urlpatterns = [
+    path("login/verify/", security_views.confirm_login, name="auth_verify_login"),
+    path("security/", security_views.overview, name="auth_security"),
+    path("security/sessions/revoke-others/", security_views.revoke_others, name="auth_revoke_other_sessions"),
+    path("security/authenticator/<str:action>/", security_views.authenticator, name="auth_authenticator"),
+
     path("organization-invitations/inspect/", invitation_views.invitation_inspect, name="organization-invitation-inspect"),
     path("organization-invitations/accept/", invitation_views.invitation_accept, name="organization-invitation-accept"),
     path("operator-options/", views.operator_options, name="operator-options"),

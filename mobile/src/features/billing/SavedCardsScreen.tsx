@@ -145,7 +145,7 @@ export function SavedCardsScreen(){
 
  return <AgendaFormShell title={t.pageTitle} backLabel={t.back} onBack={goBack}>
   <ScrollView contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled">
-   <SettingsBanner title={t.pageTitle} subtitle={t.pageSubtitle} icon="card" rural/>
+   <SettingsBanner title={t.pageTitle} subtitle={t.pageSubtitle} icon="card"/>
    <SectionLabel title={t.list}/>
    {!allowed?<Notice tone="neutral" text={t.adminOnly}/>:query.isPending?<SkeletonList rows={3}/>:query.isError?
     <ErrorState message={t.loadError} language={language} onRetry={()=>void query.refetch()}/>:

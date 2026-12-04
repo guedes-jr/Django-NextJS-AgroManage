@@ -147,7 +147,7 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
   const retry = useCallback(() => { setLoading(true); setAttempt(value => value + 1); }, []);
 
   return <section className="settings-section members-dashboard" aria-labelledby="members-title">
-    {!embedded && <header className="settings-tab-heading settings-tab-heading-rural">
+    {!embedded && <header className="settings-tab-heading">
       <span className="settings-tab-heading-icon"><Users size={25} aria-hidden="true"/></span>
       <div className="settings-tab-heading-copy"><h2>{t("members.title")}</h2><p>{t("members.description")}</p></div>
     </header>}

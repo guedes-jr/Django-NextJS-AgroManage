@@ -16,8 +16,9 @@ test('backup policy input rejects invalid hours and unknown fields',()=>{
 
 test('backup overview parses and unknown error codes fall back',()=>{
  const run={id:'3f0c1c4e-2b7a-4c8e-9a51-6f1d2e3a4b5c',status:'failed',trigger:'manual',error_stage:'transfer',error_code:'http_500',size:null,destination:'Google Drive',created_at:'2026-11-28T10:00:00Z',verified_at:null};
- const value=backupOverviewSchema.parse({policy:{enabled:true,frequency:'daily',hour:2,weekday:6,retention:30},destination:'Google Drive',next_run_at:null,last_verified:null,runs:[run],alerts:[]});
+ const value=backupOverviewSchema.parse({policy:{enabled:true,frequency:'daily',hour:2,weekday:6,retention:30},destination:'Google Drive',next_run_at:null,last_verified:null,runs:[run],alerts:[],storage:{verified_count:3,verified_bytes:3072}});
  assert.equal(value.runs[0]?.status,'failed');
+ assert.deepEqual(value.storage,{verified_count:3,verified_bytes:3072});
  assert.equal(errorKey('http_500'),'other');
  assert.equal(errorKey('quota_exceeded'),'quota_exceeded');
 });

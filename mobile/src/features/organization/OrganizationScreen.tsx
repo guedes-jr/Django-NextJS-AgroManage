@@ -111,7 +111,7 @@ export function OrganizationScreen(){
   finally{setBusy(false);}};
  return <WorkspaceShell active="settings" title={t.title}><ScrollView ref={scroll} contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await Promise.all([refetch(),inv.refetch()]);}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>}>
   {!allowed?<EmptyState title={w.noAccess}/>:q.isPending?<SkeletonList rows={3}/>:q.isError||!o?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<>
-   <SettingsBanner title={o.name} subtitle={t.subtitle} icon="home" rural/>
+   <SettingsBanner title={o.name} subtitle={t.subtitle} icon="home"/>
    <View style={organizationStyles.summary}>
     <MetricGrid columns={2} items={[{label:t.status,value:o.status_display||'—'},{label:t.currentPlan,value:o.subscription?.plan_name||o.plan_display||'—'}]}/>
     {!!renewal&&<InfoList rows={[[t.renewal,renewal]]}/>}
@@ -148,7 +148,7 @@ export function OrganizationScreen(){
      <ActionRow label={t.billingHelp} icon={<HomeIcon name="heart" size={20} color={colors.primary}/>} onPress={()=>router.push('/support')}/>
     </ActionGroup>
    </View>
-   {o.subscription&&<SettingsBanner title={t.wholeSubscription} subtitle={t.planPayments} icon="card" rural
+   {o.subscription&&<SettingsBanner title={t.wholeSubscription} subtitle={t.planPayments} icon="card"
     onLayout={event=>{subscriptionPosition.current=event.nativeEvent.layout.y;}}/>}
    {o.subscription&&<View style={billingStyles.overview}>
     <View style={billingStyles.overviewItem}>

@@ -1,4 +1,5 @@
 "use client";
+import { accountSecurityMessages } from "@/lib/accountSecurityMessages";
 import { usePublicLocale } from "@/lib/publicLocale";
 
 import UserContacts, { initialContacts, type UserContact } from "@/components/auth/UserContacts";
@@ -119,6 +120,9 @@ const titles: Record<View, { title: string; subtitle: string }> = {
   const [view, setView] = useState<View>("login");
   const [showPwd, setShowPwd] = useState(false);
   const [showPwdConfirm, setShowPwdConfirm] = useState(false);
+  const [challenge, setChallenge] = useState("");
+  const [securityCode, setSecurityCode] = useState("");
+  const securityText = accountSecurityMessages[language];
   const [loading, setLoading] = useState(false);
   const [docsChoice, setDocsChoice] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -197,6 +201,8 @@ const titles: Record<View, { title: string; subtitle: string }> = {
   const goTo = (next: View) => {
     if (loading || next === view) return;
     setView(next);
+    setChallenge("");
+    setSecurityCode("");
     setError("");
     formContainerRef.current?.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -229,21 +235,30 @@ const titles: Record<View, { title: string; subtitle: string }> = {
     }
   }, [router, setTheme]);
 
+  const acceptLogin = useCallback(async (data: LoginResponse | { challenge: string }) => {
+    if ("challenge" in data) {
+      setChallenge(data.challenge);
+      setFormData(previous => ({ ...previous, password: "" }));
+      return;
+    }
+    await completeLogin(data);
+  }, [completeLogin]);
+
   const handleGoogleCredential = useCallback(async (response: GoogleCredentialResponse) => {
     setLoading(true);
     setError("");
     try {
-      const { data } = await apiClient.post<LoginResponse>("/auth/google/", {
+      const { data } = await apiClient.post<LoginResponse | { challenge: string }>("/auth/google/", {
         credential: response.credential,
       });
-      await completeLogin(data);
+      await acceptLogin(data);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: Record<string, unknown> } };
       setError(apiErrorMessage(axiosErr.response?.data) ?? t("workspace.couldNotSignInWithGoogle"));
     } finally {
       setLoading(false);
     }
-  }, [completeLogin, t]);
+  }, [acceptLogin, t]);
 
   useEffect(() => {
     const target = googleButtonRef.current;
@@ -271,12 +286,15 @@ const titles: Record<View, { title: string; subtitle: string }> = {
     setError("");
 
     try {
-      if (view === "login") {
-        const { data } = await apiClient.post<LoginResponse>("/auth/login/", {
+      if (view === "login" && challenge) {
+        const { data } = await apiClient.post<LoginResponse>("/auth/login/verify/", { challenge, code: securityCode });
+        await completeLogin(data);
+      } else if (view === "login") {
+        const { data } = await apiClient.post<LoginResponse | { challenge: string }>("/auth/login/", {
           email: formData.email,
           password: formData.password,
         });
-        await completeLogin(data);
+        await acceptLogin(data);
       } else if (view === "register") {
         // O tracking iniciado ao abrir o link pode ainda estar em andamento quando
         // o formulário é enviado. Aguarde-o para não cadastrar sem a atribuição.
@@ -372,6 +390,11 @@ const titles: Record<View, { title: string; subtitle: string }> = {
               {error && <div className="login-error" role="alert">{error}</div>}
               <form onSubmit={handleSubmit} className="login-form">
                 <div className="login-fields">
+                  {challenge ? <div className="login-input-group">
+                    <label htmlFor="security-code">{securityText.code}</label>
+                    <input id="security-code" autoComplete="one-time-code" className="login-input" required maxLength={16}
+                      value={securityCode} onChange={event => setSecurityCode(event.target.value)} autoFocus/>
+                  </div> : <>
                   {view === "register" && (
                     <div className="login-input-group">
                       <label htmlFor="name"><User size={18} aria-hidden="true"/>{t("users.name")}</label>
@@ -422,17 +445,19 @@ const titles: Record<View, { title: string; subtitle: string }> = {
                       <button type="button" className="btn-link-agro" onClick={() => goTo("forgot")}>{t("workspace.forgotPassword")}</button>
                     </div>
                   )}
+                  </>}
                 </div>
                 <div className="login-submit-row">
                 <button type="submit" className="btn-login" disabled={loading} aria-busy={loading}>
-                  {loading ? <><span className="spinner-border spinner-border-sm" aria-hidden="true"/><span role="status">{t("affiliate.loading")}</span></> : <><LogIn size={23} aria-hidden="true"/><span>{view === "login" ? t("login") : view === "register" ? t("workspace.createMyAccount") : t("workspace.sendAccessLink")}</span></>}
+                  {loading ? <><span className="spinner-border spinner-border-sm" aria-hidden="true"/><span role="status">{t("affiliate.loading")}</span></> : <><LogIn size={23} aria-hidden="true"/><span>{challenge ? securityText.verify : view === "login" ? t("login") : view === "register" ? t("workspace.createMyAccount") : t("workspace.sendAccessLink")}</span></>}
                 </button>
                 </div>
+                {challenge && <button type="button" className="btn-link-agro" disabled={loading} onClick={() => { setChallenge(""); setSecurityCode(""); setError(""); }}>{securityText.signInAgain}</button>}
                 {view !== "login" && <div className="login-back login-signup"><span aria-hidden="true"/><p>{view === "register" && <>{t("login.hasAccount")} </>}<button type="button" disabled={loading} onClick={() => goTo("login")}>{t("login")}</button></p><span aria-hidden="true"/></div>}
               </form>
             </div>
             {view === "login" && <>
-              <div className="login-google"><div className="login-divider"><span>{t("workspace.or")}</span></div><div ref={googleButtonRef} className={`google-login-slot${loading ? " is-loading" : ""}${!googleReady || !googleClientId || googleFailed ? " is-pending" : ""}`} aria-label={t("workspace.signInWithGoogle")}/>{(!googleClientId || !googleReady || googleFailed) && <><button type="button" className="login-google-fallback" disabled aria-label={t("workspace.signInWithGoogle")}><span aria-hidden="true">G</span>{t("workspace.signInWithGoogle")}</button><p className="login-google-hint">{t(!googleClientId || googleFailed ? "login.googleUnavailable" : "login.googleLoading")}</p></>}</div>
+              <div className="login-google" hidden={!!challenge}><div className="login-divider"><span>{t("workspace.or")}</span></div><div ref={googleButtonRef} className={`google-login-slot${loading ? " is-loading" : ""}${!googleReady || !googleClientId || googleFailed ? " is-pending" : ""}`} aria-label={t("workspace.signInWithGoogle")}/>{(!googleClientId || !googleReady || googleFailed) && <><button type="button" className="login-google-fallback" disabled aria-label={t("workspace.signInWithGoogle")}><span aria-hidden="true">G</span>{t("workspace.signInWithGoogle")}</button><p className="login-google-hint">{t(!googleClientId || googleFailed ? "login.googleUnavailable" : "login.googleLoading")}</p></>}</div>
               <div className="login-signup"><span aria-hidden="true"/><p>{t("login.noAccount")} <button type="button" disabled={loading} onClick={() => goTo("register")}>{t("login.register")}</button></p><span aria-hidden="true"/></div>
             </>}
             </div>

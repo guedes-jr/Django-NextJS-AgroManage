@@ -5,7 +5,7 @@ import { parseApiUrl, selectApiUrl, sessionStorageKey, legalUrls } from '../src/
 import { languages, messages, resolveLanguage } from '../src/i18n/messages';
 import { credentialsSchema, registrationSchema, newPasswordSchema, organizationSchema, tokensSchema, userSchema, type Tokens } from '../src/features/auth/contracts';
 import { SessionController, type TokenVault } from '../src/features/auth/sessionController';
-import { AuthFailure, RegistrationFailure, authError, registrationError, createAuthApi, type AuthApi } from '../src/services/authApi';
+import { AuthFailure, MfaChallenge, RegistrationFailure, authError, registrationError, createAuthApi, type AuthApi } from '../src/services/authApi';
 
 const tokens = { access: 'synthetic-access', refresh: 'synthetic-refresh' };
 const user = userSchema.parse({ id: 'user-1', full_name: 'Pessoa de teste', email: 'test@example.com', force_password_change: false,
@@ -16,6 +16,13 @@ function fixture(overrides: Partial<AuthApi> = {}) {
   let saved: Tokens | null = null;
   let revokeCount = 0;
   const api: AuthApi = {
+    verifyLogin:async()=>{throw Error('unused');},
+    accountSecurity:async()=>{throw Error('unused');},
+    revokeOtherSessions:async()=>{throw Error('unused');},
+    startAuthenticator:async()=>{throw Error('unused');},
+    enableAuthenticator:async()=>{throw Error('unused');},
+    disableAuthenticator:async()=>{throw Error('unused');},
+    changeCurrentPassword:async()=>{throw Error('unused');},
     memberActivity:async()=>[],
     savedCards:async()=>({available:false,cards:[]}),
     registerSavedCard:async()=>{throw Error('unused');},
@@ -131,6 +138,22 @@ test('sign-in validates user and organization before storing tokens and uses org
   const state = f.controller.getSnapshot();
   assert.equal(state.status, 'signedIn');
   if (state.status === 'signedIn') assert.equal(state.session.organization.language, 'es');
+});
+test('an authenticator challenge stores no session until the second factor succeeds', async () => {
+  const f = fixture({
+    login:async()=>{throw new MfaChallenge('test-challenge');},
+    verifyLogin:async(challenge,code)=>{
+      assert.equal(challenge,'test-challenge');
+      assert.equal(code,'123456');
+      return tokens;
+    },
+  });
+  await f.controller.restore();
+  await assert.rejects(f.controller.signIn('test@example.com','password',true),MfaChallenge);
+  assert.equal(f.saved(),null);
+  await f.controller.verifyLogin('test-challenge','123456',true);
+  assert.deepEqual(f.saved(),tokens);
+  assert.equal(f.controller.getSnapshot().status,'signedIn');
 });
 test('failed credentials never persist a session', async () => {
   const f = fixture({ login: async () => { throw new AuthFailure('invalidCredentials'); } });

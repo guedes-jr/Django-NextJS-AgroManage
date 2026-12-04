@@ -25,6 +25,7 @@ from .serializers import (
     CreateMemberSerializer,
 )
 from .tokens import issue_tokens_for_user
+from . import security, security_views
 from .google_oauth import (
     GoogleOAuthConfigurationError,
     GoogleOAuthError,
@@ -165,7 +166,6 @@ def login_view(request):
     """Authenticate user and return JWT tokens."""
     serializer = LoginSerializer(data=request.data)
     if not serializer.is_valid():
-        print(f"[AUTH] Login failed for {request.data.get('email')}: {serializer.errors}")
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
     user = serializer.validated_data["user"]
@@ -176,17 +176,17 @@ def login_view(request):
         return Response({"detail": window.message, "code": "maintenance_mode"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
     _ensure_user_organization(user)
 
-    refresh = issue_tokens_for_user(user)
-    from apps.platform_admin.adoption import queue_activity
-    queue_activity(user, "login")
+    return customer_login_response(user, request)
 
-    return Response(
-        {
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "user": UserSerializer(user).data,
-        }
-    )
+
+@transaction.atomic
+def customer_login_response(user, request):
+    profile = security.profile_for_update(user)
+    if profile.secret:
+        response = Response({"challenge": security.challenge_for(user)}, status=status.HTTP_202_ACCEPTED)
+        response["Cache-Control"] = "no-store"
+        return response
+    return security_views.login_response(user, request)
 
 
 @api_view(["POST"])
@@ -233,16 +233,7 @@ def google_login_view(request):
             )
         _ensure_user_organization(user)
 
-    refresh = issue_tokens_for_user(user)
-    from apps.platform_admin.adoption import queue_activity
-    queue_activity(user, "login")
-    return Response(
-        {
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-            "user": UserSerializer(user).data,
-        }
-    )
+    return customer_login_response(user, request)
 
 
 @api_view(["POST"])
@@ -310,19 +301,28 @@ def logout_view(request):
         if refresh_token:
             token = RefreshToken(refresh_token)
             token.blacklist()
+            security.revoke_token_session(token)
         return Response({"detail": translate_message("Logout realizado com sucesso.")})
     except Exception:
         return Response({"detail": translate_message("Logout realizado.")})
 
 
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
+@authentication_classes([])
 def refresh_token_view(request):
-    """Refresh access token."""
+    """Refresh access only while the user and the originating session are valid."""
+    from common.authentication import ActiveOrganizationJWTAuthentication, MaintenanceMode
+
     try:
-        refresh_token = request.data.get("refresh")
-        token = RefreshToken(refresh_token)
+        value = request.data.get("refresh")
+        if not isinstance(value, str) or not value:
+            raise ValueError("Missing refresh token")
+        token = RefreshToken(value)
+        ActiveOrganizationJWTAuthentication().get_user(token)
         return Response({"access": str(token.access_token)})
+    except MaintenanceMode:
+        raise
     except Exception:
         return Response(
             {"detail": translate_message("Token inválido ou expirado.")},
@@ -395,6 +395,8 @@ def change_password_view(request):
     request.user.set_password(serializer.validated_data["new_password"])
     request.user.force_password_change = False
     request.user.save()
+    security.revoke_others(request.user, security.session_id(request.auth))
+    security.record_event(request.user, "password_changed", request)
     return Response({"detail": translate_message("Senha alterada com sucesso.")})
 
 
@@ -438,6 +440,7 @@ def force_change_password_view(request):
     request.user.set_password(new_password)
     request.user.force_password_change = False
     request.user.save()
+    security.record_event(request.user, "password_changed", request)
     return Response({"detail": translate_message("Senha atualizada com sucesso.")})
 
 
