@@ -3,6 +3,8 @@ from rest_framework.test import APITestCase
 
 from apps.organizations.models import Organization
 
+from apps.livestock.models import Animal, MilkTank, Species
+
 from ..models import Farm
 
 User = get_user_model()
@@ -36,3 +38,23 @@ class OrganizationFarmTests(APITestCase):
         response = self.client.get("/api/v1/farms/organization/")
         self.assertEqual(response.data["id"], str(first.id))
         self.assertNotEqual(response.data["id"], str(inactive.id))
+
+    def test_farm_with_the_dairy_herd_wins_over_an_older_farm(self):
+        # Production case: the older farm only had pigs, the dairy cows were on a second farm.
+        Farm.objects.filter(organization=self.organization).delete()
+        older = Farm.objects.create(organization=self.organization, name="Fazenda Principal")
+        dairy = Farm.objects.create(organization=self.organization, name="Faz Angical")
+        cattle, _ = Species.objects.get_or_create(code="bovinos", defaults={"name": "Bovinos"})
+        Animal.objects.create(identifier="B1", farm=older, species=cattle, gender="F", status="active")
+        for identifier in ("V1", "V2"):
+            Animal.objects.create(identifier=identifier, farm=dairy, species=cattle, cattle_purpose="dairy", gender="F", status="active")
+        self.assertEqual(self.client.get("/api/v1/farms/organization/").data["id"], str(dairy.id))
+        self.assertNotEqual(str(older.id), str(dairy.id))
+
+    def test_milk_tank_is_the_oldest_active_tank_of_the_farm(self):
+        Farm.objects.filter(organization=self.organization).delete()
+        farm = Farm.objects.create(organization=self.organization, name="Sede")
+        self.assertIsNone(self.client.get("/api/v1/farms/organization/").data["milk_tank"])
+        first = MilkTank.objects.create(farm=farm, name="ted", capacity_liters=1000)
+        MilkTank.objects.create(farm=farm, name="A novo", capacity_liters=1000)
+        self.assertEqual(self.client.get("/api/v1/farms/organization/").data["milk_tank"], str(first.id))

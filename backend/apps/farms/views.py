@@ -1,6 +1,6 @@
 from django.utils.translation import gettext as translate_message
 from common.operator_access import operator_scoped
-from django.db.models import Count, DecimalField, F, Sum
+from django.db.models import Count, DecimalField, F, Q, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
@@ -40,13 +40,20 @@ class FarmViewSet(viewsets.ModelViewSet):
     def organization_farm(self, request):
         """The organization's own farm: segments without subdivisions (dairy) always use it.
 
-        The oldest active farm wins; an organization without any farm gets one named after it."""
+        Older organizations may still have several farms: the one holding the dairy herd wins (active
+        dairy cattle, then a milk tank), so its cows keep showing; then the oldest active farm. An
+        organization without any farm gets one named after it."""
         organization = getattr(request.user, "organization", None)
         if not organization:
             raise serializers.ValidationError({"organization": translate_message("Usuário sem organização vinculada.")})
-        farms = Farm.objects.filter(organization=organization).order_by("-is_active", "created_at")
+        farms = Farm.objects.filter(organization=organization).annotate(
+            dairy_cows=Count("animals", filter=Q(animals__cattle_purpose="dairy", animals__status="active"), distinct=True),
+            dairy_tanks=Count("milk_tanks", distinct=True),
+        ).order_by("-is_active", "-dairy_cows", "-dairy_tanks", "created_at")
         farm = farms.first() or Farm.objects.create(organization=organization, name=organization.name[:255])
-        return Response(FarmSerializer(farm, context={"request": request}).data)
+        # One farm = one milk tank: the farm's oldest active tank (same rule as milk_tanks.farm_tank).
+        tank = farm.milk_tanks.filter(is_active=True).order_by("created_at", "id").values_list("id", flat=True).first()
+        return Response({**FarmSerializer(farm, context={"request": request}).data, "milk_tank": str(tank) if tank else None})
 
 
 @operator_scoped

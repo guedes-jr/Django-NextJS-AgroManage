@@ -113,8 +113,9 @@ class DairyWorksheetView(APIView):
             ],
             tanks=[
                 {"id": str(tank.pk), "name": tank.name}
+                # One farm = one tank: the oldest active tank (milk_tanks.farm_tank) comes first.
                 for tank in MilkTank.objects.filter(farm=farm, is_active=True).order_by(
-                    "name", "id"
+                    "created_at", "id"
                 )
             ],
         )

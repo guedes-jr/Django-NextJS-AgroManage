@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Coins, Cylinder, FileText, Milk, RefreshCw, Trash2, Truck } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
-import { cattleError, type Page } from "@/services/cattleService";
+import { cattleService, cattleError, type Page } from "@/services/cattleService";
 import { milkTankService as service, type MilkTank, type TankMovement, type TankQuality, type AvailableMilk, type MilkDeliveryFilters, type MilkDeliveryPage } from "@/services/milkTankService";
 import { milkToday, milkNumber as formatMilkNumber } from "@/services/milkProductionService";
 import { CattleForm, type CattleFormSpec, type CattleField } from "./CattleForm";
@@ -28,6 +28,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
   const canWrite = !!access && !access.read_only;
   const [tanks, setTanks] = useState<MilkTank[]>([]);
   const [tankId, setTankId] = useState(initialTank);
+  const [farmTank, setFarmTank] = useState("");
   // "deliveries" is the prototype's main view; movements and quality keep the existing tank tools.
   const [view, setView] = useState<"deliveries" | "tank" | "quality">(initialTab === "quality" ? "quality" : initialTab === "movements" ? "tank" : "deliveries");
   const tab = view === "quality" ? "quality" : "movements";
@@ -58,10 +59,10 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
     const timer = setTimeout(() => {
       setLoading(true); setError("");
       // The organization is the farm (no subdivisions) and has one milk tank: it is selected automatically.
-      Promise.all([service.tanks(controller.signal),
+      Promise.all([service.tanks(controller.signal), cattleService.organizationFarm(controller.signal),
         tab === "movements" ? service.movements({ ...(tankId ? { tank: tankId } : {}), ...(kind ? { kind } : {}), page }, controller.signal) : Promise.resolve(null),
         tab === "quality" ? service.quality({ ...(tankId ? { tank: tankId } : {}), page }, controller.signal) : Promise.resolve(null)])
-        .then(([tanks, records, quality]) => { if (!controller.signal.aborted) { setTanks(tanks); setTankId(current => current || ((tanks.find(row => row.is_active) ?? tanks[0])?.id ?? "")); setRecords(records); setQuality(quality); } })
+        .then(([tanks, own, records, quality]) => { if (!controller.signal.aborted) { setTanks(tanks); setFarmTank(own.milk_tank ?? ""); setTankId(current => current || own.milk_tank || ((tanks.find(row => row.is_active) ?? tanks[0])?.id ?? "")); setRecords(records); setQuality(quality); } })
         .catch(error => { if (!controller.signal.aborted) setError(cattleError(error, language)); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 100);
@@ -162,7 +163,7 @@ export function MilkTankWorkspace({ initialTank = "", initialTab = "deliveries" 
         <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => { setView(value); setPage(1); }}>{label}</button>)}
     </nav>
     <div hidden={view !== "deliveries"} className={tank.page}>
-      <MilkDeliveries tanks={tanks} manager={manager} canWrite={canWrite} onChanged={() => setRevision(value => value + 1)} onTotals={(page, filters) => setDeliveries({ page, filters })} />
+      <MilkDeliveries tanks={tanks} farmTank={farmTank} manager={manager} canWrite={canWrite} onChanged={() => setRevision(value => value + 1)} onTotals={(page, filters) => setDeliveries({ page, filters })} />
     </div>
     {view !== "deliveries" && <>
     <section className={styles.panel}>

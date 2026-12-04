@@ -14,8 +14,8 @@ const toNumber = (text: string) => Number(text.replace(",", ".")) || 0;
 const decimalText = (text: string) => /^\d{0,9}([.,]\d{0,4})?$/.test(text);
 
 /** Tanque de leite → Entregas: launch, filters, deliveries, report and period total (prototype layout, system style). */
-export function MilkDeliveries({ tanks, manager, canWrite, onChanged, onTotals }: {
-  tanks: MilkTank[]; manager: boolean; canWrite: boolean;
+export function MilkDeliveries({ tanks, farmTank, manager, canWrite, onChanged, onTotals }: {
+  tanks: MilkTank[]; farmTank: string; manager: boolean; canWrite: boolean;
   onChanged: () => void; onTotals: (page: MilkDeliveryPage | null, filters: MilkDeliveryFilters) => void;
 }) {
   const { t, language } = useOrganizationLocale();
@@ -25,7 +25,7 @@ export function MilkDeliveries({ tanks, manager, canWrite, onChanged, onTotals }
   const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(language);
   const active = tanks.filter(tank => tank.is_active);
   // The organization is the farm and has a single milk tank: deliveries always leave from it.
-  const tank = active[0];
+  const tank = active.find(row => row.id === farmTank) ?? active[0];
   const [buyer, setBuyer] = useState("");
   const [date, setDate] = useState(milkToday);
   const [sold, setSold] = useState("");
