@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Bell, CircleCheck, Coins, FileText, LayoutGrid, PawPrint, Stethoscope, Users, Warehouse, type LucideProps } from "lucide-react";
 import { useOrganizationLocale } from "@/lib/locale";
 import type { TranslationKey } from "@/lib/localeMessages";
-import { veterinaryService, vetError, type VetAnimal, type VetClient, type VetWorkspace } from "@/services/veterinaryService";
+import { veterinaryService, vetError, type VetAnimal, type VetClient, type VetRegisterResult, type VetWorkspace } from "@/services/veterinaryService";
 import base from "@/components/cattle/cattle.module.css";
 import shared from "@/components/livestock/species-module-home.module.css";
 import styles from "./veterinary.module.css";
@@ -31,6 +31,10 @@ export interface VetContext {
   animals: VetAnimal[];
   today: string;
   reload: () => Promise<void>;
+  /** After a save: put the returned animal in the list and refresh the small summaries in the background. */
+  applySaved: (result: VetRegisterResult) => void;
+  /** Change one animal in the list without reloading the others. */
+  patchAnimal: (id: string, patch: Partial<VetAnimal>) => void;
   /** When the workspace, clients and animals were last loaded. */
   updatedAt: Date | null;
   notify: (message: string) => void;
@@ -86,6 +90,25 @@ export function VeterinaryArea() {
 
   const reload = useCallback(() => load().catch(err => setError(vetError(err, t("vet.error")))), [load, t]);
 
+  // A save used to reload the whole animal list (~1 KB per animal) before freeing the form; on a
+  // farm connection that took seconds and looked like a freeze. Now only the saved animal changes
+  // and the badges/counters (workspace, clients: a few hundred bytes) refresh without blocking.
+  const patchAnimal = useCallback((id: string, patch: Partial<VetAnimal>) => {
+    setAnimals(list => list.map(animal => (animal.id === id ? { ...animal, ...patch } : animal)));
+  }, []);
+  const applySaved = useCallback((result: VetRegisterResult) => {
+    const saved = result.animal_state;
+    if (!saved) {
+      void reload();
+      return;
+    }
+    setAnimals(list => (list.some(animal => animal.id === saved.id) ? list.map(animal => (animal.id === saved.id ? saved : animal)) : [...list, saved]));
+    setUpdatedAt(new Date());
+    Promise.all([veterinaryService.workspace(), veterinaryService.clients()])
+      .then(([ws, cl]) => { setWorkspace(ws); setClients(cl); })
+      .catch(() => undefined);
+  }, [reload]);
+
   const go = useCallback((next: VetTab, options?: { client?: string; preset?: LaunchPreset }) => {
     if (options?.client !== undefined) setFocusClient(options.client);
     if (options?.preset) setPreset(options.preset);
@@ -114,7 +137,7 @@ export function VeterinaryArea() {
   if (!workspace) return <div className={base.page}><p className={styles.muted}>{t("vet.loading")}</p></div>;
 
   const context: VetContext = {
-    t, language, fmt: formatters(language), workspace, clients, animals, today: workspace.today, reload, updatedAt,
+    t, language, fmt: formatters(language), workspace, clients, animals, today: workspace.today, reload, applySaved, patchAnimal, updatedAt,
     notify: setMessage, go, focusClient, setFocusClient,
   };
 

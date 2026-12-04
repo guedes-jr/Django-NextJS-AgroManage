@@ -241,6 +241,8 @@ export interface VetRegisterResult {
   client: { id: string; name: string };
   procedure: VetProcedure;
   alerts: Array<{ kind: VetAlertKind; day: number | null; date: string }>;
+  /** The saved animal as the list shows it (applied in place of reloading every animal). */
+  animal_state?: VetAnimal;
 }
 
 export type VetReportKind = "insemination" | "insemination_not_done" | "diagnosis" | "iatf_protocol" | "other";

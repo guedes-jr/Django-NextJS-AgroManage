@@ -82,6 +82,8 @@ def register_response(result, status_code=status.HTTP_201_CREATED):
         "branch": branch, "animal_created": created, "animal": {"id": str(animal.id), "identifier": animal.identifier},
         "client": {"id": str(procedure.client_id), "name": procedure.client.name},
         "procedure": procedure_data(procedure), "alerts": [{"kind": a.kind, "day": a.day, "date": a.date} for a in alerts],
+        # The saved animal as the list shows it, so the screens update one row instead of reloading every animal.
+        "animal_state": animal_data(services.animal_state(animal), {procedure.client_id: procedure.client}, timezone.localdate()),
     }, status=status_code)
 
 

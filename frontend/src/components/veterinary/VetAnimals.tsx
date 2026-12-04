@@ -51,7 +51,8 @@ export function VetAnimals({ ctx }: { ctx: VetContext }) {
     return { late, days: [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 6) };
   }, [farmAnimals, today]);
 
-  const list = farmAnimals.filter(a => {
+  // Filtered and sorted once per change, not on every render (opening a row, typing in the quick panel).
+  const list = useMemo(() => farmAnimals.filter(a => {
     if (category && a.category !== category) return false;
     if (status && a.status !== status) return false;
     if (procedure && nextKey(a.next) !== procedure) return false;
@@ -59,7 +60,7 @@ export function VetAnimals({ ctx }: { ctx: VetContext }) {
     if (day && day !== "late" && a.next.date !== day) return false;
     if (query && !norm(`${a.identifier} ${a.name}`).includes(norm(query))) return false;
     return true;
-  });
+  }).sort((a, b) => naturalCompare(a.identifier, b.identifier, language)), [farmAnimals, category, status, procedure, day, today, query, language]);
   const filtered = !!(query || procedure || status || category || day);
 
   if (!animals.length) {
@@ -138,7 +139,7 @@ export function VetAnimals({ ctx }: { ctx: VetContext }) {
                 <th>{t("vet.launch.lastProcedure")}</th><th>{t("vet.launch.nextProcedure")}</th><th>{t("vet.animals.visits")}</th><th />
               </tr></thead>
               <tbody>
-                {[...list].sort((a, b) => naturalCompare(a.identifier, b.identifier, language)).map(animal => {
+                {list.map(animal => {
                   const lateNext = !!animal.next.date && animal.next.date < today;
                   const todayNext = animal.next.date === today;
                   return (
@@ -146,7 +147,7 @@ export function VetAnimals({ ctx }: { ctx: VetContext }) {
                       <tr>
                         <td><b>{animal.identifier}</b>{animal.name && <div className={styles.muted}>{animal.name}</div>}</td>
                         <td>
-                          <select className="form-select form-select-sm" value={animal.category} aria-label={t("vet.report.category")} onChange={e => void veterinaryService.setCategory(animal.id, e.target.value as typeof animal.category).then(ctx.reload)}>
+                          <select className="form-select form-select-sm" value={animal.category} aria-label={t("vet.report.category")} onChange={e => { const category = e.target.value as typeof animal.category; const previous = animal.category; ctx.patchAnimal(animal.id, { category }); void veterinaryService.setCategory(animal.id, category).catch(() => ctx.patchAnimal(animal.id, { category: previous })); }}>
                             {CATEGORIES.map(c => <option key={c} value={c}>{categoryLabel(t, c)}</option>)}
                           </select>
                         </td>
@@ -287,7 +288,7 @@ function QuickPanel({ ctx, animal, onClose }: { ctx: VetContext; animal: VetAnim
         : saved.branch === "diagnosis" && action === "diagnosis" ? t("vet.msg.diagnosis", { animal: animal.identifier }) : savedMessage(t, fmt, saved);
       ctx.notify(message);
       onClose();
-      await ctx.reload();
+      ctx.applySaved(saved);
     } catch (err) {
       setError(vetError(err, t("vet.saveError")));
     } finally {

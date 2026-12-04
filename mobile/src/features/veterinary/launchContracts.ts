@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {vetAlertKinds, vetCategories, vetNextSchema, vetStatuses} from './contracts';
+import {vetAlertKinds, vetAnimalSchema, vetCategories, vetNextSchema, vetStatuses, type VetAnimal} from './contracts';
 
 /**
  * Lançar atendimento (VT01, part 2). The server decides and validates every rule; the app
@@ -29,8 +29,17 @@ export const vetRegisterResultSchema=z.object({
   animal:z.object({id:z.uuid(),identifier:z.string()}),client:z.object({id:z.uuid(),name:z.string()}),
   procedure:z.object({id:z.uuid(),kind:z.string(),date:z.iso.date(),result:z.string(),not_done:z.boolean()}),
   alerts:z.array(z.object({kind:z.enum(vetAlertKinds),day:z.number().int().nullable(),date:z.iso.date()})),
+  /** The saved animal as the list shows it: the app updates one row instead of downloading every animal. */
+  animal_state:vetAnimalSchema.optional(),
 });
 export type VetRegisterResult=z.infer<typeof vetRegisterResultSchema>;
+
+/** Corral list after a save: the returned animal replaces its row (or is added); undefined means refetch. */
+export function withSavedAnimal(list:VetAnimal[]|undefined,result:VetRegisterResult):VetAnimal[]|undefined{
+  const saved=result.animal_state;
+  if(!saved||!list)return undefined;
+  return list.some(animal=>animal.id===saved.id)?list.map(animal=>animal.id===saved.id?saved:animal):[...list,saved];
+}
 
 export type LaunchBranch='step'|'iatf'|'diagnosis';
 export function launchBranch(lookup:VetLookup|null):LaunchBranch{

@@ -4,7 +4,7 @@ import {create,AxiosError,type AxiosAdapter} from 'axios';
 import {createAuthApi,VetSaveRejected,VetSaveUnconfirmed} from '../src/services/authApi';
 import {SessionController} from '../src/features/auth/sessionController';
 import {userSchema} from '../src/features/auth/contracts';
-import {blankLaunch,launchBranch,launchPayload,proposedPregnancy,protocolSteps,vetLookupSchema,type LaunchForm,type VetLookup} from '../src/features/veterinary/launchContracts';
+import {blankLaunch,launchBranch,launchPayload,proposedPregnancy,protocolSteps,vetLookupSchema,vetRegisterResultSchema,withSavedAnimal,type LaunchForm,type VetLookup} from '../src/features/veterinary/launchContracts';
 import {veterinaryMessages} from '../src/features/veterinary/messages';
 
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -101,4 +101,17 @@ test('launch copy is complete in the four organization languages',()=>{
     assert.deepEqual(Object.keys(copy).sort(),Object.keys(ref).sort(),language);
     for(const group of ['problems','conducts','methods','discard'] as const)assert.deepEqual(Object.keys(copy[group]).sort(),Object.keys(ref[group]).sort(),`${language}.${group}`);
   }
+});
+
+test('a save updates only its animal in the corral list (no full download)',()=>{
+  const row=(n:number,status:string)=>({id:id(n),client,client_name:'Manuel',farm_name:'Boa Vista',identifier:String(n),name:'',category:'vaca_parida',status,
+    next:{code:'new',day:null,date:null},deadline:'nodate',procedures_count:1,last:{kind:'ultrasound',date:today,result:'open'}});
+  const result=(state?:Record<string,unknown>)=>vetRegisterResultSchema.parse({branch:'insemination',animal_created:false,animal:{id:id(1),identifier:'1'},client:{id:client,name:'Manuel'},
+    procedure:{id:id(50),kind:'insemination',date:today,result:'',not_done:false},alerts:[],...(state?{animal_state:state}:{})});
+  const list=[row(1,'open'),row(2,'open')].map(r=>vetRegisterResultSchema.shape.animal_state.unwrap().parse(r));
+  const updated=withSavedAnimal(list,result({...row(1,'inseminated'),procedures_count:2}));
+  assert.deepEqual(updated?.map(a=>[a.id,a.status,a.procedures_count]),[[id(1),'inseminated',2],[id(2),'open',1]]);
+  assert.equal(withSavedAnimal(list,result({...row(3,'inseminated')}))?.length,3);
+  assert.equal(withSavedAnimal(list,result()),undefined,'older server: refetch the list');
+  assert.equal(withSavedAnimal(undefined,result(row(1,'inseminated'))),undefined,'list never loaded: nothing to patch');
 });

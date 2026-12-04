@@ -7,9 +7,9 @@ import {useAuth} from '../auth/AuthProvider';
 import { AgendaButton, Busy, StatusPill, styles as s } from '../agenda/ui';
 import { AgendaShell } from '../workspace/AppShell';
 import {VetSaveRejected, VetSaveUnconfirmed} from '../../services/authApi';
-import {canUseVeterinary, vetCategories, type VetClient, type VetWorkspace} from './contracts';
+import {canUseVeterinary, vetCategories, type VetAnimal, type VetClient, type VetWorkspace} from './contracts';
 import {
-  addDays, blankLaunch, launchBranch, launchPayload, proposedPregnancy, protocolSteps, vetConducts, vetDiscardReasons, vetMethods,
+  addDays, blankLaunch, launchBranch, launchPayload, proposedPregnancy, protocolSteps, vetConducts, vetDiscardReasons, vetMethods, withSavedAnimal,
   type LaunchForm, type VetRegisterResult,
 } from './launchContracts';
 import {fill, veterinaryMessages} from './messages';
@@ -89,7 +89,10 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
     try{
       const result=await controller.vetRegister(built.payload);
       setOutcome({kind:'saved',result});
-      void queryClient.invalidateQueries({queryKey:['vet-animals']});void queryClient.invalidateQueries({queryKey:['vet-workspace']});void queryClient.invalidateQueries({queryKey:['vet-clients']});
+      // Only the saved animal changes in the list; the full list is downloaded again only when the server did not return it.
+      const list=withSavedAnimal(queryClient.getQueryData<VetAnimal[]>(['vet-animals']),result);
+      if(list)queryClient.setQueryData(['vet-animals'],list);else void queryClient.invalidateQueries({queryKey:['vet-animals']});
+      void queryClient.invalidateQueries({queryKey:['vet-workspace']});void queryClient.invalidateQueries({queryKey:['vet-clients']});
     }catch(error){
       if(error instanceof VetSaveUnconfirmed)setOutcome({kind:'unknown'});
       else setProblem(error instanceof VetSaveRejected&&error.message?error.message:l.rejected);

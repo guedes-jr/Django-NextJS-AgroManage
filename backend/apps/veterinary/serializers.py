@@ -185,8 +185,16 @@ class ProcedureSerializer(serializers.ModelSerializer):
         read_only_fields = PROCEDURE_FIELDS
 
 
+_procedure_fields = None
+
+
 def procedure_data(procedure, today=None):
-    data = ProcedureSerializer(procedure).data
+    # One serializer instance for every row: building DRF fields per procedure cost ~1 ms each
+    # and dominated the animal list (174 animals ≈ 220 ms). to_representation keeps no state.
+    global _procedure_fields
+    if _procedure_fields is None:
+        _procedure_fields = ProcedureSerializer()
+    data = _procedure_fields.to_representation(procedure)
     data["gestation_now"] = selectors.gestation_now(procedure, today or selectors.today_or())
     data["herd_synced"] = "herd" in (procedure.data or {})
     data["pricing"] = (procedure.data or {}).get("pricing")

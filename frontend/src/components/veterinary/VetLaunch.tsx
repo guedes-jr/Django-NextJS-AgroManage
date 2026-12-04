@@ -181,7 +181,7 @@ export function VetLaunch({ ctx, preset }: { ctx: VetContext; preset: LaunchPres
       setForm(blank(result.client.id, form.date, form.responsible));
       setInputs([]);
       setLookup(null);
-      await ctx.reload();
+      ctx.applySaved(result);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setError(vetError(err, t("vet.saveError")));

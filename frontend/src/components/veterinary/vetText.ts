@@ -188,6 +188,14 @@ export function norm(text: string | null | undefined) {
   return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 
+const collators = new Map<string, Intl.Collator>();
+
+/** localeCompare with options builds a collator per call (~40× slower on long lists); reuse one per language. */
 export function naturalCompare(a: string, b: string, language: string) {
-  return String(a).localeCompare(String(b), language, { numeric: true });
+  let collator = collators.get(language);
+  if (!collator) {
+    collator = new Intl.Collator(language, { numeric: true });
+    collators.set(language, collator);
+  }
+  return collator.compare(String(a), String(b));
 }

@@ -170,6 +170,16 @@ class ProcedureRulesTests(VeterinaryBase):
         self.assertEqual(result.data["procedure"]["coverage_method"], "artificial")
         self.assertEqual(self.animal()["status"], "pregnant")
 
+    def test_save_returns_the_animal_row_so_screens_skip_the_full_reload(self):
+        created = self.register(diagnosis="open", conduct="observe_heat")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["animal_state"], self.animal())
+        animal_id = created.data["animal"]["id"]
+        quick = self.client.post(f"/api/v1/veterinary/animals/{animal_id}/quick/", {"date": self.today.isoformat(), "action": "insemination", "bull": "Girolando"}, format="json")
+        self.assertEqual(quick.status_code, 201, quick.data)
+        self.assertEqual(quick.data["animal_state"], self.animal())
+        self.assertEqual(quick.data["animal_state"]["status"], "inseminated")
+
 
 class BillingTests(VeterinaryBase):
     def test_month_billing_pay_all_and_value(self):
