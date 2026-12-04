@@ -47,7 +47,7 @@ export function enabledPaymentMethods(subscription:unknown){
 }
 export type PaymentMethod=typeof paymentMethods[number];
 /** GET organizations/me/invoices/<id>/payment/?method=: links and codes from the gateway. */
-export const invoicePaymentSchema=z.object({method:z.enum(paymentMethods),amount:z.string(),payment_url:z.string().optional().default(''),bank_slip_url:z.string().optional().default(''),
+export const invoicePaymentSchema=z.object({method:z.enum(paymentMethods),amount:z.string(),number:z.string().optional(),payment_url:z.string().optional().default(''),bank_slip_url:z.string().optional().default(''),
  digitable_line:z.string().optional().default(''),due_date:z.string().optional().default(''),pix_copy_paste:z.string().optional().default(''),pix_qr_image:z.string().optional().default(''),expires_at:z.string().optional().default('')}).passthrough();
 export type InvoicePayment=z.infer<typeof invoicePaymentSchema>;
 export type InvoiceState='open'|'overdue'|'paid'|'void';

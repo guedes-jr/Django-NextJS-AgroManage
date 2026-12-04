@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Image,Linking,Share,StyleSheet,Text,View} from 'react-native';
+import {Clipboard,Image,Linking,Modal,ScrollView,Share,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import {useAuth} from '../auth/AuthProvider';
 import {AgendaButton} from '../agenda/ui';
 import {IconTile,ListRow,Notice,SectionLabel} from '../../components/mobile';
@@ -19,6 +20,16 @@ export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceI
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [pixOpen,setPixOpen]=useState(false);
+ const [copyFeedback,setCopyFeedback]=useState('');
+ const {height}=useWindowDimensions();
+ const qrSize=Math.min(328,Math.max(192,height-280));
+ const money=(value:string)=>Number(value).toLocaleString(language,{style:'currency',currency:'BRL'});
+ const closePix=()=>{setPixOpen(false);setCopyFeedback('');};
+ const copyPix=(code:string)=>{
+  try{Clipboard.setString(code);setCopyFeedback(t.copiedPix);}
+  catch{setCopyFeedback(t.copyPixFailed);}
+ };
  const label:Record<PaymentMethod,string>={pix:t.generatePix,boleto:t.boleto,credit_card:t.card};
  const date=(value:string)=>new Date(value.length===10?`${value}T12:00:00`:value).toLocaleString(language,value.length===10?{dateStyle:'short'}:{dateStyle:'short',timeStyle:'short'});
 
@@ -31,7 +42,7 @@ export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceI
   try{setNotice('');await Share.share({message:value});}catch{setNotice(t.shareFailed);}
  };
  const choose=useCallback(async(method:PaymentMethod)=>{
-  setSelected(method);setOption(null);setError('');setNotice('');setBusy(true);
+  setSelected(method);setOption(null);setError('');setNotice('');setPixOpen(false);setCopyFeedback('');setBusy(true);
   try{
    const data=await controller.invoicePayment(invoiceId,method);
    const available=method==='pix'?data.pix_qr_image||data.pix_copy_paste
@@ -39,6 +50,7 @@ export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceI
      :safePaymentUrl(data.payment_url);
    if(!available)throw new Error('Missing payment instructions');
    setOption(data);
+   if(data.method==='pix')setPixOpen(true);
   }catch(error){
    setError(firstApiMessage((error as {response?:{data?:unknown}})?.response?.data)??t.optionError);
   }finally{setBusy(false);}
@@ -64,17 +76,37 @@ export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceI
        {!!option.digitable_line&&<><Text style={type.meta}>{t.line}</Text><Text selectable style={[type.body,type.numeric]}>{option.digitable_line}</Text><AgendaButton label={t.share} onPress={()=>void share(option.digitable_line)}/></>}
        {!!safePaymentUrl(option.bank_slip_url)&&<AgendaButton variant="primary" label={t.openBoleto} onPress={()=>void open(option.bank_slip_url)}/>}
       </>}
-      {option?.method==='pix'&&<>
-       {!!option.pix_qr_image&&<Image accessibilityLabel={t.pix} source={{uri:`data:image/png;base64,${option.pix_qr_image}`}} style={styles.qr}/>}
-       <Text style={type.meta}>{t.pixHelp}</Text>
-       {!!option.pix_copy_paste&&<><Text style={type.meta}>{t.pixCode}</Text><Text selectable style={type.caption}>{option.pix_copy_paste}</Text><AgendaButton variant="primary" label={t.share} onPress={()=>void share(option.pix_copy_paste)}/></>}
-       {!!option.expires_at&&<Text style={type.caption}>{t.expires} {date(option.expires_at)}</Text>}
-      </>}
+      {option?.method==='pix'&&<AgendaButton label={t.viewPix} onPress={()=>setPixOpen(true)}/>}
       {option?.method==='credit_card'&&<>
        <Text style={type.meta}>{t.cardHelp}</Text>
        {!!safePaymentUrl(option.payment_url)&&<AgendaButton variant="primary" label={t.payCard} onPress={()=>void open(option.payment_url)}/>}
       </>}
      </View>}
+    {option?.method==='pix'&&<Modal visible={pixOpen} transparent animationType="fade" onRequestClose={closePix}>
+     <SafeAreaView style={styles.backdrop}>
+      <ScrollView contentContainerStyle={styles.modalScroll}>
+       <View style={styles.modal} accessibilityViewIsModal>
+        <View style={styles.modalHeader}>
+         <Text accessibilityRole="header" style={type.sectionTitle}>{t.pix}</Text>
+         <AgendaButton label={t.closePix} onPress={closePix}/>
+        </View>
+        <View style={styles.summary}>
+         <Text style={type.meta}>{option.number?`${t.invoice} ${option.number}`:t.invoice}</Text>
+         <Text style={[type.sectionTitle,type.numeric]}>{money(option.amount)}</Text>
+        </View>
+        <Text style={type.meta}>{t.pixHelp}</Text>
+        {!!option.pix_qr_image&&<Image accessibilityLabel={t.viewPix} resizeMode="contain"
+         source={{uri:`data:image/png;base64,${option.pix_qr_image}`}} style={[styles.qr,{width:qrSize}]}/>}
+        {!!option.pix_copy_paste&&<>
+         <AgendaButton variant="primary" label={t.copyPix} onPress={()=>copyPix(option.pix_copy_paste)}/>
+         <Text selectable accessibilityLabel={`${t.pixCode}: ${option.pix_copy_paste}`} style={styles.pixCode}>{option.pix_copy_paste}</Text>
+        </>}
+        {!!copyFeedback&&<Text accessibilityLiveRegion="polite" style={type.meta}>{copyFeedback}</Text>}
+        {!!option.expires_at&&<Text style={type.caption}>{t.expires} {date(option.expires_at)}</Text>}
+       </View>
+      </ScrollView>
+     </SafeAreaView>
+    </Modal>}
     {!!notice&&<Notice tone="danger" text={notice}/>}
  </>;
 }
@@ -82,5 +114,11 @@ export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceI
 const styles=StyleSheet.create({
  method:{padding:space.sm,minHeight:44},
  details:{gap:space.sm,padding:space.md,borderRadius:radius.md,backgroundColor:colors.background,borderWidth:1,borderColor:colors.borderSoft},
- qr:{width:'100%',maxWidth:176,aspectRatio:1,alignSelf:'center',borderRadius:radius.sm,backgroundColor:colors.surface},
+ backdrop:{flex:1,backgroundColor:'rgba(0,20,12,0.62)'},
+ modalScroll:{flexGrow:1,justifyContent:'center',alignItems:'center',padding:space.md},
+ modal:{width:'100%',maxWidth:440,padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.surface},
+ modalHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:space.sm},
+ summary:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:space.sm,padding:space.sm,borderRadius:radius.sm,backgroundColor:colors.primarySoft},
+ qr:{maxWidth:'100%',aspectRatio:1,alignSelf:'center',backgroundColor:'#fff'},
+ pixCode:{...type.caption,padding:space.sm,borderRadius:radius.sm,backgroundColor:colors.background},
 });

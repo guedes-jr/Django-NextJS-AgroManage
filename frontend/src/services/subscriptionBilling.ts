@@ -18,7 +18,7 @@ export type PlanInvoicesResponse = {
   advance?: AdvanceCycle | null; next_cycle?: NextCycle | null; missing_document?: boolean;
 };
 export type InvoicePayment = {
-  method: PaymentMethod; amount: string; payment_url?: string; bank_slip_url?: string;
+  method: PaymentMethod; amount: string; number?: string; payment_url?: string; bank_slip_url?: string;
   digitable_line?: string; due_date?: string; pix_copy_paste?: string; pix_qr_image?: string; expires_at?: string;
 };
 

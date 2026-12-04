@@ -505,51 +505,26 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   .members-row-menu-items { min-width: 126px; }
 }
 
-.card-registration-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.card-registration-steps li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 6px;
-  border-radius: 8px;
-  color: var(--muted-foreground);
-  font-size: .78rem;
-  overflow-wrap: anywhere;
-}
-.card-registration-steps li[aria-current="step"] {
-  background: var(--secondary);
-  color: var(--foreground);
-  font-weight: 700;
-}
-.card-registration-steps li > span {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-}
-.card-registration-steps li[aria-current="step"] > span,
-.card-registration-steps li[data-complete="true"] > span {
-  color: var(--primary-foreground);
-  background: var(--primary);
-  border-color: var(--primary);
-}
 .card-registration-layout {
   display: grid;
+  width: min(100%, 360px);
+  justify-self: center;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 12px;
+}
+.card-registration-slide {
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px;
+  margin: -3px;
+}
+.card-registration-progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--primary);
 }
 .card-registration-scene {
-  width: min(100%, 320px);
+  width: 100%;
   perspective: 800px;
 }
 .card-registration-flip {
@@ -604,16 +579,6 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   color: #173427;
   letter-spacing: .16em;
 }
-.card-registration-fields {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-}
-@media (min-width: 1280px) {
-  .card-registration-layout {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    align-items: start;
-  }
-}
-
 .subscription-tab-content,
 .subscription-dashboard-stack {
   display: grid;
@@ -786,4 +751,45 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   min-height: 127px;
   padding: 11px 13px;
   gap: 8px;
+}
+
+.billing-pix-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--foreground);
+  overflow: auto;
+}
+.billing-pix-dialog::backdrop {
+  background: rgb(0 20 12 / 60%);
+}
+.billing-pix-dialog-content {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+.billing-pix-dialog-header,
+.billing-pix-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.billing-pix-summary {
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--secondary);
+}
+.billing-pix-summary strong { color: var(--primary); }
+.billing-pix-large {
+  display: block;
+  width: min(100%, 328px, max(184px, calc(100dvh - 280px)));
+  height: auto;
+  aspect-ratio: 1;
+  justify-self: center;
+  image-rendering: pixelated;
 }

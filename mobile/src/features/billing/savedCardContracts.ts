@@ -22,14 +22,14 @@ export const cardRegistrationSchema=z.object({
 export type CardRegistration=z.input<typeof cardRegistrationSchema>;
 export function cardLabel(card:SavedCard){return [card.brand,`•••• ${card.last_four}`].filter(Boolean).join(' ');}
 
-type CardFields = readonly (keyof CardRegistration)[];
-export const cardRegistrationSteps: readonly [CardFields, CardFields, CardFields]=[
- ['number','name','expiry_month','expiry_year'],
- ['cvv'],
- ['document','email','postal_code','address_number','phone'],
-];
+export function isCardRegistrationFieldValid(field:keyof CardRegistration,draft:CardRegistration){
+ return cardRegistrationSchema.shape[field].safeParse(draft[field]).success;
+}
 
-export function isCardRegistrationStepValid(step:number,draft:CardRegistration){
- const fields=cardRegistrationSteps[step];
- return fields!==undefined&&fields.every(field=>cardRegistrationSchema.shape[field].safeParse(draft[field]).success);
+export function previewCardBrand(number:string){
+ const prefix=Number(number.slice(0,4));
+ if(number.startsWith('4'))return {name:'Visa',accent:'#2443a5'};
+ if(/^5[1-5]/.test(number)||(prefix>=2221&&prefix<=2720))return {name:'Mastercard',accent:'#a84c25'};
+ if(/^3[47]/.test(number))return {name:'American Express',accent:'#166c9f'};
+ return {name:'',accent:'#2b8549'};
 }

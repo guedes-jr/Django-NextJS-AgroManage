@@ -2,9 +2,9 @@
 
 import "@/app/home/settings/settings.css";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Wifi, CreditCard, Download, Headphones, History, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, ArrowRight, CalendarDays, Wifi, CreditCard, Download, Headphones, History, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
 import { SavedCardPreview } from "./SavedCardPreview";
@@ -25,11 +25,14 @@ const fields = [
   { name: "phone", pattern: "[0-9]{10,11}", label: "cards.phone", autocomplete: "tel-national", length: 11, numeric: true },
 ] as const satisfies ReadonlyArray<{ name: keyof CardRegistration; label: TranslationKey; autocomplete?: string; length: number; numeric?: boolean; pattern?: string }>;
 
-const steps = [
-  { label: "cards.stepCard", fields: fields.slice(0, 4) },
-  { label: "cards.stepSecurity", fields: fields.slice(4, 5) },
-  { label: "cards.stepBilling", fields: fields.slice(5) },
-] as const;
+function previewBrand(number: string) {
+  const prefix = Number(number.slice(0, 4));
+  if (number.startsWith("4")) return { name: "Visa", accent: "#2443a5" };
+  if (/^5[1-5]/.test(number) || (prefix >= 2221 && prefix <= 2720)) return { name: "Mastercard", accent: "#a84c25" };
+  if (/^3[47]/.test(number)) return { name: "American Express", accent: "#166c9f" };
+  return { name: "", accent: "#2b8549" };
+}
+
 const emptyCard: CardRegistration = {
   number: "", name: "", expiry_month: "", expiry_year: "", cvv: "",
   document: "", email: "", postal_code: "", address_number: "", phone: "",
@@ -50,20 +53,22 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
   const [message, setMessage] = useState<{ text: string; ok: boolean }>();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState(emptyCard);
-  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const [direction, setDirection] = useState(1);
   const moveFocus = useRef(false);
   const saving = useRef(false);
-  const onBackFace = step === 1;
-  const currentStep = steps[step];
-  const lastStep = step === steps.length - 1;
-  const maskedNumber = `•••• •••• •••• ${draft.number.length >= 13 ? draft.number.slice(-4) : "••••"}`;
-
-  useEffect(() => {
-    if (showForm && moveFocus.current) {
-      stepHeading.current?.focus();
+  const currentField = fields[step];
+  const numeric = "numeric" in currentField && currentField.numeric;
+  const onBackFace = currentField.name === "cvv";
+  const lastStep = step === fields.length - 1;
+  const brand = previewBrand(draft.number);
+  const suffix = draft.number.length > 4 ? draft.number.slice(-4) : "••••";
+  const maskedNumber = `•••• •••• •••• ${suffix}`;
+  const focusField = useCallback((input: HTMLInputElement | null) => {
+    if (input && moveFocus.current) {
+      input.focus({ preventScroll: true });
       moveFocus.current = false;
     }
-  }, [showForm, step]);
+  }, []);
   const back = `/home/settings?tab=subscription${invoiceId ? `&cardInvoice=${encodeURIComponent(invoiceId)}` : ""}`;
   const allowed = access?.role === "admin";
   const primary = cards.find(card => card.is_default) ?? cards[0];
@@ -95,12 +100,13 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
 
   const goToStep = (next: number) => {
     moveFocus.current = next !== step;
+    setDirection(next < step ? -1 : 1);
     setStep(next);
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || saving.current) return;
+    if (busy || saving.current || !event.currentTarget.elements.namedItem(currentField.name)) return;
     if (!lastStep) {
       goToStep(step + 1);
       return;
@@ -209,19 +215,17 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
             </button>}
           </div>)}
           {allowed && available && showForm && <div id="saved-card-form" className="card-dashboard-form">
-            <ol className="card-registration-steps" aria-label={t("cards.add")}>
-              {steps.map(({ label }, index) => <li key={label} aria-current={step === index ? "step" : undefined} data-complete={step > index}>
-                <span aria-hidden="true">{index < step ? <Check size={13}/> : index + 1}</span>{t(label)}
-              </li>)}
-            </ol>
             <div className="card-registration-layout">
               <div className="card-registration-scene" aria-hidden="true">
                 <motion.div className="card-registration-flip" initial={false}
                   animate={{ rotateY: onBackFace ? 180 : 0 }}
                   transition={{ duration: reducedMotion ? 0 : 0.42, ease: "easeInOut" }}>
-                  <div className="card-registration-face card-dashboard-preview saved-card-preview">
+                  <div className="card-registration-face card-dashboard-preview saved-card-preview" style={{ background: `radial-gradient(ellipse at top right, ${brand.accent}, transparent 64%), linear-gradient(140deg, #196740, #092e22)` }}>
                     <div className="card-registration-brand"><strong>Fazenda Mais</strong><Wifi size={19}/></div>
-                    <div className="card-registration-chip"/>
+                    <div className="card-registration-brand">
+                      <div className="card-registration-chip"/>
+                      {brand.name === "Mastercard" ? <span className="saved-card-mastercard"/> : <strong>{brand.name}</strong>}
+                    </div>
                     <motion.strong className="card-dashboard-number" key={maskedNumber}
                       initial={reducedMotion ? false : { opacity: 0.65, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
                       {maskedNumber}
@@ -231,7 +235,7 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
                       <span>{draft.expiry_month ? draft.expiry_month.padStart(2, "0") : "MM"}/{draft.expiry_year.length === 4 ? draft.expiry_year.slice(-2) : "AA"}</span>
                     </div>
                   </div>
-                  <div className="card-registration-face card-registration-back card-dashboard-preview saved-card-preview">
+                  <div className="card-registration-face card-registration-back card-dashboard-preview saved-card-preview" style={{ background: `radial-gradient(ellipse at top right, ${brand.accent}, transparent 64%), linear-gradient(140deg, #196740, #092e22)` }}>
                     <div className="card-registration-stripe"/>
                     <span>{t("cards.cvv")}</span>
                     <strong className="card-registration-code">{draft.cvv ? "•".repeat(draft.cvv.length) : "•••"}</strong>
@@ -239,23 +243,29 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
                 </motion.div>
               </div>
               <form method="post" onSubmit={save} className="d-grid gap-3 align-content-start">
-                <h3 className="h6 mb-0" tabIndex={-1} ref={stepHeading}>{t(currentStep.label)}</h3>
-                <motion.fieldset key={step} disabled={busy} className="saved-card-fields card-registration-fields"
-                  initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
-                  {currentStep.fields.map(field => {
-                    const numeric = "numeric" in field && field.numeric;
-                    return <div key={field.name}><label className="form-label" htmlFor={field.name}>{t(field.label)}</label>
-                      <input className="form-control" id={field.name} name={field.name} required maxLength={field.length}
-                        pattern={"pattern" in field ? field.pattern : field.name === "name" || field.name === "address_number" ? String.raw`.*\S.*` : undefined}
-                        type={field.name === "email" ? "email" : field.name === "cvv" ? "password" : "text"}
-                        inputMode={numeric ? "numeric" : undefined} autoComplete={"autocomplete" in field ? field.autocomplete : undefined}
-                        value={draft[field.name]} onChange={event => {
+                <div className="card-registration-slide">
+                  <AnimatePresence initial={false} mode="wait" custom={direction}>
+                    <motion.div key={currentField.name} custom={direction}
+                      variants={{
+                        enter: (travel: number) => ({ opacity: reducedMotion ? 1 : 0, x: reducedMotion ? 0 : travel * 30 }),
+                        active: { opacity: 1, x: 0 },
+                        exit: (travel: number) => ({ opacity: reducedMotion ? 1 : 0, x: reducedMotion ? 0 : travel * -30 }),
+                      }}
+                      initial="enter" animate="active" exit="exit" transition={{ duration: reducedMotion ? 0 : 0.16 }}>
+                      <label className="form-label" htmlFor={currentField.name}>{t(currentField.label)}</label>
+                      <input ref={focusField} className="form-control" id={currentField.name} name={currentField.name}
+                        required disabled={busy} maxLength={currentField.length}
+                        pattern={"pattern" in currentField ? currentField.pattern : currentField.name === "name" || currentField.name === "address_number" ? String.raw`.*\S.*` : undefined}
+                        type={currentField.name === "email" ? "email" : onBackFace ? "password" : "text"}
+                        inputMode={numeric ? "numeric" : undefined} autoComplete={"autocomplete" in currentField ? currentField.autocomplete : undefined}
+                        value={draft[currentField.name]} onChange={event => {
                           const value = numeric ? event.target.value.replace(/\D/g, "") : event.target.value;
-                          setDraft(previous => ({ ...previous, [field.name]: value }));
+                          setDraft(previous => ({ ...previous, [currentField.name]: value }));
                         }}/>
-                    </div>;
-                  })}
-                </motion.fieldset>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+                <progress className="card-registration-progress" aria-label={t("cards.add")} value={step + 1} max={fields.length}/>
                 <div className="d-flex gap-2 flex-wrap">
                   {step > 0 && <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={() => goToStep(step - 1)}>
                     {t("cards.previous")}

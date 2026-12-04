@@ -1,3 +1,4 @@
+import Svg,{Defs,LinearGradient,Rect,Stop} from 'react-native-svg';
 import {useEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,Alert,Animated,ScrollView,Share,StyleSheet,Text,TextInput,View} from 'react-native';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
@@ -13,7 +14,7 @@ import {HomeIcon} from '../home/HomeIcon';
 import {canEditOrganization} from '../organization/contracts';
 import {organizationMessages} from '../organization/messages';
 import {billingMessages} from './messages';
-import {cardLabel,cardRegistrationSchema,cardRegistrationSteps,isCardRegistrationStepValid,type CardRegistration} from './savedCardContracts';
+import {cardLabel,cardRegistrationSchema,isCardRegistrationFieldValid,previewCardBrand,type CardRegistration} from './savedCardContracts';
 import {SavedCardPreview} from './SavedCardPreview';
 import {savedCardMessages} from './savedCardMessages';
 
@@ -29,7 +30,6 @@ const fields=[
  {name:'address_number',label:'addressNumber',length:20},
  {name:'phone',label:'phone',length:11,numeric:true},
 ] as const;
-const stepTitles=['stepCard','stepSecurity','stepBilling'] as const;
 const emptyForm:CardRegistration={number:'',name:'',expiry_month:'',expiry_year:'',cvv:'',document:'',email:'',postal_code:'',address_number:'',phone:''};
 
 export function SavedCardsScreen(){
@@ -54,10 +54,15 @@ export function SavedCardsScreen(){
  const [reducedMotion,setReducedMotion]=useState(true);
  const [notice,setNotice]=useState<{text:string;ok:boolean}|null>(null);
  const [animation]=useState(()=>new Animated.Value(0));
- const lastStep=step===stepTitles.length-1;
- const currentFields=cardRegistrationSteps[step]??cardRegistrationSteps[0];
- const onBackFace=step===1;
- const number=form.number.length>=13?form.number.slice(-4):'••••';
+ const [slide]=useState(()=>new Animated.Value(0));
+ const [sliding,setSliding]=useState(false);
+ const slideDirection=useRef(0);
+ const field=fields[step]??fields[0];
+ const lastStep=step===fields.length-1;
+ const onBackFace=field.name==='cvv';
+ const numeric='numeric' in field&&field.numeric;
+ const brand=previewCardBrand(form.number);
+ const number=form.number.length>4?form.number.slice(-4):'••••';
  const expiry=`${form.expiry_month?form.expiry_month.padStart(2,'0'):'MM'}/${form.expiry_year.length===4?form.expiry_year.slice(-2):'AA'}`;
  useEffect(()=>{
   let active=true;
@@ -72,6 +77,30 @@ export function SavedCardsScreen(){
   return()=>transition.stop();
  },[animation,onBackFace,reducedMotion]);
 
+ useEffect(()=>()=>slide.stopAnimation(),[slide]);
+ useEffect(()=>{
+  if(!slideDirection.current)return;
+  const transition=Animated.timing(slide,{toValue:0,duration:160,useNativeDriver:true});
+  transition.start(({finished})=>{
+   if(finished){slideDirection.current=0;setSliding(false);}
+  });
+  return()=>transition.stop();
+ },[slide,step]);
+
+ const goToStep=(next:number)=>{
+  if(busy||slideDirection.current)return;
+  setNotice(null);
+  if(reducedMotion){setStep(next);return;}
+  const direction=next<step?-1:1;
+  slideDirection.current=direction;
+  setSliding(true);
+  Animated.timing(slide,{toValue:-direction*32,duration:140,useNativeDriver:true}).start(({finished})=>{
+   if(!finished)return;
+   slide.setValue(direction*32);
+   setStep(next);
+  });
+ };
+
  const run=async(action:()=>Promise<void>)=>{
   if(busy)return;
   setBusy(true);setNotice(null);
@@ -80,12 +109,12 @@ export function SavedCardsScreen(){
   finally{setBusy(false);}
  };
  const advance=()=>{
-  if(busy||saving.current)return;
+  if(busy||saving.current||slideDirection.current)return;
   setNotice(null);
-  if(!isCardRegistrationStepValid(step,form)){
+  if(!isCardRegistrationFieldValid(field.name,form)){
    setNotice({text:t.checkFields,ok:false});return;
   }
-  if(!lastStep){setStep(step+1);return;}
+  if(!lastStep){goToStep(step+1);return;}
   const input=cardRegistrationSchema.safeParse(form);
   if(!input.success){setNotice({text:t.checkFields,ok:false});return;}
   saving.current=true;
@@ -126,22 +155,18 @@ export function SavedCardsScreen(){
       {!!primary.last_used_at&&<Text style={type.meta}>{t.lastUsed.replace('{date}',date(primary.last_used_at))}</Text>}
      </View>:<Notice tone="neutral" text={t.empty}/>}
      <View style={ui.card}><SectionLabel title={t.quick}/>
-      <AgendaButton label={showForm?t.closeForm:t.add} onPress={toggleForm} disabled={busy}/>
+      <AgendaButton label={showForm?t.closeForm:t.add} onPress={toggleForm} disabled={busy||sliding}/>
       {primary&&<AgendaButton label={t.remove} onPress={()=>remove(primary)} disabled={busy}/>}
      </View>
      {showForm&&<View style={ui.card}>
-      <View style={styles.steps}>
-       {stepTitles.map((title,index)=><View key={title} accessibilityState={{selected:index===step}} style={[styles.step,index===step&&styles.activeStep]}>
-        <Text style={type.meta}>{index<step?'✓':index+1} {t[title]}</Text>
-       </View>)}
-      </View>
       <View style={styles.cardScene} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
        <Animated.View style={[styles.face,{
         opacity:animation.interpolate({inputRange:[0,0.49,0.5,1],outputRange:[1,1,0,0]}),
         transform:[{perspective:800},{rotateY:animation.interpolate({inputRange:[0,1],outputRange:['0deg','180deg']})}],
        }]}>
+        <RegistrationGradient accent={brand.accent}/>
         <View style={styles.previewHeader}><Text style={styles.previewText}>Fazenda Mais</Text><HomeIcon name="card" size={22} color={colors.surface}/></View>
-        <View style={styles.chip}/>
+        <View style={styles.previewHeader}><View style={styles.chip}/><Text style={styles.previewText}>{brand.name}</Text></View>
         <Text style={[styles.previewText,type.numeric]}>•••• •••• •••• {number}</Text>
         <View style={styles.previewHeader}><Text numberOfLines={1} style={styles.holder}>{form.name.trim()||t.name}</Text><Text style={styles.previewText}>{expiry}</Text></View>
        </Animated.View>
@@ -149,26 +174,31 @@ export function SavedCardsScreen(){
         opacity:animation.interpolate({inputRange:[0,0.5,0.51,1],outputRange:[0,0,1,1]}),
         transform:[{perspective:800},{rotateY:animation.interpolate({inputRange:[0,1],outputRange:['-180deg','0deg']})}],
        }]}>
+        <RegistrationGradient accent={brand.accent}/>
         <View style={styles.stripe}/>
         <Text style={styles.previewText}>{t.cvv}</Text>
         <Text style={styles.code}>{form.cvv?'•'.repeat(form.cvv.length):'•••'}</Text>
        </Animated.View>
       </View>
-      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={type.recordTitle}>{t[stepTitles[step]??stepTitles[0]]}</Text>
-      {fields.filter(field=>currentFields.includes(field.name)).map(field=>{
-       const numeric='numeric' in field&&field.numeric;
-       return <FormField key={field.name} label={t[field.label]}>
-        <TextInput accessibilityLabel={t[field.label]} style={ui.fieldControl} editable={!busy}
-         value={form[field.name]} maxLength={field.length} autoCorrect={false}
-         autoCapitalize={field.name==='email'?'none':'sentences'}
-         keyboardType={numeric?'number-pad':field.name==='email'?'email-address':'default'}
-         secureTextEntry={field.name==='cvv'} autoComplete={field.name==='cvv'?'off':undefined}
-         onChangeText={value=>setForm(current=>({...current,[field.name]:numeric?value.replace(/\D/g,''):value}))}/>
-       </FormField>;
-      })}
+      <View style={styles.slideClip}>
+       <Animated.View style={{transform:[{translateX:slide}],opacity:slide.interpolate({inputRange:[-32,0,32],outputRange:[0,1,0]})}}>
+        <FormField key={field.name} label={t[field.label]}>
+         <TextInput accessibilityLabel={t[field.label]} style={ui.fieldControl} editable={!busy}
+          value={form[field.name]} maxLength={field.length} autoCorrect={false}
+          autoCapitalize={field.name==='email'?'none':'sentences'}
+          keyboardType={numeric?'number-pad':field.name==='email'?'email-address':'default'}
+          secureTextEntry={onBackFace} autoComplete={onBackFace?'off':undefined}
+          onChangeText={value=>setForm(current=>({...current,[field.name]:numeric?value.replace(/\D/g,''):value}))}/>
+        </FormField>
+       </Animated.View>
+      </View>
+      <View style={styles.progress} accessibilityRole="progressbar" accessibilityLabel={t.add}
+       accessibilityValue={{min:0,max:fields.length,now:step+1}}>
+       <View style={[styles.progressFill,{flex:step+1}]}/><View style={{flex:fields.length-step-1}}/>
+      </View>
       {!!notice&&!notice.ok&&<Notice tone="danger" text={notice.text}/>}
-      {step>0&&<AgendaButton label={t.previous} disabled={busy} onPress={()=>{setNotice(null);setStep(step-1);}}/>}
-      <AgendaButton label={lastStep?t.save:t.next} variant="primary" disabled={busy} busy={busy} onPress={advance}/>
+      {step>0&&<AgendaButton label={t.previous} disabled={busy||sliding} onPress={()=>goToStep(step-1)}/>}
+      <AgendaButton label={lastStep?t.save:t.next} variant="primary" disabled={busy||sliding} busy={busy} onPress={advance}/>
      </View>}
      {cards.filter(card=>card.id!==primary?.id).map(card=><View style={styles.cardRow} key={card.id}>
       <Text style={[type.recordTitle,type.numeric]}>{cardLabel(card)}</Text>
@@ -196,14 +226,25 @@ export function SavedCardsScreen(){
  </AgendaFormShell>;
 }
 
+function RegistrationGradient({accent}:{accent:string}){
+ return <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+  <Defs><LinearGradient id="registrationCard" x1="0%" y1="100%" x2="100%" y2="0%">
+   <Stop offset="0" stopColor="#092e22"/>
+   <Stop offset=".55" stopColor="#196740"/>
+   <Stop offset="1" stopColor={accent}/>
+  </LinearGradient></Defs>
+  <Rect width="100%" height="100%" fill="url(#registrationCard)"/>
+ </Svg>;
+}
+
 const styles=StyleSheet.create({
  previewHeader:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:space.xs},
  previewText:{...type.recordTitle,color:colors.surface},
- steps:{flexDirection:'row',flexWrap:'wrap',gap:space.xs},
- step:{borderRadius:radius.md,padding:space.xs},
- activeStep:{backgroundColor:colors.borderSoft},
+ slideClip:{overflow:'hidden',padding:2,margin:-2},
+ progress:{height:5,flexDirection:'row',backgroundColor:colors.borderSoft,borderRadius:3,overflow:'hidden'},
+ progressFill:{backgroundColor:colors.primary},
  cardScene:{minHeight:154,width:'100%',maxWidth:360},
- face:{...StyleSheet.absoluteFill,backgroundColor:colors.forest,borderRadius:radius.lg,padding:space.md,gap:space.xs,justifyContent:'space-between',backfaceVisibility:'hidden'},
+ face:{...StyleSheet.absoluteFill,backgroundColor:colors.forest,borderRadius:radius.lg,overflow:'hidden',padding:space.md,gap:space.xs,justifyContent:'space-between',backfaceVisibility:'hidden'},
  backFace:{alignItems:'flex-end',justifyContent:'center',gap:space.sm},
  holder:{...type.meta,color:colors.surface,flex:1,textTransform:'uppercase'},
  chip:{width:28,height:19,borderRadius:4,backgroundColor:'#e0c88d'},

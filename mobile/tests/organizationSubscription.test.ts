@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {create,type AxiosAdapter} from 'axios';
 import {createAuthApi} from '../src/services/authApi';
 import {couponSchema,enabledPaymentMethods,organizationSchema,priceDiscounts,safePaymentUrl} from '../src/features/organization/contracts';
-import {cardRegistrationSteps,isCardRegistrationStepValid,type CardRegistration} from '../src/features/billing/savedCardContracts';
+import {isCardRegistrationFieldValid,previewCardBrand,type CardRegistration} from '../src/features/billing/savedCardContracts';
 import {organizationMessages} from '../src/features/organization/messages';
 
 const price={currency:'BRL',gross:'150.00',subtotal:'140.00',discount_total:'24.00',total:'126.00',
@@ -56,31 +56,42 @@ test('invoice actions request Pix, boleto, or the hosted card page for the selec
   assert.equal(config.url,`organizations/me/invoices/${id}/payment/`);
   const method=config.params.method as keyof typeof responses;
   assert.ok(responses[method]);
-  return {config,data:{method,amount:'126.00',...responses[method]},status:200,statusText:'OK',headers:{}};
+  return {config,data:{method,amount:'126.00',number:'FM-2027-001',...responses[method]},status:200,statusText:'OK',headers:{}};
  };
  const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
  const tokens={access:'a',refresh:'r'};
- assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'pix')).pix_copy_paste,'000201');
+ const pix=await api.invoicePayment(tokens,'pt-BR',id,'pix');
+ assert.equal(pix.pix_copy_paste,'000201');
+ assert.equal(pix.number,'FM-2027-001');
+ assert.equal(pix.amount,'126.00');
  assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'boleto')).digitable_line,'123456');
  assert.equal(safePaymentUrl((await api.invoicePayment(tokens,'pt-BR',id,'credit_card')).payment_url),'https://example.com/invoice');
  assert.equal(safePaymentUrl('http://example.com/invoice'),null);
 });
 
-test('card registration validates only the current step and includes each field once',()=>{
+test('card registration validates each field independently',()=>{
  const card:CardRegistration={
   number:'4242424242424242',name:'Titular',expiry_month:'12',expiry_year:'2030',
   cvv:'123',document:'12345678901',email:'holder@example.invalid',postal_code:'60000000',
   address_number:'10',phone:'85900000000',
  };
- const fields=cardRegistrationSteps.flat();
- assert.equal(fields.length,Object.keys(card).length);
- assert.deepEqual(new Set(fields),new Set(Object.keys(card)));
- assert.equal(isCardRegistrationStepValid(0,{...card,cvv:'',email:''}),true);
- assert.equal(isCardRegistrationStepValid(0,{...card,expiry_month:'13'}),false);
- assert.equal(isCardRegistrationStepValid(1,{...card,cvv:'12'}),false);
- assert.equal(isCardRegistrationStepValid(2,{...card,postal_code:''}),false);
- assert.equal(isCardRegistrationStepValid(3,card),false);
- for(const step of cardRegistrationSteps.keys())assert.equal(isCardRegistrationStepValid(step,card),true);
+ assert.equal(isCardRegistrationFieldValid('number',{...card,cvv:'',email:''}),true);
+ assert.equal(isCardRegistrationFieldValid('expiry_month',{...card,expiry_month:'13'}),false);
+ assert.equal(isCardRegistrationFieldValid('cvv',{...card,cvv:'12'}),false);
+ assert.equal(isCardRegistrationFieldValid('postal_code',{...card,postal_code:''}),false);
+ for(const field of Object.keys(card) as (keyof CardRegistration)[]){
+  assert.equal(isCardRegistrationFieldValid(field,card),true);
+ }
+});
+
+test('card preview detects recognized prefixes without treating partial prefixes as Mastercard',()=>{
+ assert.equal(previewCardBrand('').name,'');
+ assert.equal(previewCardBrand('222').name,'');
+ assert.equal(previewCardBrand('4').name,'Visa');
+ assert.equal(previewCardBrand('51').name,'Mastercard');
+ assert.equal(previewCardBrand('2221').name,'Mastercard');
+ assert.equal(previewCardBrand('2721').name,'');
+ assert.equal(previewCardBrand('37').name,'American Express');
 });
 
 test('saved card endpoints expose only masked metadata and submit the selected card id',async()=>{
