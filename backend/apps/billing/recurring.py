@@ -88,6 +88,10 @@ def issue_cycle_invoice(subscription, *, today=None):
         return None
     if preview["total"] <= 0:
         return None
+    return _create_cycle_invoice(subscription, preview)
+
+
+def _create_cycle_invoice(subscription, preview):
     existing = Invoice.objects.filter(number=preview["number"]).first()
     if existing:
         return existing
@@ -106,6 +110,46 @@ def issue_cycle_invoice(subscription, *, today=None):
             ) for line in preview["lines"]])
     except IntegrityError:  # Concurrent run issued the same cycle.
         return Invoice.objects.get(number=preview["number"])
+    return invoice
+
+
+def advance_preview(subscription, *, today=None):
+    """Next cycle the customer may pay in advance (no open invoice yet), or None.
+
+    An active subscription without a billing period (automatic invoicing off) starts its first cycle today.
+    """
+    today = today or timezone.localdate()
+    if subscription.status not in {Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE} or subscription.cancel_at_period_end:
+        return None
+    if Invoice.objects.filter(organization_id=subscription.organization_id, status__in=[Invoice.Status.OPEN, Invoice.Status.OVERDUE]).exists():
+        return None
+    if subscription.current_period_ends_at is None:
+        subscription = Subscription(**{field.attname: getattr(subscription, field.attname) for field in Subscription._meta.concrete_fields})
+        subscription.current_period_ends_at = _aware(today)
+    preview = cycle_preview(subscription)
+    if preview is None or preview["total"] <= 0 or Invoice.objects.filter(number=preview["number"]).exists():
+        return None
+    return preview
+
+
+@transaction.atomic
+def issue_advance_invoice(subscription, *, today=None):
+    """Issue, at the customer's request, the next cycle invoice before the lead window. Returns it or None.
+
+    Nothing is charged here: the gateway charge is created when the customer picks Pix, boleto or card.
+    """
+    today = today or timezone.localdate()
+    subscription = Subscription.objects.select_for_update().get(pk=subscription.pk)
+    preview = advance_preview(subscription, today=today)
+    if preview is None:
+        return None
+    first = subscription.current_period_ends_at is None
+    if first:
+        subscription.current_period_ends_at = _aware(today)
+        subscription.save(update_fields=["current_period_ends_at", "updated_at"])
+    invoice = _create_cycle_invoice(subscription, preview)
+    if first:
+        roll_period(subscription)
     return invoice
 
 
@@ -183,6 +227,15 @@ def settle_invoice(invoice, payment):
 
 
 # --- Gateway charges -------------------------------------------------------------------------
+
+MISSING_DOCUMENT = "Cadastre o CPF ou CNPJ da organização em Configurações › Organização para gerar a cobrança."
+
+
+def has_billing_document(organization):
+    """The gateways (Asaas) refuse a charge without the customer's CPF (11 digits) or CNPJ (14 digits)."""
+    digits = "".join(char for char in organization.document or "" if char.isdigit())
+    return len(digits) in (11, 14)
+
 
 def _customer(organization):
     return {"name": organization.name, "document": organization.document, "email": organization.email, "external_reference": str(organization.pk)}
@@ -350,6 +403,8 @@ def payment_options(invoice, method):
 
     if invoice.status not in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} or invoice.total <= invoice.amount_paid:
         raise PaymentGatewayError("Esta fatura não tem saldo em aberto.")
+    if not invoice.payments.filter(status=Payment.Status.PENDING).exclude(provider="manual").exists() and not has_billing_document(invoice.organization):
+        raise PaymentGatewayError(MISSING_DOCUMENT)
     payment = charge_invoice(invoice, method=method)
     if payment is None:
         raise PaymentGatewayError("Pagamento online indisponível no momento. Fale com o suporte.")

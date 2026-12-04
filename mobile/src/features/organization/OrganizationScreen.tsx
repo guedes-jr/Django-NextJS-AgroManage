@@ -72,6 +72,16 @@ export function OrganizationScreen(){
  const selectedMethod=selectedInvoice&&selectedInvoice.id===selection?.id&&selection.method&&offered.includes(selection.method)?selection.method:null;
  const methodLabels:Record<PaymentMethod,string>={pix:payment.pix,boleto:payment.boleto,credit_card:payment.card};
  const [paymentCheck,setPaymentCheck]=useState<{message:string;paid:boolean}|null>(null);
+ const [generating,setGenerating]=useState(false);const [generateError,setGenerateError]=useState('');
+ const fillText=(text:string,values:Record<string,string>)=>Object.entries(values).reduce((acc,[key,value])=>acc.split(`{${key}}`).join(value),text);
+ /** Generate the next cycle invoice now (paying in advance); the gateway charge is created only when a method is chosen. */
+ const generateCharge=async()=>{
+  if(generating)return;setGenerating(true);setGenerateError('');
+  try{const created=await controller.generateAdvanceInvoice();await inv.refetch();setSelection({id:created.id});}
+  catch(err){const detail=isAxiosError(err)&&err.response&&err.response.status<500?(err.response.data as {detail?:unknown;error?:{detail?:unknown}}|undefined):undefined;
+   const text=typeof detail?.detail==='string'?detail.detail:typeof detail?.error?.detail==='string'?detail.error.detail:'';setGenerateError(text||t.advanceError);}
+  finally{setGenerating(false);}
+ };
  const checkPayment=async()=>{
   setPaymentCheck(null);
   const result=await inv.refetch();
@@ -160,6 +170,10 @@ export function OrganizationScreen(){
    </>:o.subscription?.items.length?<InfoList rows={o.subscription.items.map(i=>[[i.segment_name,i.tier_label].filter(Boolean).join(' · ')||'—',i.final_monthly_price==null?t.quote:cycleMoney(i.final_monthly_price)] as [string,string])}/>:<Notice tone="neutral" text={t.noSegments}/>}
    </>}
    {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
+   {inv.data?.missing_document&&<Notice tone="warning" text={t.missingDocument}/>}
+   {inv.data?.next_cycle&&<Text style={type.meta}>{inv.data.next_cycle.automatic&&inv.data.next_cycle.issue_date
+    ?fillText(t.nextCycleAutomatic,{date:dateLabel(inv.data.next_cycle.issue_date),start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})
+    :fillText(t.nextCycleManual,{start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})}</Text>}
    {inv.data?.subscription_status==='suspended'?<Notice tone="danger" text={t.suspended}/>:inv.data?.subscription_status==='past_due'?<Notice tone="warning" text={t.pastDue}/>:null}
    {inv.isPending?<SkeletonList rows={2}/>:inv.isError&&!inv.data?<ErrorState message={t.invoicesError} language={language} onRetry={()=>void inv.refetch()}/>:<>
     {!!openInvoices.length&&<View style={billingStyles.invoice} accessibilityLabel={t.openInvoices}>
@@ -210,7 +224,12 @@ export function OrganizationScreen(){
        {selectedMethod==='credit_card'?<SavedCardPayment key={selectedInvoice.id} invoiceId={selectedInvoice.id} amount={money(selectedInvoice.balance)}
         expectedAmount={selectedInvoice.balance} canManage={editable} onPaid={()=>void checkPayment()}/>:
         selectedMethod&&<InvoicePaymentOptions key={`${selectedInvoice.id}:${selectedMethod}`} invoiceId={selectedInvoice.id} offered={offered} singleMethod={selectedMethod}/>}
-      </>:<Text style={type.meta}>{t.noOpenPayment}</Text>}
+      </>:inv.data?.advance?<View style={{gap:8}}>
+       <Text style={type.meta}>{fillText(t.advanceHint,{amount:money(inv.data.advance.total),start:dateLabel(inv.data.advance.period_start),end:dateLabel(inv.data.advance.period_end)})}</Text>
+       {!!inv.data.advance.unpriced.length&&<Text style={type.caption}>{fillText(t.advanceUnpriced,{segments:inv.data.advance.unpriced.join(', ')})}</Text>}
+       <AgendaButton variant="primary" label={t.advanceButton} busy={generating} disabled={generating} onPress={()=>void generateCharge()}/>
+       {!!generateError&&<Notice tone="danger" text={generateError}/>}
+      </View>:<Text style={type.meta}>{t.noOpenPayment}</Text>}
       {!!selectedInvoice&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
       {editable&&offered.includes('credit_card')&&<AgendaButton label={savedCardMessages[language].manage} onPress={()=>router.push('/organization-cards')}/>}
      </View>

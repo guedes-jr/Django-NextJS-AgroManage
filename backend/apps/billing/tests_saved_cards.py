@@ -17,8 +17,8 @@ from .services import create_manual_invoice
 
 class SavedCardTests(APITestCase):
     def setUp(self):
-        self.org = Organization.objects.create(name="Cartões", slug="cartoes")
-        self.other = Organization.objects.create(name="Outra", slug="outra-cartoes")
+        self.org = Organization.objects.create(name="Cartões", slug="cartoes", document="12345678000190")
+        self.other = Organization.objects.create(name="Outra", slug="outra-cartoes", document="98765432000110")
         self.admin = self.user(self.org, "admin")
         self.client.force_authenticate(self.admin)
         self.configuration = PaymentGatewayConfiguration.objects.get(provider="asaas")

@@ -49,6 +49,10 @@ def register_card(organization, gateway, data, remote_ip):
         ip = str(ip_address(remote_ip))
     except ValueError:
         raise CardPaymentDeclined("Não foi possível identificar o endereço da conexão.") from None
+    from .recurring import MISSING_DOCUMENT, has_billing_document
+
+    if not has_billing_document(organization):
+        raise CardPaymentDeclined(MISSING_DOCUMENT)
     customer_id = gateway._customer_id(_customer(organization), str(organization.pk))
     result = gateway.tokenize_card(customer_id, data, ip)
     token = result.get("creditCardToken")

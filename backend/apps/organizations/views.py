@@ -586,7 +586,64 @@ def my_invoices_view(request):
             "payment_url": meta.get("payment_url", ""), "pix_copy_paste": meta.get("pix_copy_paste", ""),
         })
     subscription = getattr(org, "subscription", None)
-    return Response({"subscription_status": getattr(subscription, "status", None), "results": rows})
+    from apps.billing.recurring import has_billing_document
+
+    return Response({"subscription_status": getattr(subscription, "status", None), "results": rows,
+                     "advance": _advance_data(subscription), "next_cycle": _next_cycle_data(subscription),
+                     "missing_document": not has_billing_document(org)})
+
+
+def _next_cycle_data(subscription):
+    """When the next cycle starts and, with automatic invoicing on, the day its invoice is generated."""
+    from datetime import timedelta
+
+    from apps.billing.recurring import cycle_preview, enabled, lead_days
+
+    if subscription is None or subscription.status not in ("active", "past_due") or subscription.cancel_at_period_end:
+        return None
+    preview = cycle_preview(subscription)
+    if preview is None:
+        return None
+    automatic = enabled()
+    return {"period_start": preview["period_start"], "total": str(preview["total"]), "automatic": automatic,
+            "issue_date": max(preview["period_start"] - timedelta(days=lead_days()), timezone.localdate()) if automatic else None}
+
+
+def _advance_data(subscription):
+    """Next cycle the customer may generate to pay in advance (no open invoice), or None."""
+    from apps.billing.recurring import advance_preview
+
+    preview = advance_preview(subscription) if subscription is not None else None
+    if preview is None:
+        return None
+    return {"total": str(preview["total"]), "period_start": preview["period_start"], "period_end": preview["period_end"],
+            "unpriced": preview["unpriced"]}
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def my_invoice_advance_view(request):
+    """Generate the next cycle invoice now so the customer can pay in advance (admin and manager)."""
+    from apps.audit.models import AuditLog
+    from apps.audit.services import record_client_action
+    from apps.billing.recurring import issue_advance_invoice
+
+    user = request.user
+    org = getattr(user, "organization", None)
+    if not org or user.role not in ("admin", "manager"):
+        return Response({"detail": translate_message("Somente administradores e gerentes pagam as faturas do plano.")}, status=status.HTTP_403_FORBIDDEN)
+    subscription = getattr(org, "subscription", None)
+    invoice = issue_advance_invoice(subscription) if subscription is not None else None
+    if invoice is None:
+        return Response({"detail": translate_message("Não há cobrança a gerar agora: confira se já existe uma fatura em aberto.")}, status=status.HTTP_409_CONFLICT)
+    record_client_action(request=request, action=AuditLog.Action.CREATE, model_name="Invoice", object_id=invoice.pk,
+                         description=f"Cobrança antecipada gerada pelo cliente: {invoice.number}")
+    return Response({"id": str(invoice.pk), "number": invoice.number, "total": str(invoice.total), "due_date": invoice.due_date},
+                    status=status.HTTP_201_CREATED)
+
+
+my_invoice_advance_view.cls.throttle_scope = "invoice_payment"
+my_invoice_advance_view.cls.throttle_classes = [ScopedRateThrottle]
 
 
 @api_view(["GET"])

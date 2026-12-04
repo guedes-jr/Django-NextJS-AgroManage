@@ -73,6 +73,7 @@ grazingExitOptions:async()=>{throw Error("not configured");},vetWorkspace:async(
     recordSwineTransition: async () => { throw new Error('not configured'); },
     swineLaborHistory: async () => { throw new Error('not configured'); },
     vetInputLots: async () => { throw new Error('not configured'); },
+    generateAdvanceInvoice: async () => { throw new Error('not configured'); },
     vetAttachments: async () => { throw new Error('not configured'); },
     uploadVetAttachment: async () => { throw new Error('not configured'); },
     vetAttachmentRequest: () => { throw new Error('not configured'); },

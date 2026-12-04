@@ -921,6 +921,14 @@ tests are unaffected. Logic lives in `apps/billing/onboarding.py`; prices always
 - `POST organizations/me/subscription/subscribe/` (admin, while `trialing`): ends the trial, sets status `active`;
   it always issues (and charges in the preferred method) the first cycle invoice, starting the period today;
   renewals still depend on `BILLING_AUTO_INVOICING_ENABLED`.
+- `GET organizations/me/invoices/` also returns `advance` (next cycle the customer may generate now: total,
+  period, unpriced segments; null with an open invoice), `next_cycle` (`period_start`, `total`, `automatic`,
+  `issue_date` = day the invoice is generated automatically, null when automatic invoicing is off) and
+  `missing_document` (no CPF/CNPJ: the gateway refuses the charge).
+- `POST organizations/me/invoices/advance/` (admin and manager): issues that next cycle invoice before the lead
+  window (201) or 409 when there is nothing to generate. Nothing is charged until a method is chosen.
+- Payment options and saved-card registration answer with "Cadastre o CPF ou CNPJ da organização…" when the
+  organization has no valid document, instead of a generic gateway failure.
 - `POST auth/welcome-tour/` clears `welcome_tour_pending`.
 
 `auth/me` → `access` adds `access_stage` (`onboarding` | `trial_expired` | `suspended` | null), `trial_ends_at`

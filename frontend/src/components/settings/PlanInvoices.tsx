@@ -5,7 +5,8 @@ import Link from "next/link";
 import { CreditCard, History, Printer, QrCode, ReceiptText, RefreshCcw, Wallet } from "lucide-react";
 
 import { useOrganizationLocale } from "@/lib/locale";
-import { getPlanInvoices, type PlanInvoice, type PlanInvoicesResponse } from "@/services/subscriptionBilling";
+import { generateAdvanceInvoice, getPlanInvoices, type PlanInvoice, type PlanInvoicesResponse } from "@/services/subscriptionBilling";
+import { apiMessage } from "@/services/onboarding";
 import type { PaymentMethod } from "@/services/onboarding";
 import { SavedCardPayment } from "@/components/billing/SavedCardPayment";
 import { InvoicePaymentOptions } from "@/components/billing/InvoicePaymentOptions";
@@ -31,6 +32,23 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
   const paymentPanel = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<{ text: string; ok: boolean }>();
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState("");
+
+  const generate = async () => {
+    if (generating) return;
+    setGenerating(true);
+    setGenerateError("");
+    try {
+      const created = await generateAdvanceInvoice();
+      setData(await getPlanInvoices());
+      setChoice({ id: created.id });
+    } catch (error) {
+      setGenerateError(apiMessage(error) || t("subscription.advance.error"));
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const checkPayment = async () => {
     setChecking(true);
@@ -87,6 +105,14 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
       </header>
       {upcoming}
       {checkMessage && <p className={checkMessage.ok ? "text-success-emphasis mb-0" : "settings-note mb-0"} role="status">{checkMessage.text}</p>}
+      {data?.missing_document && <div className="alert alert-warning py-2 small mb-0" role="status">
+        {t("subscription.missingDocument")} {canManage && <a className="alert-link" href="/home/settings?tab=organization">{t("subscription.missingDocumentLink")}</a>}
+      </div>}
+      {data?.next_cycle && <p className="settings-note mb-0">
+        {data.next_cycle.automatic && data.next_cycle.issue_date
+          ? t("subscription.nextCycleAutomatic", { date: date(data.next_cycle.issue_date), start: date(data.next_cycle.period_start), amount: money(data.next_cycle.total) })
+          : t("subscription.nextCycleManual", { start: date(data.next_cycle.period_start), amount: money(data.next_cycle.total) })}
+      </p>}
       {blocked && <div className={`alert ${data?.subscription_status === "suspended" ? "alert-danger" : "alert-warning"} py-2 small mb-0`} role="status">
         {t(data?.subscription_status === "suspended" ? "subscription.invoices.suspended" : "subscription.invoices.pastDue")}
       </div>}
@@ -138,7 +164,15 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
         </div>
       </header>
       <div className="subscription-payment-body">
-        {state === "ready" && (!invoice || invoice.card_payment_pending) && <p className="settings-note" role="status">{paymentMessage}</p>}
+        {state === "ready" && (!invoice || invoice.card_payment_pending) && !(!invoice && data?.advance) && <p className="settings-note" role="status">{paymentMessage}</p>}
+        {state === "ready" && !invoice && data?.advance && <div className="d-flex flex-column gap-2 align-items-start">
+          <p className="settings-note mb-0">{t("subscription.advance.hint", { amount: money(data.advance.total), start: date(data.advance.period_start), end: date(data.advance.period_end) })}</p>
+          {data.advance.unpriced.length > 0 && <p className="settings-note mb-0">{t("subscription.advance.unpriced", { segments: data.advance.unpriced.join(", ") })}</p>}
+          <button type="button" className="btn btn-primary btn-sm" disabled={generating} onClick={() => void generate()}>
+            {t(generating ? "subscription.advance.generating" : "subscription.advance.button")}
+          </button>
+          {generateError && <div className="alert alert-danger py-2 small mb-0" role="alert">{generateError}</div>}
+        </div>}
         {state === "loading" && <p className="settings-note" role="status">{t("subscription.invoices.loading")}</p>}
         {state === "error" && <p className="settings-note">{t("subscription.invoices.error")}</p>}
         {invoice && !invoice.card_payment_pending && <>

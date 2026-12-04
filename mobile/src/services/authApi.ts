@@ -222,6 +222,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     ...createSavedCardEndpoints(http,options),
     ...createPlatformEndpoints(http,options),
     async invoicePayment(tokens:Tokens,language:Language,invoice:string,method:PaymentMethod){z.uuid().parse(invoice);return invoicePaymentSchema.parse((await http.get(`organizations/me/invoices/${invoice}/payment/`,{...options(language,tokens.access),params:{method}})).data);},
+    async generateAdvanceInvoice(tokens:Tokens,language:Language){return z.object({id:z.string(),number:z.string(),total:z.string(),due_date:z.string()}).parse((await http.post('organizations/me/invoices/advance/',{},options(language,tokens.access))).data);},
     async planInvoices(tokens:Tokens,language:Language,signal?:AbortSignal){return planInvoicesSchema.parse((await http.get('organizations/me/invoices/',{...options(language,tokens.access),signal})).data);},
     async myOrganization(tokens:Tokens,language:Language,signal?:AbortSignal){return orgSettingsSchema.parse((await http.get('organizations/me/',{...options(language,tokens.access),signal})).data);},
     async redeemCoupon(tokens:Tokens,language:Language,code:string){return priceSchema.parse((await http.post('organizations/me/subscription/coupon/',{code:couponSchema.parse(code).toUpperCase()},options(language,tokens.access))).data);},

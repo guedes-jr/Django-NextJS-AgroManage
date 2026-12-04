@@ -504,6 +504,7 @@ export class SessionController {
   herdInventoryReport(signal?:AbortSignal){return this.reportRead('herd',tokens=>this.api.herdInventoryReport(tokens,this.language,signal));}
   dairyReport(tab:DairyReportTab,query:DairyReportQuery,signal?:AbortSignal){return this.reportRead('dairy',tokens=>this.api.dairyReport(tokens,this.language,tab,query,signal));}
   saveDairyCosts(farm:string|null,values:DairyCosts){if(this.state.status!=='signedIn'||!canWriteDairyCosts(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.reportRead('dairy',tokens=>this.api.saveDairyCosts(tokens,this.language,farm,values));}
+  generateAdvanceInvoice(){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.generateAdvanceInvoice(tokens,this.language));}
   planInvoices(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.planInvoices(tokens,this.language,signal));}
   // First access, end of the free trial and welcome tour: the server checks the admin role and the stage.
   onboardingState(signal?:AbortSignal){return this.workspaceRead(tokens=>this.api.onboardingState(tokens,this.language,signal));}

@@ -204,7 +204,7 @@ class SuspendedSubscriptionTests(APITestCase):
         from django.contrib.auth import get_user_model
         from .services import create_manual_invoice
 
-        self.org = Organization.objects.create(name="Suspensa", slug="suspensa")
+        self.org = Organization.objects.create(name="Suspensa", slug="suspensa", document="12345678909")
         plan = Plan.objects.first() or Plan.objects.create(code="segmentado", name="Segmentado")
         self.subscription = Subscription.objects.filter(organization=self.org).first() or Subscription.objects.create(organization=self.org, plan=plan, started_at=timezone.now())
         self.subscription.status = Subscription.Status.SUSPENDED

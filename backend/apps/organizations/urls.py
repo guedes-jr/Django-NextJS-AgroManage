@@ -17,6 +17,7 @@ urlpatterns = [
     path("me/subscription/cards/<uuid:card_id>/default/", card_views.subscription_default_card, name="subscription-default-card"),
     path("me/invoices/<uuid:invoice_id>/saved-card/", card_views.invoice_saved_card_payment, name="invoice-saved-card-payment"),
     path("me/invoices/", views.my_invoices_view, name="my-invoices"),
+    path("me/invoices/advance/", views.my_invoice_advance_view, name="my-invoice-advance"),
     path("me/invoices/<uuid:invoice_id>/payment/", views.my_invoice_payment_view, name="my-invoice-payment"),
     path("me/onboarding/", views.onboarding_state_view, name="onboarding-state"),
     path("me/onboarding/preview/", views.onboarding_preview_view, name="onboarding-preview"),

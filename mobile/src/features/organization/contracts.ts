@@ -32,7 +32,13 @@ export type Organization=z.infer<typeof organizationSchema>;
 /** Plan invoices (GET organizations/me/invoices/): admin and manager, same as the web Plan panel. */
 export const planInvoicesSchema=z.object({subscription_status:s,results:z.array(z.object({
  id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),card_payment_pending:z.boolean().optional(),payment_method:z.enum(paymentMethods).nullable().optional(),paid_at:s,notes:z.string().optional().default(''),
-}).passthrough())});
+}).passthrough()),
+ /** Next cycle the customer can generate now to pay in advance (no open invoice). */
+ advance:z.object({total:z.string(),period_start:z.string(),period_end:z.string(),unpriced:z.array(z.string()).default([])}).nullable().optional(),
+ /** Next cycle start and, with automatic invoicing on, the day its invoice is generated. */
+ next_cycle:z.object({period_start:z.string(),total:z.string(),automatic:z.boolean(),issue_date:z.string().nullable()}).nullable().optional(),
+ missing_document:z.boolean().optional(),
+});
 export type PlanInvoices=z.infer<typeof planInvoicesSchema>;
 /** Methods enabled in the organization's gateway (``subscription.payment_methods``); all when the API does not send them. */
 export function enabledPaymentMethods(subscription:unknown){
