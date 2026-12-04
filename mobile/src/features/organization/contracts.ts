@@ -19,7 +19,7 @@ export const organizationSchema=z.object({
  id:z.uuid(),name:z.string(),document:s,plan_display:s,language:z.string(),status_display:s,email:s,phone:s,address:s,farms_count:z.number().nullable().optional(),storage_used:z.number().nullable().optional(),
  contacts:z.array(z.object({id:z.string(),label:s,tipo:s,kind:s,value:s,valor:s}).passthrough()).optional().default([]),
  addresses:z.array(z.object({id:z.string()}).passthrough()).optional().default([]),
- subscription:z.object({status:s,billing_cycle:s,preferred_payment_method:s,payment_methods:z.array(z.string()).optional(),trial_ends_at:s,items:z.array(z.object({id:z.string(),segment_code:s,segment_name:s,tier_label:s,final_monthly_price:money}).passthrough()).optional().default([]),price:priceSchema.nullable().optional()}).passthrough().nullable().optional(),
+ subscription:z.object({status:s,plan_name:s,billing_cycle:s,preferred_payment_method:s,payment_methods:z.array(z.string()).optional(),trial_ends_at:s,current_period_ends_at:s,items:z.array(z.object({id:z.string(),segment_code:s,segment_name:s,tier_label:s,final_monthly_price:money}).passthrough()).optional().default([]),price:priceSchema.nullable().optional()}).passthrough().nullable().optional(),
 });
 
 /** Coupon codes: letters, digits, hyphen and underscore (same rule as the platform). */
@@ -31,7 +31,7 @@ export function priceDiscounts(price:Price,subscriptionLabel:string){
 export type Organization=z.infer<typeof organizationSchema>;
 /** Plan invoices (GET organizations/me/invoices/): admin and manager, same as the web Plan panel. */
 export const planInvoicesSchema=z.object({subscription_status:s,results:z.array(z.object({
- id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),card_payment_pending:z.boolean().optional(),notes:z.string().optional().default(''),
+ id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),card_payment_pending:z.boolean().optional(),payment_method:z.enum(paymentMethods).nullable().optional(),paid_at:s,notes:z.string().optional().default(''),
 }).passthrough())});
 export type PlanInvoices=z.infer<typeof planInvoicesSchema>;
 /** Methods enabled in the organization's gateway (``subscription.payment_methods``); all when the API does not send them. */
@@ -48,7 +48,7 @@ export type InvoiceState='open'|'overdue'|'paid'|'void';
 export function invoiceState(row:PlanInvoices['results'][number]):InvoiceState{return row.status==='paid'?'paid':row.overdue?'overdue':row.status==='void'||row.status==='uncollectible'?'void':'open';}
 /** Only gateway links on https are opened outside the app. */
 export function safePaymentUrl(value:string){try{const url=new URL(value);return url.protocol==='https:'?url.href:null;}catch{return null;}}
-export const organizationUpdateSchema=z.object({name:z.string().trim().min(2).max(255),email:z.union([z.literal(''),z.email()]),phone:z.string().trim().max(30)});
+export const organizationUpdateSchema=z.object({name:z.string().trim().min(2).max(255),email:z.union([z.literal(''),z.email()]),phone:z.string().trim().max(30),document:z.string().trim().max(20).optional()});
 export type OrganizationUpdate=z.input<typeof organizationUpdateSchema>;
 /** Human-readable line for an address returned by the API, whatever its naming. */
 export function addressLine(row:Record<string,unknown>){

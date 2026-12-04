@@ -1,5 +1,5 @@
-import {useCallback,useState} from 'react';
-import {Linking,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useCallback,useRef,useState,type ComponentRef} from 'react';
+import {Image,Linking,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {isAxiosError} from 'axios';
@@ -10,7 +10,7 @@ import {AgendaButton,FormField,StatusPill,styles as ui} from '../agenda/ui';
 import {HomeIcon} from '../home/HomeIcon';
 import {parseApiUrl} from '../../config/environment';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,IconTile,InfoList,MetricGrid,Notice,SectionLabel,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
+import {ActionGroup,ActionRow,EmptyState,ErrorState,IconTile,InfoList,MetricGrid,Notice,SectionLabel,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
 import {canReadTeam} from '../team/contracts';
 import {addressLine,canEditOrganization,canReadOrganization,enabledPaymentMethods,invoiceState,type InvoiceState,type PaymentMethod,couponSchema,priceDiscounts} from './contracts';
 import {organizationMessages} from './messages';
@@ -30,19 +30,45 @@ export function OrganizationScreen(){
  const q=useQuery({queryKey:['organization-settings'],enabled:allowed,queryFn:({signal})=>controller.myOrganization(signal)});
  const inv=useQuery({queryKey:['plan-invoices'],enabled:allowed,queryFn:({signal})=>controller.planInvoices(signal)});
  const {refetch}=q;const refetchInvoices=inv.refetch;useFocusEffect(useCallback(()=>{if(allowed){void refetch();void refetchInvoices();}},[allowed,refetch,refetchInvoices]));
- const [selection,setSelection]=useState<{id:string;method:PaymentMethod}|null>(null);
+ const [detailsOpen,setDetailsOpen]=useState(false);
+ const [selection,setSelection]=useState<{id:string;method?:PaymentMethod}|null>(null);
+ const [showHistory,setShowHistory]=useState(false);
  const stateLabel:Record<InvoiceState,string>={open:t.openLabel,overdue:t.overdueLabel,paid:t.paidLabel,void:t.voidLabel};
  const dateLabel=(v:string)=>new Date(`${v}T12:00:00`).toLocaleDateString(language);
- const [editing,setEditing]=useState(false);const [form,setForm]=useState({name:'',email:'',phone:''});const [errors,setErrors]=useState<{name?:string;email?:string}>({});const [busy,setBusy]=useState(false);const [notice,setNotice]=useState<{text:string;ok:boolean}|null>(null);const [refreshing,setRefreshing]=useState(false);const [linkFailed,setLinkFailed]=useState(false);
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+ const subscriptionPosition=useRef(0);
+ const [editing,setEditing]=useState(false);const [form,setForm]=useState({name:'',email:'',phone:'',document:''});const [errors,setErrors]=useState<{name?:string;email?:string}>({});const [busy,setBusy]=useState(false);const [notice,setNotice]=useState<{text:string;ok:boolean}|null>(null);const [refreshing,setRefreshing]=useState(false);const [linkFailed,setLinkFailed]=useState(false);
  const o=q.data;const price=o?.subscription?.price??null;
- const openInvoices=inv.data?.results.filter(row=>(row.status==='open'||row.status==='overdue')&&Number(row.balance)>0)??[];
+ const primaryAddress=o?.addresses.find(address=>address.is_main===true)??o?.addresses[0];
+ const addressText=primaryAddress?addressLine(primaryAddress):o?.address;
+ const beginEdit=()=>{
+  if(!o||!editable)return;
+  setForm({name:o.name,email:o.email??'',phone:o.phone??'',document:o.document??''});
+  setNotice(null);setEditing(true);
+ };
+ const openMap=async()=>{
+  if(!addressText)return;
+  try{await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressText)}`);}
+  catch{setNotice({text:w.failedLink,ok:false});}
+ };
+ const months=o?.subscription?.billing_cycle==='yearly'?12:1;
+ const subscriptionStates:Record<string,string>={active:t.stateActive,trialing:t.stateTrialing,past_due:t.statePastDue,suspended:t.stateSuspended,cancelled:t.stateCancelled};
+ const hasDetails=!!(price?.lines.length||o?.subscription?.items.length);
+ const openInvoices=inv.data?.results.filter(row=>(row.status==='open'||row.status==='overdue')&&Number(row.balance)>0)
+  .sort((a,b)=>a.due_date.localeCompare(b.due_date))??[];
+ const history=inv.data?.results.filter(row=>!openInvoices.includes(row))??[];
+ const selectedInvoice=openInvoices.find(row=>row.id===selection?.id)??openInvoices[0];
+ const renewal=o?.subscription?.current_period_ends_at&&['active','past_due'].includes(o.subscription.status??'')
+  ?new Date(o.subscription.current_period_ends_at).toLocaleDateString(language):null;
  const offered=o?.subscription?.payment_methods?enabledPaymentMethods(o.subscription):[];
  const payment=billingMessages[language];
  const paymentActions=([
-  {method:'pix',icon:'qr',label:payment.generatePix},
-  {method:'boleto',icon:'printer',label:payment.openBoleto},
+  {method:'pix',icon:'qr',label:payment.pix},
+  {method:'boleto',icon:'printer',label:payment.boleto},
   {method:'credit_card',icon:'card',label:payment.card},
  ] as const).filter(({method})=>offered.includes(method));
+ const selectedMethod=selectedInvoice&&selectedInvoice.id===selection?.id&&selection.method&&offered.includes(selection.method)?selection.method:null;
+ const methodLabels:Record<PaymentMethod,string>={pix:payment.pix,boleto:payment.boleto,credit_card:payment.card};
  const [paymentCheck,setPaymentCheck]=useState<{message:string;paid:boolean}|null>(null);
  const checkPayment=async()=>{
   setPaymentCheck(null);
@@ -57,95 +83,188 @@ export function OrganizationScreen(){
   try{await controller.redeemCoupon(coupon);setCoupon('');setNotice({text:t.couponApplied,ok:true});void client.invalidateQueries({queryKey:['organization-settings']});void refetch();}
   catch(err){const data=isAxiosError(err)&&err.response&&err.response.status<500&&err.response.data&&typeof err.response.data==='object'?Object.values(((err.response.data as {error?:{detail?:unknown}}).error?.detail??err.response.data) as Record<string,unknown>).flat().filter(x=>typeof x==='string').join(' '):'';setCouponError(data||t.couponFailed);}
   finally{setCouponBusy(false);}};
- const money=(v:string|number|null|undefined)=>v==null?'—':new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(Number(v));
+ const money=(v:string|number|null|undefined)=>v==null?'—':new Intl.NumberFormat(language,{style:'currency',currency:price?.currency||'BRL'}).format(Number(v));
+ const cycleMoney=(value:string|number)=>money(Number(value)*months);
  const save=async()=>{if(busy)return;const e={name:form.name.trim().length<2?t.errName:undefined,email:form.email.trim()&&!/^\S+@\S+\.\S+$/.test(form.email.trim())?t.errEmail:undefined};setErrors(e);if(e.name||e.email)return;setBusy(true);setNotice(null);
-  try{await controller.updateOrganization({name:form.name.trim(),email:form.email.trim(),phone:form.phone.trim()});setEditing(false);setNotice({text:t.saved,ok:true});void client.invalidateQueries({queryKey:['organization-settings']});void refetch();}
+  try{await controller.updateOrganization({name:form.name.trim(),email:form.email.trim(),phone:form.phone.trim(),document:form.document.trim()});setEditing(false);setNotice({text:t.saved,ok:true});void client.invalidateQueries({queryKey:['organization-settings']});void refetch();}
   catch(err){const data=isAxiosError(err)&&err.response?.data&&typeof err.response.data==='object'?Object.values(err.response.data as Record<string,unknown>).flat().filter(x=>typeof x==='string').join(' '):'';setNotice({text:data||t.failed,ok:false});}
   finally{setBusy(false);}};
- return <WorkspaceShell active="settings" title={t.title}><ScrollView contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await Promise.all([refetch(),inv.refetch()]);}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>}>
+ return <WorkspaceShell active="settings" title={t.title}><ScrollView ref={scroll} contentContainerStyle={ms.list} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async()=>{setRefreshing(true);try{await Promise.all([refetch(),inv.refetch()]);}finally{setRefreshing(false);}}} tintColor={colors.primary} colors={[colors.primary]}/>}>
   {!allowed?<EmptyState title={w.noAccess}/>:q.isPending?<SkeletonList rows={3}/>:q.isError||!o?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<>
-   <DetailHeader meta={o.document||t.subtitle} title={o.name} leading={<IconTile tone="brand"><HomeIcon name="home" size={22} color={colors.primary}/></IconTile>} status={[...(o.plan_display?[{label:`${t.plan}: ${o.plan_display}`,tone:'info' as const}]:[]),...(o.status_display?[{label:o.status_display,tone:'success' as const}]:[])]}>
-    <MetricGrid columns={2} items={[{label:t.farms,value:String(o.farms_count??'—')},{label:t.storage,value:o.storage_used!=null?new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(o.storage_used):'—',unit:'MB'}]}/>
-   </DetailHeader>
+   <View style={organizationStyles.hero}>
+    <Image source={require('../../../assets/auth-landscape.png')} resizeMode="cover" style={organizationStyles.heroImage} accessible={false}/>
+    <View style={organizationStyles.heroContent}>
+     <IconTile tone="brand"><HomeIcon name="home" size={25} color={colors.primary}/></IconTile>
+     <Text accessibilityRole="header" style={type.screenTitle}>{o.name}</Text>
+     <Text style={type.meta}>{t.subtitle}</Text>
+    </View>
+   </View>
+   <View style={organizationStyles.summary}>
+    <MetricGrid columns={2} items={[{label:t.status,value:o.status_display||'—'},{label:t.currentPlan,value:o.subscription?.plan_name||o.plan_display||'—'}]}/>
+    {!!renewal&&<InfoList rows={[[t.renewal,renewal]]}/>}
+    {o.subscription&&<AgendaButton label={t.manageSubscription} onPress={()=>scroll.current?.scrollTo({y:subscriptionPosition.current,animated:true})}/>}
+   </View>
    {notice&&<Notice tone={notice.ok?'success':'danger'} text={notice.text}/>}
-   {editing?<>
-    <FormField label={t.name} error={errors.name}><TextInput accessibilityLabel={t.name} value={form.name} onChangeText={name=>setForm(f=>({...f,name}))} maxLength={255} style={ui.fieldControl}/></FormField>
-    <FormField label={t.email} error={errors.email}><TextInput accessibilityLabel={t.email} value={form.email} onChangeText={email=>setForm(f=>({...f,email}))} keyboardType="email-address" autoCapitalize="none" maxLength={254} style={ui.fieldControl}/></FormField>
-    <FormField label={t.phone}><TextInput accessibilityLabel={t.phone} value={form.phone} onChangeText={phone=>setForm(f=>({...f,phone}))} keyboardType="phone-pad" maxLength={30} style={ui.fieldControl}/></FormField>
-    <AgendaButton variant="primary" busy={busy} disabled={busy} label={t.save} onPress={()=>void save()}/>
-    <AgendaButton label={t.cancel} disabled={busy} onPress={()=>{setEditing(false);setErrors({});}}/>
-   </>:<InfoList rows={[[t.email,o.email||t.none],[t.phone,o.phone||t.none],[t.language,o.language]]}/>}
-   <SectionLabel title={t.invoices}/>
-   {editable&&offered.includes('credit_card')&&<AgendaButton label={savedCardMessages[language].manage} onPress={()=>router.push('/organization-cards')}/>}
+   <View style={organizationStyles.profile}>
+    <View style={organizationStyles.heading}><SectionLabel title={t.farmProfile}/>
+     {editable&&!editing&&<AgendaButton label={t.edit} onPress={beginEdit}/>}
+    </View>
+    {editing?<>
+     <View style={organizationStyles.fields}>
+      <FormField label={t.name} error={errors.name}><TextInput accessibilityLabel={t.name} value={form.name} onChangeText={name=>setForm(f=>({...f,name}))} maxLength={255} style={ui.fieldControl} editable={!busy}/></FormField>
+      <FormField label={t.document}><TextInput accessibilityLabel={t.document} value={form.document} onChangeText={document=>setForm(f=>({...f,document}))} keyboardType="number-pad" maxLength={20} style={ui.fieldControl} editable={!busy}/></FormField>
+      <FormField label={t.email} error={errors.email}><TextInput accessibilityLabel={t.email} value={form.email} onChangeText={email=>setForm(f=>({...f,email}))} keyboardType="email-address" autoCapitalize="none" maxLength={254} style={ui.fieldControl} editable={!busy}/></FormField>
+      <FormField label={t.phone}><TextInput accessibilityLabel={t.phone} value={form.phone} onChangeText={phone=>setForm(f=>({...f,phone}))} keyboardType="phone-pad" maxLength={30} style={ui.fieldControl} editable={!busy}/></FormField>
+     </View>
+     <View style={organizationStyles.actions}>
+      <AgendaButton label={t.cancel} disabled={busy} onPress={()=>{setEditing(false);setErrors({});}}/>
+      <AgendaButton variant="primary" busy={busy} disabled={busy} label={t.save} onPress={()=>void save()}/>
+     </View>
+    </>:<>
+     <InfoList rows={[[t.document,o.document||t.none],[t.email,o.email||t.none],[t.phone,o.phone||t.none],[t.language,o.language]]}/>
+     {addressText&&<><InfoList rows={[[t.addresses,addressText]]}/><AgendaButton label={t.viewMap} onPress={()=>void openMap()}/></>}
+    </>}
+    <MetricGrid columns={2} items={[{label:t.farms,value:String(o.farms_count??'—')},{label:t.storage,value:o.storage_used!=null?new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(o.storage_used):'—',unit:'MB'}]}/>
+   </View>
+   <View style={organizationStyles.quickAccess}>
+    <Text accessibilityRole="header" style={[type.sectionTitle,{color:colors.surface}]}>{t.quickAccess}</Text>
+    <ActionGroup>
+     {user&&canReadTeam(user)&&<ActionRow label={t.team} icon={<HomeIcon name="group" size={20} color={colors.primary}/>} onPress={()=>router.push('/team')}/>}
+     {user&&canManageBackup(user.access.role)&&<ActionRow label={backupMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/backup')}/>}
+     <ActionRow label={w.profile} icon={<HomeIcon name="home" size={20} color={colors.primary}/>} onPress={()=>router.push('/profile')}/>
+     <ActionRow label={t.billingHelp} icon={<HomeIcon name="heart" size={20} color={colors.primary}/>} onPress={()=>router.push('/support')}/>
+    </ActionGroup>
+   </View>
+   {o.subscription&&<View style={billingStyles.overview} onLayout={event=>{subscriptionPosition.current=event.nativeEvent.layout.y;}}>
+    <View style={billingStyles.overviewItem}><Text style={type.meta}>{t.status}</Text><Text style={type.recordTitle}>{subscriptionStates[o.subscription.status??'']??'—'}</Text></View>
+    {!!renewal&&<View style={billingStyles.overviewItem}><Text style={type.meta}>{t.renewal}</Text><Text style={type.recordTitle}>{renewal}</Text></View>}
+    <View style={billingStyles.overviewItem}><Text style={type.meta}>{months===12?t.annualAmount:t.total}</Text><Text style={[type.recordTitle,type.numeric]}>{price?cycleMoney(price.total):'—'}</Text></View>
+   </View>}
+   <SectionLabel title={t.dashboardInvoices}/>
+   {o.subscription&&<View style={billingStyles.nextPayment}>
+    <View style={billingStyles.nextSummary}>
+     <Text style={type.meta}>{months===12?t.nextAnnual:t.nextMonthly}</Text>
+     <Text style={[type.recordTitle,type.numeric]}>{price?cycleMoney(price.total):'—'}</Text>
+     {price&&Number(price.discount_total)>0&&<Text style={[type.caption,{color:colors.success}]}>{t.discounts} − {cycleMoney(price.discount_total)}</Text>}
+    </View>
+    {hasDetails&&<Pressable accessibilityRole="button" accessibilityState={{expanded:detailsOpen}}
+     accessibilityLabel={detailsOpen?t.hideSegments:t.showSegments} onPress={()=>setDetailsOpen(value=>!value)}
+     style={[billingStyles.action,detailsOpen&&billingStyles.actionSelected]}>
+     <HomeIcon name="search" size={19} color={colors.primary}/>
+    </Pressable>}
+   </View>}
+   {detailsOpen&&hasDetails&&<>
+   <SectionLabel title={t.segments}/>
+   {price?.lines.length?<>
+    <InfoList rows={[...price.lines.map(line=>[[line.name,line.tier_label].filter(Boolean).join(' · ')||'—',line.on_request?t.quote:cycleMoney(line.total)] as [string,string]),
+     ...(Number(price.discount_total)>0?[[t.gross,cycleMoney(price.gross)],[t.discounts, `− ${cycleMoney(price.discount_total)}`]] as [string,string][]:[]),
+     [t.cycleTotal,cycleMoney(price.total)]]}/>
+    {priceDiscounts(price,t.wholeSubscription).length?<InfoList rows={priceDiscounts(price,t.wholeSubscription).map(row=>[`${row.description} · ${row.scope}`, `− ${cycleMoney(row.amount)}`] as [string,string])}/>:<Notice tone="neutral" text={t.noDiscounts}/>}
+   </>:o.subscription?.items.length?<InfoList rows={o.subscription.items.map(i=>[[i.segment_name,i.tier_label].filter(Boolean).join(' · ')||'—',i.final_monthly_price==null?t.quote:cycleMoney(i.final_monthly_price)] as [string,string])}/>:<Notice tone="neutral" text={t.noSegments}/>}
+   </>}
    {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
    {inv.data?.subscription_status==='suspended'?<Notice tone="danger" text={t.suspended}/>:inv.data?.subscription_status==='past_due'?<Notice tone="warning" text={t.pastDue}/>:null}
-   {inv.isPending?<SkeletonList rows={2}/>:inv.isError&&!inv.data?<ErrorState message={t.invoicesError} language={language} onRetry={()=>void inv.refetch()}/>:!inv.data?.results.length?<Notice tone="neutral" text={t.noInvoices}/>:<>
-    <View style={billingStyles.invoice}>
-     {inv.data.results.map(row=>{
+   {inv.isPending?<SkeletonList rows={2}/>:inv.isError&&!inv.data?<ErrorState message={t.invoicesError} language={language} onRetry={()=>void inv.refetch()}/>:<>
+    {!!openInvoices.length&&<View style={billingStyles.invoice} accessibilityLabel={t.openInvoices}>
+     {openInvoices.map(row=>{
       const status=invoiceState(row);
-      const payable=openInvoices.includes(row);
-      const selected=payable&&!row.card_payment_pending&&selection?.id===row.id&&offered.includes(selection.method)?selection.method:null;
-      return <View key={row.id} style={billingStyles.invoiceRow}>
+      const selected=selectedInvoice?.id===row.id;
+      return <Pressable key={row.id} accessibilityRole="button" accessibilityState={{selected}}
+        style={[billingStyles.invoiceRow,selected&&billingStyles.selectedInvoice]} onPress={()=>{if(!selected)setSelection({id:row.id});}}>
        <View style={billingStyles.invoiceHeader}>
         <View style={billingStyles.invoiceIdentity}>
          <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
          <Text style={type.meta}>{t.due} {dateLabel(row.due_date)}</Text>
-         <Text style={[type.recordTitle,type.numeric]}>{money(payable?row.balance:row.total)}</Text>
-         <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':status==='paid'?'success':status==='open'?'warning':'neutral'}/>
         </View>
-        {payable&&!row.card_payment_pending&&<View style={billingStyles.actions}>
-         <Text style={type.meta}>{payment.column}</Text>
-         <View style={billingStyles.actionRow}>
-          {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button"
-            accessibilityLabel={`${label} · ${row.number}`} accessibilityState={{expanded:selected===method}}
-            onPress={()=>setSelection(selected===method?null:{id:row.id,method})}
-            style={({pressed})=>[billingStyles.action,selected===method&&billingStyles.actionSelected,pressed&&{opacity:0.7}]}>
-             <HomeIcon name={icon} size={19} color={colors.primary}/>
-           </Pressable>)}
-         </View>
-         {!paymentActions.length&&<Text style={type.caption}>{payment.noMethods}</Text>}
-        </View>}
+        <View style={billingStyles.amount}><Text style={[type.recordTitle,type.numeric]}>{money(row.balance)}</Text>
+         <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':'warning'}/></View>
        </View>
-       {row.card_payment_pending&&<Notice tone="info" text={savedCardMessages[language].pending}/>}
-       {selected==='credit_card'?<SavedCardPayment key={row.id} invoiceId={row.id} amount={money(row.balance)} expectedAmount={row.balance} canManage={editable} onPaid={()=>void checkPayment()}/>:
-        !!selected&&<InvoicePaymentOptions key={`${row.id}:${selected}`} invoiceId={row.id} offered={offered} singleMethod={selected}/>}
-      </View>;
+      </Pressable>;
      })}
+    </View>}
+    <View style={billingStyles.invoice}>
+     <View style={billingStyles.paymentHeading}>
+      <HomeIcon name="wallet" color={colors.surface} size={20}/>
+      <View style={{flex:1}}>
+       <Text accessibilityRole="header" style={[type.sectionTitle,{color:colors.surface}]}>{t.payPanel}</Text>
+       {!!selectedInvoice&&<Text style={[type.meta,{color:colors.surface}]}>{payment.invoice} {selectedInvoice.number} · {money(selectedInvoice.balance)}</Text>}
+      </View>
+     </View>
+     <View style={billingStyles.paymentBody}>
+      {selectedInvoice?.card_payment_pending?<Notice tone="info" text={savedCardMessages[language].pending}/>:selectedInvoice?<>
+       <View style={billingStyles.actionRow}>
+        {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button" accessibilityState={{selected:selectedMethod===method}}
+         onPress={()=>setSelection({id:selectedInvoice.id,method:selectedMethod===method?undefined:method})}
+         style={({pressed})=>[billingStyles.method,selectedMethod===method&&billingStyles.actionSelected,pressed&&{opacity:0.7}]}>
+          <HomeIcon name={icon} size={23} color={colors.primary}/><Text style={[type.body,{textAlign:'center'}]}>{label}</Text>
+        </Pressable>)}
+       </View>
+       {!paymentActions.length&&<Text style={type.caption}>{payment.noMethods}</Text>}
+       {selectedMethod==='credit_card'?<SavedCardPayment key={selectedInvoice.id} invoiceId={selectedInvoice.id} amount={money(selectedInvoice.balance)}
+        expectedAmount={selectedInvoice.balance} canManage={editable} onPaid={()=>void checkPayment()}/>:
+        selectedMethod&&<InvoicePaymentOptions key={`${selectedInvoice.id}:${selectedMethod}`} invoiceId={selectedInvoice.id} offered={offered} singleMethod={selectedMethod}/>}
+      </>:<Text style={type.meta}>{t.noOpenPayment}</Text>}
+      {!!selectedInvoice&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
+      {editable&&offered.includes('credit_card')&&<AgendaButton label={savedCardMessages[language].manage} onPress={()=>router.push('/organization-cards')}/>}
+     </View>
     </View>
-    {!!openInvoices.length&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
+    <SectionLabel title={t.paymentHistory}/>
+    {history.length?<View style={billingStyles.invoice}>
+     {(showHistory?history:history.slice(0,3)).map(row=><View key={row.id} style={billingStyles.invoiceRow}>
+      <View style={billingStyles.invoiceHeader}>
+       <View style={billingStyles.invoiceIdentity}>
+        <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
+        <Text style={type.meta}>{row.payment_method?methodLabels[row.payment_method]:`${t.due} ${dateLabel(row.due_date)}`}</Text>
+        {!!row.notes&&<Text style={type.caption}>{row.notes}</Text>}
+       </View>
+       <View style={billingStyles.amount}>
+        <Text style={[type.recordTitle,type.numeric]}>{money(row.total)}</Text>
+        <StatusPill tone={row.status==='paid'?'success':'neutral'} label={row.status==='paid'&&row.paid_at?t.paidOn.replace('{date}',new Date(row.paid_at).toLocaleDateString(language)):stateLabel[invoiceState(row)]}/>
+       </View>
+      </View>
+     </View>)}
+    </View>:<Text style={type.meta}>{t.emptyHistory}</Text>}
+    {history.length>3&&<AgendaButton label={showHistory?t.hideHistory:t.showHistory} onPress={()=>setShowHistory(value=>!value)}/>}
    </>}
    {editable&&o.subscription?.status==='trialing'&&<AgendaButton variant="primary" label={onboardingMessages[language].subscribeNow} onPress={()=>router.push('/subscribe')}/>}
-   <SectionLabel title={t.segments}/>
-   {price?.lines.length?<>
-    <InfoList rows={[...price.lines.map(line=>[[line.name,line.tier_label].filter(Boolean).join(' · ')||'—',line.on_request?t.quote:`${money(line.total)}${t.perMonth}`] as [string,string]),
-     ...(Number(price.discount_total)>0?[[t.gross,`${money(price.gross)}${t.perMonth}`],[t.discounts,`− ${money(price.discount_total)}`]] as [string,string][]:[]),
-     [t.total,`${money(price.total)}${t.perMonth}`]]}/>
-    {o.subscription?.billing_cycle==='yearly'&&<Notice tone="neutral" text={t.yearly.replace('{total}',money(Number(price.total)*12))}/>}
-    {priceDiscounts(price,t.wholeSubscription).length?<InfoList rows={priceDiscounts(price,t.wholeSubscription).map(row=>[`${row.description} · ${row.scope}`,`− ${money(row.amount)}`] as [string,string])}/>:<Notice tone="neutral" text={t.noDiscounts}/>}
-   </>:o.subscription?.items.length?<InfoList rows={o.subscription.items.map(i=>[[i.segment_name,i.tier_label].filter(Boolean).join(' · ')||'—',`${money(i.final_monthly_price)}${t.perMonth}`] as [string,string])}/>:<Notice tone="neutral" text={t.noSegments}/>}
    {editable?<>
     <FormField label={t.coupon} error={couponError||undefined}><TextInput accessibilityLabel={t.coupon} value={coupon} onChangeText={value=>{setCoupon(value);setCouponError('');}} placeholder={t.couponPlaceholder} autoCapitalize="characters" autoCorrect={false} maxLength={40} style={ui.fieldControl} editable={!couponBusy}/></FormField>
     <AgendaButton label={t.couponApply} busy={couponBusy} disabled={couponBusy||!coupon.trim()} onPress={()=>void applyCoupon()}/>
    </>:<Notice tone="neutral" text={t.couponAdminOnly}/>}
    {!!o.contacts.length&&<><SectionLabel title={t.contacts}/><InfoList rows={o.contacts.map(c=>[String(c.label??c.tipo??c.kind??'—'),String(c.value??c.valor??'—')] as [string,string])}/></>}
    {!!o.addresses.length&&<><SectionLabel title={t.addresses}/><InfoList rows={o.addresses.map((a,i)=>[String((a as Record<string,unknown>).label??i+1),addressLine(a as Record<string,unknown>)||t.none] as [string,string])}/></>}
-   {(editable&&!editing||(user&&(canReadTeam(user)||canManageBackup(user.access.role))))&&<><SectionLabel title={t.edit}/><ActionGroup>
-    {editable&&!editing&&<ActionRow label={t.edit} icon={<HomeIcon name="home" size={20} color={colors.primary}/>} onPress={()=>{setForm({name:o.name,email:o.email??'',phone:o.phone??''});setNotice(null);setEditing(true);}}/>}
-    {user&&canReadTeam(user)&&<ActionRow label={t.team} icon={<HomeIcon name="group" size={20} color={colors.primary}/>} onPress={()=>router.push('/team')}/>}
-    {user&&canManageBackup(user.access.role)&&<ActionRow label={backupMessages[language].open} icon={<HomeIcon name="box" size={20} color={colors.primary}/>} onPress={()=>router.push('/backup')}/>}
-   </ActionGroup></>}
    <WebFallback hint={t.webHint} label={t.web} failed={linkFailed?w.failedLink:undefined} onPress={()=>{setLinkFailed(false);void openWeb().catch(()=>setLinkFailed(true));}}/>
   </>}
  </ScrollView></WorkspaceShell>;
 }
 
+const organizationStyles=StyleSheet.create({
+ hero:{minHeight:120,justifyContent:'center',overflow:'hidden',borderRadius:radius.lg,borderWidth:1,borderColor:colors.borderSoft,backgroundColor:colors.soft},
+ heroImage:{position:'absolute',right:0,top:0,bottom:0,width:'58%',height:'100%',opacity:0.3},
+ heroContent:{padding:space.md,gap:space.xs,alignItems:'flex-start'},
+ summary:{padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.soft},
+ profile:{...ui.card,padding:space.md,gap:space.md},
+ heading:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:space.sm},
+ fields:{gap:space.md},
+ actions:{gap:space.sm},
+ quickAccess:{padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.primary},
+});
+
 const billingStyles=StyleSheet.create({
+ overview:{flexDirection:'row',flexWrap:'wrap',gap:space.md,padding:space.md,borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.md,backgroundColor:colors.soft},
+ overviewItem:{flexGrow:1,flexBasis:120,gap:space.xs},
+ paymentHeading:{flexDirection:'row',alignItems:'center',gap:space.sm,padding:space.md,backgroundColor:colors.primary},
+ paymentBody:{padding:space.md,gap:space.sm},
+ selectedInvoice:{backgroundColor:colors.primarySoft},
+ amount:{alignItems:'flex-end',gap:space.xs,maxWidth:'100%'},
+ method:{flexGrow:1,flexBasis:104,minHeight:56,padding:space.sm,gap:space.xs,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:colors.inputBorder,borderRadius:radius.sm},
+ nextPayment:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:space.sm,padding:space.sm,borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.md,backgroundColor:colors.soft},
+ nextSummary:{flexGrow:1,flexShrink:1,flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:space.sm},
  invoice:{borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.lg,backgroundColor:colors.surface,overflow:'hidden'},
  invoiceRow:{padding:space.md,gap:space.sm,borderBottomWidth:1,borderColor:colors.borderSoft},
  invoiceHeader:{flexDirection:'row',flexWrap:'wrap',alignItems:'flex-start',justifyContent:'space-between',gap:space.sm},
  invoiceIdentity:{flexGrow:1,flexShrink:1,flexBasis:120,alignItems:'flex-start',gap:space.xs},
- actions:{alignItems:'flex-end',gap:space.xs,maxWidth:'100%'},
- actionRow:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:space.xs},
+ actionRow:{flexDirection:'row',flexWrap:'wrap',gap:space.sm},
  action:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',borderRadius:radius.sm,borderWidth:1,borderColor:colors.inputBorder,backgroundColor:colors.surface},
  actionSelected:{borderColor:colors.primary,backgroundColor:colors.primarySoft},
 });

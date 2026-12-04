@@ -90,7 +90,7 @@ def _reserve_invoice(organization, invoice_id, gateway):
     invoice = Invoice.objects.select_for_update().get(pk=invoice_id, organization=organization)
     if not _payable(invoice):
         return None
-    payment = charge_invoice(invoice)
+    payment = charge_invoice(invoice, method="credit_card")
     if not payment or payment.provider != gateway.provider_code or not payment.external_id:
         raise CardPaymentDeclined("Não há uma cobrança Asaas disponível para esta fatura.")
     return payment

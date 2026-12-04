@@ -141,8 +141,8 @@ class AsaasGateway(BasePaymentGateway):
         path = f"/payments/{quote(external_id)}"
         body = self._request("GET", path)
         update = {}
-        if body.get("billingType") not in {"UNDEFINED", self.billing_types[method]}:
-            update["billingType"] = "UNDEFINED"  # Customer may pick any method on the same charge.
+        if body.get("billingType") != self.billing_types[method]:
+            update["billingType"] = self.billing_types[method]  # Change this charge only.
         if due_date and str(body.get("dueDate") or "") < str(due_date):
             update["dueDate"] = str(due_date)  # Segunda via: same charge, renewed due date.
         if update:

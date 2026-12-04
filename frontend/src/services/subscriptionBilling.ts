@@ -5,6 +5,8 @@ export type PlanInvoice = {
   id: string; number: string; status: "open" | "paid" | "overdue" | "void" | "uncollectible";
   due_date: string; total: string; balance: string; overdue: boolean; notes: string;
   payment_url: string;
+  paid_at?: string | null;
+  payment_method?: PaymentMethod | null;
   card_payment_pending?: boolean;
 };
 export type PlanInvoicesResponse = { subscription_status: string | null; results: PlanInvoice[] };

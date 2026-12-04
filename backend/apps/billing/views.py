@@ -77,7 +77,9 @@ def gateway_webhook(request, provider):
     except PaymentGatewayError as exc:
         logging.getLogger(__name__).warning("Rejected %s webhook: %s", provider, exc)
         return Response({"detail": "Notificação recusada."}, status=status.HTTP_401_UNAUTHORIZED)
-    apply_gateway_status(provider, result.external_id, result.status)
+    raw_payment = result.raw.get("payment")
+    billing_type = raw_payment.get("billingType") if isinstance(raw_payment, dict) else None
+    apply_gateway_status(provider, result.external_id, result.status, billing_type=billing_type)
     return Response({"received": True})
 
 

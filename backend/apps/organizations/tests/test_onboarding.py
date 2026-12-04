@@ -132,24 +132,21 @@ class OnboardingFlowTests(APITestCase):
         blocked = self.client.get("/api/v1/farms/")
         self.assertEqual(blocked.status_code, 402)
         self.assertEqual(blocked.data["error"]["detail"]["code"], "trial_expired")
-        self.assertEqual(self.client.post("/api/v1/organizations/me/subscription/subscribe/", {}, format="json").status_code, 400)
-        response = self.client.post("/api/v1/organizations/me/subscription/subscribe/", {"payment_method": "pix"}, format="json")
+        response = self.client.post("/api/v1/organizations/me/subscription/subscribe/", {}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
         subscription = Subscription.objects.get(pk=self.subscription.pk)
-        self.assertEqual((subscription.status, subscription.preferred_payment_method), (Subscription.Status.ACTIVE, "pix"))
+        self.assertEqual((subscription.status, subscription.preferred_payment_method), (Subscription.Status.ACTIVE, ""))
         self.assertIsNone(response.data["invoice"])  # automatic invoicing is off by default
         self.assertEqual(self.client.get("/api/v1/farms/").status_code, 200)
 
     @override_settings(BILLING_AUTO_INVOICING_ENABLED=True)
-    def test_subscribing_issues_first_invoice_with_saved_method(self):
+    def test_subscribing_issues_first_invoice_without_a_payment_choice(self):
         self.finish_onboarding()
-        saved = self.client.put("/api/v1/organizations/me/subscription/payment-method/", {"payment_method": "boleto"}, format="json")
-        self.assertEqual(saved.status_code, 200)
         self.expire_trial()
         response = self.client.post("/api/v1/organizations/me/subscription/subscribe/", {}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
         invoice = Invoice.objects.get(pk=response.data["invoice"]["id"])
         self.assertEqual((invoice.total, invoice.due_date), (Decimal("50.00"), timezone.localdate()))
         subscription = Subscription.objects.get(pk=self.subscription.pk)
-        self.assertEqual(subscription.preferred_payment_method, "boleto")
+        self.assertEqual(subscription.preferred_payment_method, "")
         self.assertGreater(subscription.current_period_ends_at, timezone.now())

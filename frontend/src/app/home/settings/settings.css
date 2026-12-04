@@ -71,11 +71,29 @@
 .role-card.is-static { cursor: default; }
 .role-card:focus-within, .member-scope-option:focus-within { outline: 2px solid var(--ring); outline-offset: 1px; }
 
-.subscription-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
-.subscription-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--muted); }
-.subscription-summary span { color: var(--muted-foreground); font-size: 0.78rem; font-weight: 700; }
-.subscription-summary strong { color: var(--foreground); font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
-.subscription-summary small { color: var(--muted-foreground); font-size: 0.76rem; }
+.subscription-next-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--muted);
+}
+.subscription-next-label { color: var(--muted-foreground); font-size: 0.87rem; font-weight: 600; }
+.subscription-next-row strong { color: var(--foreground); font-size: 1.1rem; }
+.subscription-details-button.btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  margin-inline-start: auto;
+  padding: 4px;
+}
+.subscription-details-button[aria-expanded="true"] { border-color: var(--primary); background: var(--secondary); }
+@media (max-width: 991.98px) {
+  .subscription-details-button.btn { min-width: 44px; }
+}
 .settings-table { font-size: 0.88rem; }
 .settings-table th { color: var(--muted-foreground); font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
 .settings-table tfoot th, .settings-table tfoot td { color: var(--foreground); font-size: 0.86rem; text-transform: none; letter-spacing: 0; }
@@ -111,12 +129,6 @@
 }
 
 /* Subscription invoices and payment controls share the workspace palette. */
-.billing-history {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
-}
 .billing-methods {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
@@ -163,35 +175,6 @@
   background: var(--muted);
 }
 .billing-pix-code { border-radius: 8px; background: white; padding: 6px; }
-.billing-invoice-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.billing-invoice-action.btn {
-  display: inline-grid;
-  place-items: center;
-  min-width: 32px;
-  padding: 4px;
-  color: var(--foreground);
-}
-.billing-invoice-action[aria-expanded="true"] {
-  border-color: var(--primary);
-  background: var(--secondary);
-}
-.billing-inline-payment { padding: 4px 0 8px; }
-@media (max-width: 991.98px) {
-  .billing-invoice-action.btn { min-width: 44px; }
-}
-
-.billing-invoice-compact { display: none; }
-@media (max-width: 767.98px) {
-  .billing-invoices-table .billing-invoice-wide { display: none; }
-  .billing-invoice-compact { display: block; }
-  .billing-invoices-table :is(th, td) { padding-inline: 6px; }
-  .billing-invoice-actions { flex-wrap: wrap; }
-}
-
 .saved-card-preview {
   display: flex;
   flex-direction: column;
@@ -208,4 +191,190 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: 12px;
+}
+
+.settings-panel.settings-panel-subscription { padding: 0; border: 0; background: transparent; }
+.subscription-hero.settings-panel-intro {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 100% 150%, var(--secondary) 0%, transparent 67%), var(--card);
+}
+.subscription-hero.settings-panel-intro h2 { font-size: 1.4rem; }
+.subscription-hero.settings-panel-intro .settings-panel-icon { width: 48px; height: 48px; border-radius: 13px; color: var(--primary); }
+.subscription-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--muted);
+}
+.subscription-overview-item {
+  display: flex;
+  flex: 1 1 145px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--primary);
+}
+.subscription-overview-item span, .subscription-overview-item strong { display: block; }
+.subscription-overview-item span { font-size: 0.81rem; color: var(--muted-foreground); }
+.subscription-overview-item strong { font-size: 1.06rem; color: var(--foreground); }
+.subscription-dashboard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.subscription-dashboard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--card);
+}
+.subscription-dashboard-heading, .subscription-dashboard-subheading, .subscription-payment-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.subscription-dashboard-heading > svg, .subscription-dashboard-subheading > svg { flex: none; color: var(--primary); }
+.subscription-dashboard-heading h2, .subscription-payment-heading h2 { margin: 0; font-size: 1.07rem; font-weight: 750; }
+.subscription-dashboard-subheading { margin: 0; font-size: 0.94rem; font-weight: 700; }
+.subscription-upcoming { display: grid; gap: 8px; min-width: 0; }
+.subscription-invoice-list { display: grid; gap: 5px; }
+.subscription-invoice-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--foreground);
+  text-align: start;
+}
+button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--primary); background: var(--muted); }
+.subscription-invoice-row small { display: block; color: var(--muted-foreground); }
+.subscription-invoice-row > span { overflow-wrap: anywhere; }
+.subscription-date-chip {
+  display: grid;
+  place-items: center;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+.subscription-payment-panel { padding: 0; gap: 0; overflow: hidden; }
+.subscription-payment-heading { padding: 15px; color: var(--primary-foreground); background: var(--primary); }
+.subscription-payment-heading p { margin: 4px 0 0; font-size: 0.84rem; overflow-wrap: anywhere; }
+.subscription-payment-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+.subscription-payment-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.2rem), 1fr));
+  gap: 8px;
+}
+.subscription-payment-method.btn {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  background: var(--card);
+  font-weight: 650;
+}
+.subscription-payment-method.btn svg { color: var(--primary); }
+.subscription-payment-method.btn[aria-pressed="true"] { border-color: var(--primary); background: var(--secondary); }
+.subscription-payment-method.btn:focus-visible, .subscription-invoice-row:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (max-width: 991.98px) {
+  .subscription-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 575.98px) {
+  .subscription-invoice-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .subscription-invoice-row > .subscription-date-chip { display: none; }
+  .subscription-invoice-row > .badge { grid-column: 2; grid-row: 2; justify-self: end; }
+}
+
+.organization-dashboard, .organization-dashboard-main { display: grid; min-width: 0; gap: 12px; align-content: start; }
+.organization-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 108px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(90deg, var(--card) 28%, color-mix(in srgb, var(--card), transparent 8%) 43%, transparent 78%),
+    var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
+}
+.organization-hero h2 { margin: 0 0 3px; font-size: clamp(1.3rem, 2.3vw, 1.85rem); overflow-wrap: anywhere; }
+.organization-hero p { margin: 0; color: var(--muted-foreground); font-size: 0.86rem; }
+.organization-hero-icon, .organization-logo-image {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--primary);
+  background: var(--secondary);
+}
+.organization-hero-icon { width: 58px; height: 58px; border-radius: 13px; }
+.organization-dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.organization-profile-card .settings-section-header, .organization-dashboard .settings-section-header { margin: 0; }
+.organization-profile-layout { display: grid; grid-template-columns: minmax(0, 132px) minmax(0, 1fr); gap: 12px 18px; }
+.organization-logo { display: grid; gap: 8px; align-content: start; }
+.organization-logo-image { width: 100%; max-width: 132px; aspect-ratio: 1; object-fit: contain; border: 1px solid var(--border); border-radius: 12px; }
+.organization-logo-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.organization-logo-actions label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; text-align: start; }
+.organization-logo-actions:focus-within label { outline: 2px solid var(--ring); outline-offset: 2px; }
+.organization-profile-data, .organization-fields, .organization-shortcuts, .organization-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 9px 12px;
+  margin: 0;
+}
+.organization-profile-data { align-content: start; }
+.organization-profile-data dt, .organization-plan-grid span { font-size: 0.8rem; font-weight: 600; color: var(--muted-foreground); }
+.organization-profile-data dd { margin: 2px 0 0; color: var(--foreground); overflow-wrap: anywhere; }
+.organization-profile-address { grid-column: 1 / -1; }
+.organization-profile-address a { margin-top: 5px; }
+.organization-form, .organization-field { min-width: 0; }
+.organization-field .form-label, .organization-modal-form .form-label { margin-bottom: 4px; }
+.organization-field .form-control, .organization-modal-form :is(.form-control, .form-select) { min-width: 0; width: 100%; }
+.organization-form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.organization-shortcuts { padding: 12px; }
+.organization-shortcuts .btn { align-self: stretch; overflow-wrap: anywhere; }
+.organization-plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.organization-plan-grid > div { display: grid; gap: 4px; min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--muted); overflow-wrap: anywhere; }
+.organization-help { background: radial-gradient(ellipse at right bottom, var(--secondary), transparent 69%), var(--card); }
+.organization-dialog { max-width: 35rem; }
+.organization-modal-form { padding: 12px 16px 16px; }
+@media (max-width: 991.98px) {
+  .organization-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 575.98px) {
+  .organization-hero {
+    padding: 12px;
+    min-height: 90px;
+    background: linear-gradient(90deg, var(--card) 36%, color-mix(in srgb, var(--card), transparent 10%) 75%, var(--card)),
+      var(--card) url("/login-rural-landscape.webp") right 59% / cover no-repeat;
+  }
+  .organization-hero-icon { width: 42px; height: 42px; }
+  .organization-profile-layout, .organization-fields, .organization-plan-grid { grid-template-columns: minmax(0, 1fr); }
+  .organization-logo { grid-template-columns: 68px minmax(0, 1fr); align-items: center; }
+  .organization-form-actions .btn { flex: 1 1 110px; }
 }

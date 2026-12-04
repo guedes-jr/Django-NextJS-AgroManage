@@ -189,25 +189,29 @@ def _customer(organization):
 
 
 def _payment_method(gateway, chosen=""):
-    """The customer's preferred method when enabled in the gateway, else the first enabled one."""
+    """Use the invoice choice, or the platform fallback for an automatic charge."""
     from .gateways.base import PaymentGatewayError
     from .gateways.registry import enabled_methods
 
     enabled = enabled_methods(gateway)
     if not enabled:
         raise PaymentGatewayError("Nenhuma forma de pagamento habilitada no gateway.")
-    for preferred in (chosen, getattr(settings, "BILLING_DEFAULT_PAYMENT_METHOD", "")):
-        if preferred and preferred in enabled:
-            return preferred
-    return enabled[0]
+    if chosen:
+        if chosen not in enabled:
+            raise PaymentGatewayError("Esta forma de pagamento não está disponível.")
+        return chosen
+    default = getattr(settings, "BILLING_DEFAULT_PAYMENT_METHOD", "")
+    return default if default in enabled else enabled[0]
 
 
-def charge_invoice(invoice):
+@transaction.atomic
+def charge_invoice(invoice, *, method=""):
     """Create the gateway charge of an open invoice once. Returns the pending Payment or None."""
     from .gateways.base import PaymentGatewayError
     from .gateways.registry import gateway_for
     from .gateways.base import GatewayChargeRequest
 
+    invoice = Invoice.objects.select_for_update().get(pk=invoice.pk)
     if invoice.status not in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} or invoice.total <= invoice.amount_paid:
         return None
     existing = invoice.payments.filter(status=Payment.Status.PENDING).exclude(provider="manual").first()
@@ -215,16 +219,18 @@ def charge_invoice(invoice):
         return existing
     try:
         gateway = gateway_for(invoice.organization)
-        method = _payment_method(gateway, getattr(invoice.subscription, "preferred_payment_method", "") if invoice.subscription_id else "")
+        charge_method = _payment_method(gateway, method)
     except PaymentGatewayError:
+        if method:
+            raise
         return None
     amount = invoice.total - invoice.amount_paid
     payment = Payment.objects.create(invoice=invoice, organization_id=invoice.organization_id, amount=amount, currency=invoice.currency,
-                                     status=Payment.Status.PENDING, payment_method=method, provider=gateway.provider_code)
+                                     status=Payment.Status.PENDING, payment_method=charge_method, provider=gateway.provider_code)
     try:
         result = gateway.create_charge(GatewayChargeRequest(
             reference=invoice.number, idempotency_key=invoice.number, amount=amount, currency=invoice.currency,
-            customer=_customer(invoice.organization), payment_method=method,
+            customer=_customer(invoice.organization), payment_method=charge_method,
             metadata={"description": f"Fazenda+ — fatura {invoice.number}", "due_date": str(max(invoice.due_date, timezone.localdate())),
                       "notification_url": f"{(settings.BILLING_WEBHOOK_BASE_URL or settings.FRONTEND_URL).rstrip('/')}/api/v1/public/billing/webhooks/{gateway.provider_code}/"},
         ))
@@ -250,7 +256,7 @@ def charge_invoice(invoice):
 
 
 @transaction.atomic
-def apply_gateway_status(provider, external_id, status, *, paid_at=None):
+def apply_gateway_status(provider, external_id, status, *, paid_at=None, billing_type=None):
     """Idempotent update of a gateway payment from a webhook or reconciliation."""
     payment = Payment.objects.select_for_update().filter(provider=provider, external_id=external_id).first()
     if not external_id or payment is None or payment.status == status:
@@ -262,6 +268,10 @@ def apply_gateway_status(provider, external_id, status, *, paid_at=None):
             payment.save(update_fields=["status", "failure_message", "updated_at"])
             return payment
         payment.status, payment.paid_at = Payment.Status.SUCCEEDED, paid_at or timezone.now()
+        if provider == "asaas" and isinstance(billing_type, str):
+            method = {"PIX": "pix", "BOLETO": "boleto", "CREDIT_CARD": "credit_card"}.get(billing_type)
+            if method:
+                payment.payment_method = method
         saved_card_id = payment.metadata.pop("saved_card_pending", None)
         if saved_card_id:
             from .models import SavedPaymentCard
@@ -296,7 +306,7 @@ def reconcile_pending_payments(*, older_than=timedelta(hours=1)):
             except PaymentGatewayError as exc:
                 logger.warning("Reconciliation failed for payment %s: %s", payment.pk, exc)
                 continue
-            apply_gateway_status(configuration.provider, payment.external_id, result.status)
+            apply_gateway_status(configuration.provider, payment.external_id, result.status, billing_type=result.raw.get("billingType"))
             checked += 1
     return checked
 
@@ -340,7 +350,7 @@ def payment_options(invoice, method):
 
     if invoice.status not in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} or invoice.total <= invoice.amount_paid:
         raise PaymentGatewayError("Esta fatura não tem saldo em aberto.")
-    payment = charge_invoice(invoice)
+    payment = charge_invoice(invoice, method=method)
     if payment is None:
         raise PaymentGatewayError("Pagamento online indisponível no momento. Fale com o suporte.")
     if payment.metadata.get("saved_card_pending"):

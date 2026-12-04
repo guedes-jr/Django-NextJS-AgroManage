@@ -4334,6 +4334,17 @@ da organização.
 Payment gateways remain available at `/platform/payment-gateways/`; since billing
 migration 0018 `PaymentGatewayConfiguration` is a proxy over the shared table.
 
+## Choosing a plan invoice payment method
+
+`POST /organizations/me/subscription/subscribe/` confirms the subscription with
+an empty body. On each open invoice, the member selects an enabled method via
+`GET /organizations/me/invoices/<id>/payment/?method=...`. The Asaas gateway
+switches the existing charge when a different method is requested. Automatic
+charge creation can use the platform fallback. Legacy subscription payment
+preferences remain readable for older clients. The invoice list exposes `paid_at` and
+`payment_method` for history. The method can be null when no single supported
+method was recorded.
+
 ## Saved cards for plan invoices
 
 - `GET /organizations/me/subscription/cards/` returns `{available, cards}` for the

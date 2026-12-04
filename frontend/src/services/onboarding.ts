@@ -38,12 +38,8 @@ export async function completeOnboarding(segments: SegmentSelection[], billingCy
   })).data;
 }
 
-export async function savePaymentMethod(method: PaymentMethod) {
-  return (await apiClient.put<{ preferred_payment_method: PaymentMethod }>("/organizations/me/subscription/payment-method/", { payment_method: method })).data;
-}
-
-export async function subscribe(method: PaymentMethod) {
-  return (await apiClient.post<{ invoice: { id: string; number: string; total: string; due_date: string } | null }>("/organizations/me/subscription/subscribe/", { payment_method: method })).data;
+export async function subscribe() {
+  return (await apiClient.post<{ invoice: { id: string; number: string; total: string; due_date: string } | null }>("/organizations/me/subscription/subscribe/", {})).data;
 }
 
 export async function finishWelcomeTour() {

@@ -507,7 +507,7 @@ export class SessionController {
   /** Accept the terms; the refreshed access opens the app (and the welcome tour). */
   async onboardingComplete(segments:SegmentSelection[],cycle:BillingCycle,coupon:string,termsVersion:string){await this.workspaceRead(tokens=>this.api.onboardingComplete(tokens,this.language,segments,cycle,coupon,termsVersion));await this.refreshAccess();}
   savePaymentMethod(method:PaymentMethod){return this.workspaceRead(tokens=>this.api.savePaymentMethod(tokens,this.language,method));}
-  async confirmSubscription(method:PaymentMethod){const result=await this.workspaceRead(tokens=>this.api.confirmSubscription(tokens,this.language,method));await this.refreshAccess();return result;}
+  async confirmSubscription(){const result=await this.workspaceRead(tokens=>this.api.confirmSubscription(tokens,this.language));await this.refreshAccess();return result;}
   async finishWelcomeTour(){try{await this.workspaceRead(tokens=>this.api.finishWelcomeTour(tokens,this.language));}finally{await this.refreshAccess();}}
   myOrganization(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.myOrganization(tokens,this.language,signal));}
   /** Promo code on the subscription: organization admin only (re-read before sending). */
