@@ -65,6 +65,7 @@ import {vaccinationQuerySchema,vaccinationTargetPage,vaccinePage,vaccinationOpti
 import {clinicQuerySchema,clinicPageSchema,clinicDetailSchema,clinicAnimalPageSchema,clinicOptionsSchema,matchesClinic,type ClinicQuery} from '../features/clinic/contracts';
 import {vetFarms,vetClientCommand,vetClientSchema,vetSettlementCommand,vetSettlementReceipt,vetSettlementTotal,type VetClientCommand,type VetSettlementCommand,vetAnimalListSchema,vetBillingSchema,veterinaryMonthSchema,vetClientListSchema,vetHistoryListSchema,vetWorkspaceSchema} from '../features/veterinary/contracts';
 import {vetLookupSchema,vetRegisterResultSchema} from '../features/veterinary/launchContracts';
+import {queuedCommandSchema,type QueuedCommand} from '../features/offline/commandContracts';
 import {notificationSchema,notificationPageSchema,notificationQuerySchema,preferencesSchema,preferencesPatch,telegramConnectionSchema,type TelegramConnectionAction,type NotificationQuery,type PreferenceValues,type Preferences} from '../features/notifications/contracts';
 import {feedingQuerySchema,feedingBatchPage,feedingProductPage,feedingFormulaPage,deliveryPage,feedingPayload,feedingReceiptSchema,type FeedingQuery,type FeedingCommand} from '../features/feeding/contracts';
 import {formulaSchema,formulaPageSchema,productionSchema as feedProductionSchema,productionPageSchema,formulaPayload,productionPayload,previewSchema,type FormulaInput,type Formula,type ProductionInput} from '../features/feed/contracts';
@@ -259,9 +260,10 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async vetWorkspace(tokens:Tokens,language:Language,signal?:AbortSignal){return vetWorkspaceSchema.parse((await http.get('veterinary/workspace/',{...options(language,tokens.access),signal})).data);},
     async vetAnimals(tokens:Tokens,language:Language,signal?:AbortSignal){return vetAnimalListSchema.parse((await http.get('veterinary/animals/',{...options(language,tokens.access),signal})).data);},
     async vetLookup(tokens:Tokens,language:Language,client:string,q:string,signal?:AbortSignal){return vetLookupSchema.parse((await http.get('veterinary/animals/lookup/',{...options(language,tokens.access),params:{client:z.uuid().parse(client),q:z.string().trim().min(1).max(60).parse(q)},signal})).data);},
-    async vetRegister(tokens:Tokens,language:Language,payload:Record<string,unknown>){
-      let response;
-      try{response=await http.post('veterinary/procedures/',payload,options(language,tokens.access));}
+    async vetRegister(tokens:Tokens,language:Language,payload:Record<string,unknown>,key?:string){
+      let response;const base=options(language,tokens.access);
+      // Idempotency-Key: the same launch sent again (offline queue, lost answer) returns the first result.
+      try{response=await http.post('veterinary/procedures/',payload,key?{...base,headers:{...base.headers,'Idempotency-Key':z.uuid().parse(key)}}:base);}
       catch(error){
         if(isAxiosError(error)&&error.response&&error.response.status>=400&&error.response.status<500){
           if(error.response.status===401)throw new AuthFailure('expired');
@@ -376,6 +378,11 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
       if(q.resource==='batches'){const data=feedingBatchPage.parse(response.data);if(data.results.some(row=>(q.batch&&row.id!==q.batch)||(q.farm&&row.farm!==q.farm)||![q.production,'dual'].includes(row.production)))throw Error('feeding scope');return data;}
       if(q.resource==='deliveries'){const data=deliveryPage.parse(response.data);if(data.results.some(row=>row.batch!==q.batch))throw Error('delivery scope');return data;}
       return q.resource==='products'?feedingProductPage.parse(response.data):feedingFormulaPage.parse(response.data);
+    },
+    /** Queued routine (features/offline/commandOutbox.ts): the same POST with its Idempotency-Key, replayed safely. */
+    async sendCommand(tokens:Tokens,language:Language,command:QueuedCommand){
+      const input=queuedCommandSchema.parse(command);const base=options(language,tokens.access);
+      return (await http.post(input.path,input.body,{...base,params:input.params,headers:{...base.headers,'Idempotency-Key':input.key}})).data as unknown;
     },
     async saveDailyFeeding(tokens:Tokens,language:Language,input:FeedingCommand){
       const command=feedingPayload(input);let response;

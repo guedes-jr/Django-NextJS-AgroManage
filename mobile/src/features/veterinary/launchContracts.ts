@@ -42,6 +42,22 @@ export function withSavedAnimal(list:VetAnimal[]|undefined,result:VetRegisterRes
 }
 
 export type LaunchBranch='step'|'iatf'|'diagnosis';
+
+/**
+ * Lookup answered from the animal list saved on the device (offline). Pending protocol stage comes from the
+ * list's next step (`alert_<kind>`); bull, insemination date and coverage method are unknown offline, so
+ * the form asks for them instead of prefilling.
+ */
+export function offlineLookup(animals:VetAnimal[],client:string,q:string):VetLookup{
+  const wanted=q.trim().toLowerCase();
+  const animal=animals.find(a=>a.client===client&&a.identifier.trim().toLowerCase()===wanted);
+  if(!animal)return {found:false};
+  const kind=animal.next.code.startsWith('alert_')?animal.next.code.slice(6):'';
+  const pending=animal.status==='protocol'&&kind&&kind!=='inseminate'&&animal.next.date&&(vetAlertKinds as readonly string[]).includes(kind)
+    ?{kind:kind as typeof vetAlertKinds[number],day:animal.next.day,date:animal.next.date}:null;
+  return vetLookupSchema.parse({found:true,id:animal.id,identifier:animal.identifier,name:animal.name,category:animal.category,status:animal.status,next:animal.next,
+    procedures_count:animal.procedures_count,source:null,pending_step:pending,not_inseminated_date:null,default_coverage_method:''});
+}
 export function launchBranch(lookup:VetLookup|null):LaunchBranch{
   if(lookup?.found&&lookup.pending_step)return 'step';
   if(lookup?.found&&lookup.status==='protocol')return 'iatf';

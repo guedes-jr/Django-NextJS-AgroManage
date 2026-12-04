@@ -9,12 +9,13 @@ from django.db.models import Q
 from apps.audit.models import AuditLog
 from apps.audit.services import record_client_action
 from common.permissions import OrganizationRolePermission
+from common.replay import ReplayableCreateMixin
 
 from .models import Task
 from .serializers import TaskSerializer, HolidaySerializer
 
 
-class TaskViewSet(viewsets.ModelViewSet):
+class TaskViewSet(ReplayableCreateMixin, viewsets.ModelViewSet):
     serializer_class = TaskSerializer
     permission_classes = [OrganizationRolePermission]
     write_roles = {"admin", "manager", "operator"}

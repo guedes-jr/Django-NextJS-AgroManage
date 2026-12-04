@@ -55,7 +55,8 @@ import {canApplyMedication,medicationInputSchema,medicationKey,medicationReviewS
 import {healthInputSchema,type HealthInput} from '../clinic/healthContracts';
 import {vaccinationInputSchema,vaccinationKey,vaccinationReviewSchema,validateVaccinationReview,type VaccinationQuery,type VaccinationInput,type VaccinationReview} from '../clinic/vaccinationContracts';
 import {canReadClinic,canWriteClinic,type ClinicQuery} from '../clinic/contracts';
-import {canUseVeterinary} from '../veterinary/contracts';
+import {canUseVeterinary,vetAnimalListSchema} from '../veterinary/contracts';
+import {offlineLookup,type VetLookup} from '../veterinary/launchContracts';
 import {canReadNotifications,preferenceFields,preferencesPatch,type NotificationQuery,type PreferenceValues,type Preferences,type TelegramConnectionAction} from '../notifications/contracts';
 import {canReadDailyFeeding,canWriteDailyFeeding,feedingCommandSchema,feedingBatchPage,type FeedingQuery,type FeedingCommand} from '../feeding/contracts';
 import {formulaInputSchema,productionInputSchema,sameProduction,type FormulaInput,type Formula,type ProductionInput,type FeedPreview} from '../feed/contracts';
@@ -87,6 +88,7 @@ import { activePayment, canReadFinance, canReverse, canSettle, canWriteFinance, 
 import { AuthFailure, MilkPeriodReadOnly, authError, MatingContextChanged, DiagnosisContextChanged, BirthContextChanged, SwineDiagnosisContextChanged, SwineBirthContextChanged, type AuthApi } from '../../services/authApi';
 import { credentialsSchema, type Tokens, type Session } from './contracts';
 import type {PickedFile} from '../support/attachments';
+import type { QueuedCommand } from '../offline/commandContracts';
 import { AGENDA_WINDOW_DAYS, AGENDA_WINDOW_KEY, AGENDA_WINDOW_PAGES, agendaFromWindow, offlineAllowed, snapshotKey, type AgendaWindow, type LocalCache } from '../offline/contracts';
 import { draftScope } from '../drafts/contracts';
 
@@ -118,6 +120,23 @@ export class SessionController {
   private readonly initialLanguage: Language;
   constructor(private api: AuthApi, private vault: TokenVault, private language: Language, private local?: LocalCache) { this.initialLanguage = language; }
   isOffline(){return this.state.status==='signedIn'&&!!this.state.offline;}
+  /** Queued routine (features/offline/commandOutbox.ts). The session must still be the one that queued it; the
+   * server rechecks permission, tenant and rules, and the Idempotency-Key makes a resend return the first answer. */
+  sendCommand(command:QueuedCommand){
+    return this.workspaceRead(async tokens=>{
+      const epoch=this.epoch;const current=()=>{if(this.state.status!=='signedIn'||this.epoch!==epoch)throw new AuthFailure('expired');};
+      const result=await this.api.sendCommand(tokens,this.language,command);current();return result;
+    });
+  }
+  /** The signal dropped while the app was open: continue offline (queue, saved reads) inside the offline window. */
+  async goOffline(){
+    if(this.state.status!=='signedIn'||this.state.offline||!this.local)return false;
+    const epoch=this.epoch;const cached=await this.local.readSession().catch(()=>null);
+    if(!cached||!offlineAllowed(cached.confirmedAt,Date.now())||epoch!==this.epoch||this.state.status!=='signedIn'||this.state.offline)return false;
+    this.api.setOffline?.(true);
+    this.set({status:'signedIn',session:this.state.session,offline:{confirmedAt:cached.confirmedAt}});
+    return true;
+  }
   getSnapshot = () => this.state;
   async dashboard(period: string, signal?: AbortSignal) {
     if (!this.tokens || this.state.status !== 'signedIn') throw new AuthFailure('expired');
@@ -582,11 +601,12 @@ export class SessionController {
     if(!canApplyMedication(user))throw new AuthFailure('unsupported');const value=medicationReviewSchema.parse(review);validateMedicationReview(value,input);const held=this.medicationReview;
     if(!held||held.epoch!==this.epoch||held.token!==value.preview_token||held.key!==medicationKey(input))throw new AuthFailure('unsupported');current();this.medicationReview=undefined;return this.api.confirmMedication(tokens,this.language,value);
   });}
-  private veterinaryRead<T>(read:(tokens:Tokens)=>Promise<T>){
-    if(this.state.status!=='signedIn'||!canUseVeterinary(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read);
+  private veterinaryRead<T>(read:(tokens:Tokens)=>Promise<T>,cache?:[string,unknown[]]){
+    if(this.state.status!=='signedIn'||!canUseVeterinary(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(read,cache);
   }
-  vetWorkspace(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetWorkspace(tokens,this.language,signal));}
-  vetAnimals(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetAnimals(tokens,this.language,signal));}
+  // Saved on the device so "Lançar atendimento" opens offline (decision of 03/12/2026).
+  vetWorkspace(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetWorkspace(tokens,this.language,signal),['vet-workspace',[]]);}
+  vetAnimals(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetAnimals(tokens,this.language,signal),['vet-animals',[]]);}
   vetHerd(input: HerdQuery, signal?: AbortSignal) {
     return this.veterinaryRead(tokens => this.api.vetHerd(tokens, this.language, input, signal));
   }
@@ -611,18 +631,28 @@ export class SessionController {
   vetSettle(input: VetSettlementCommand) {
     return this.veterinaryRead(tokens => this.api.vetSettle(tokens, this.language, input));
   }
-  vetClients(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetClients(tokens,this.language,signal));}
+  vetClients(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetClients(tokens,this.language,signal),['vet-clients',[]]);}
   vetHistory(animal:string,signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetHistory(tokens,this.language,animal,signal));}
-  vetLookup(client:string,q:string,signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetLookup(tokens,this.language,client,q,signal));}
+  vetLookup(client:string,q:string,signal?:AbortSignal){
+    if(this.isOffline())return this.offlineVetLookup(client,q);
+    return this.veterinaryRead(tokens=>this.api.vetLookup(tokens,this.language,client,q,signal));
+  }
+  /** Offline: the animal's last known state from the saved list picks the questions; the server checks it again on send. */
+  private async offlineVetLookup(client:string,q:string):Promise<VetLookup>{
+    if(this.state.status!=='signedIn'||!canUseVeterinary(this.state.session.user))throw new AuthFailure('unsupported');
+    const scope=this.snapshotScope();const key=snapshotKey('vet-animals',[]);const hit=scope&&key?await this.local!.readSnapshot(scope,key).catch(()=>null):null;
+    const list=vetAnimalListSchema.safeParse(hit?.data);
+    return offlineLookup(list.success?list.data:[],client,q);
+  }
   private vetSaving=false;
   /** One procedure at a time; access is revalidated with the server just before sending. */
-  async vetRegister(payload:Record<string,unknown>){
+  async vetRegister(payload:Record<string,unknown>,key?:string){
     if(this.vetSaving)throw new AuthFailure('unsupported');this.vetSaving=true;
     try{return await this.veterinaryRead(async tokens=>{
       const epoch=this.epoch;const current=()=>{if(this.state.status!=='signedIn'||this.epoch!==epoch)throw new AuthFailure('expired');};
       const user=await this.api.user(tokens,this.language);current();
       if(this.state.status!=='signedIn'||user.id!==this.state.session.user.id||!canUseVeterinary(user))throw new AuthFailure('unsupported');
-      return this.api.vetRegister(tokens,this.language,payload);
+      return this.api.vetRegister(tokens,this.language,payload,key);
     });}finally{this.vetSaving=false;}
   }
   private notificationRead<T>(read:(tokens:Tokens)=>Promise<T>,cache?:[string,unknown[]]){
@@ -1260,7 +1290,7 @@ export class SessionController {
       if (scope && epoch === this.epoch) await this.local!.saveSnapshot(scope, AGENDA_WINDOW_KEY, { start, end, complete, events } satisfies AgendaWindow<AgendaEvent>);
     })().catch(() => { this.lastPrefetch = 0; });
   }
-  /** Network failure while restoring: open the last confirmed session read-only when inside the 24 h window. */
+  /** Network failure while restoring: open the last confirmed session inside the offline window (7 days; the lock asks for biometrics/passcode). */
   private async enterOffline(epoch: number) {
     if (!this.local) return false;
     let tokens: Tokens | null = this.tokens;

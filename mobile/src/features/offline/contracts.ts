@@ -4,12 +4,15 @@ import {stableStringify} from './farmDownload';
 
 /**
  * Offline consultation policy (P08.01/P08.02), approved on 27/11/2026: without a connection the app may
- * open the last session confirmed by the server within 24 hours, read-only, showing saved results of the
+ * open the last session confirmed by the server within 7 days (decision of 03/12/2026; it was 24 hours),
+ * always behind biometrics/device passcode, showing saved results of the
  * allowlisted reads (herd, agenda, stock balances, batches and today's feeding). A revocation made in that
  * window is only known when the connection is back.
  */
-export const OFFLINE_WINDOW_MS=24*60*60*1000;
-export const SNAPSHOT_MAX_AGE_MS=72*60*60*1000;
+/** 7 days since the last online confirmation (= the server refresh token lifetime). Opening offline always asks for biometrics/passcode. */
+export const OFFLINE_WINDOW_MS=7*24*60*60*1000;
+/** Downloaded data stays usable for the whole offline window. */
+export const SNAPSHOT_MAX_AGE_MS=OFFLINE_WINDOW_MS;
 export const MAX_SNAPSHOT_BYTES=1024*1024;
 export const MAX_SNAPSHOT_KEY=600;
 

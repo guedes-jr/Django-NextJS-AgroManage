@@ -14,6 +14,7 @@ from apps.audit.models import AuditLog
 from apps.audit.services import record_client_action
 
 from apps.organizations import segment_features as features
+from common.replay import replay_create
 
 from . import integrations, mobile_accounts, reports, selectors, services
 from .access import VeterinaryAccess, VeterinaryAdmin
@@ -235,6 +236,9 @@ class AnimalViewSet(mixins.UpdateModelMixin, viewsets.GenericViewSet):
 
     @action(detail=True, methods=["post"])
     def quick(self, request, pk=None):
+        return replay_create(request, f"veterinary-quick:{pk}", lambda: self._quick(request))
+
+    def _quick(self, request):
         animal = self.get_object()
         serializer = QuickSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -253,6 +257,10 @@ class ProcedureViewSet(mixins.UpdateModelMixin, viewsets.GenericViewSet):
         return VeterinaryProcedure.objects.filter(organization=organization_of(self.request))
 
     def create(self, request):
+        # Idempotency-Key (app offline queue): the same launch sent again returns the first answer.
+        return replay_create(request, "veterinary-procedure", lambda: self._register(request))
+
+    def _register(self, request):
         organization = organization_of(request)
         serializer = RegisterSerializer(data=request.data, organization=organization)
         serializer.is_valid(raise_exception=True)

@@ -8,6 +8,7 @@ import {flushPendingInspections} from './inspectionOutbox';
 import {flushPendingMilk} from './milkOutbox';
 import {flushPendingFeeding} from './feedingOutbox';
 import {flushPendingCollectiveWeighings} from './collectiveWeighingOutbox';
+import {flushPendingCommands} from './commandOutbox';
 
 /** Sends weighings and field inspections waiting for a connection as soon as the session is online again. */
 export function PendingSendsBridge(){
@@ -16,7 +17,9 @@ export function PendingSendsBridge(){
  useEffect(()=>{
   if(!online||!scope||running.current)return;
   running.current=true;
-  void Promise.all([flushPendingWeights(controller,draftStore,scope),flushPendingInspections(controller,draftStore,scope),flushPendingMilk(controller,draftStore,scope),flushPendingFeeding(controller,draftStore,scope),flushPendingCollectiveWeighings(controller,draftStore,scope)]).then(([weights,inspections,milk,feeding,group])=>{
+  void Promise.all([flushPendingWeights(controller,draftStore,scope),flushPendingInspections(controller,draftStore,scope),flushPendingMilk(controller,draftStore,scope),flushPendingFeeding(controller,draftStore,scope),flushPendingCollectiveWeighings(controller,draftStore,scope),flushPendingCommands(controller,draftStore,scope)]).then(([weights,inspections,milk,feeding,group,commands])=>{
+   for(const key of commands.invalidate)void client.invalidateQueries({queryKey:[key]});
+   if(commands.sent||commands.conflicts)notifyDrafts();
    if(group.sent)for(const key of ['cattle-managements','cattle-management'])void client.invalidateQueries({queryKey:[key]});
    if(feeding.sent){for(const key of ['feeding','feeding-batch','feeding-deliveries','inventory','inventory-summary'])void client.invalidateQueries({queryKey:[key]});}
    if(milk.sent){void client.invalidateQueries({queryKey:['milk-list']});void client.invalidateQueries({queryKey:['milk-summary']});}

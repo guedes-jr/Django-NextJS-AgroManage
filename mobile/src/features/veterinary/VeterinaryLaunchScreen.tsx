@@ -6,7 +6,12 @@ import {z} from 'zod';
 import {useAuth} from '../auth/AuthProvider';
 import { AgendaButton, Busy, StatusPill, styles as s } from '../agenda/ui';
 import { AgendaShell } from '../workspace/AppShell';
-import {VetSaveRejected, VetSaveUnconfirmed} from '../../services/authApi';
+import {randomUUID} from 'expo-crypto';
+import {AuthFailure, VetSaveRejected, VetSaveUnconfirmed} from '../../services/authApi';
+import {draftStore, useDraftScope} from '../drafts/useLocalDraft';
+import {notifyDrafts} from '../drafts/store';
+import {submitOrQueue} from '../offline/submitOrQueue';
+import {outboxMessages} from '../offline/outboxMessages';
 import {canUseVeterinary, vetCategories, type VetAnimal, type VetClient, type VetWorkspace} from './contracts';
 import {
   addDays, blankLaunch, launchBranch, launchPayload, proposedPregnancy, protocolSteps, vetConducts, vetDiscardReasons, vetMethods, withSavedAnimal,
@@ -14,7 +19,7 @@ import {
 } from './launchContracts';
 import {fill, veterinaryMessages} from './messages';
 
-type Outcome={kind:'saved';result:VetRegisterResult}|{kind:'unknown'}|null;
+type Outcome={kind:'saved';result:VetRegisterResult}|{kind:'queued';animal:string;client:string}|{kind:'unknown'}|null;
 
 /** VT01 · Lançar atendimento: one procedure for one animal, sent online and confirmed by the server. */
 export function VeterinaryLaunchScreen(){
@@ -51,6 +56,11 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
   const [busy,setBusy]=useState(false);
   const [outcome,setOutcome]=useState<Outcome>(null);
   const lock=useRef(false);
+  // One key per launch, kept across retries: a resend (queue or lost answer) is recognised by the server.
+  const key=useRef(randomUUID());
+  const scope=useDraftScope();
+  const offline=controller.isOffline();
+  const o=outboxMessages[language];
   const today=workspace.today;
 
   // Debounced lookup of the typed animal in the chosen client (decides which questions apply).
@@ -87,7 +97,13 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
     if('problem' in built){setProblem(l.problems[built.problem]??l.rejected);return;}
     lock.current=true;setBusy(true);setProblem('');
     try{
-      const result=await controller.vetRegister(built.payload);
+      const clientName=clients.find(c=>c.id===form.client)?.name??form.newClient;
+      const sent=await submitOrQueue({controller,store:draftStore,scope,route:{pathname:'/veterinary/launch',params:{},farm:null},
+        command:{key:key.current,path:'veterinary/procedures/',body:built.payload,params:{},label:`${form.animal.trim()}${clientName?` · ${clientName}`:''}`.slice(0,200),invalidate:['vet-animals','vet-workspace','vet-clients']},
+        send:async()=>{try{return await controller.vetRegister(built.payload,key.current);}catch(error){if(error instanceof VetSaveUnconfirmed)throw new AuthFailure('network');throw error;}}});
+      key.current=randomUUID();
+      if(sent.kind==='queued'){notifyDrafts();setOutcome({kind:'queued',animal:form.animal.trim(),client:form.client});return;}
+      const result=sent.result;
       setOutcome({kind:'saved',result});
       // Only the saved animal changes in the list; the full list is downloaded again only when the server did not return it.
       const list=withSavedAnimal(queryClient.getQueryData<VetAnimal[]>(['vet-animals']),result);
@@ -99,7 +115,17 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
     }finally{lock.current=false;setBusy(false);}
   };
 
-  const restart=()=>{setOutcome(null);setProblem('');setTyped('');setForm(f=>blankLaunch(outcome?.kind==='saved'?outcome.result.client.id:f.client,f.date,f.responsible,f.responsibleUser));};
+  const restart=()=>{setOutcome(null);setProblem('');setTyped('');setForm(f=>blankLaunch(outcome?.kind==='saved'?outcome.result.client.id:outcome?.kind==='queued'?outcome.client:f.client,f.date,f.responsible,f.responsibleUser));};
+  if(outcome?.kind==='queued'){
+    return <AgendaShell title={l.title} backLabel={t.back} onBack={back}><ScrollView contentContainerStyle={s.content}>
+      <View style={s.card}>
+        <Text accessibilityRole="alert" style={s.title}>{outcome.animal}</Text>
+        <Text style={s.body}>{o.queued}</Text>
+      </View>
+      <AgendaButton variant="primary" label={l.another} onPress={restart}/>
+      <AgendaButton label={l.toList} onPress={()=>router.replace('/veterinary')}/>
+    </ScrollView></AgendaShell>;
+  }
 
   if(outcome?.kind==='saved'){
     const r=outcome.result;
@@ -192,7 +218,8 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
         <Text style={s.muted}>{l.inputsWeb}</Text>
         {!!problem&&<Text accessibilityRole="alert" style={s.error}>{problem}</Text>}
         {outcome?.kind==='unknown'&&<View style={s.card}><Text accessibilityRole="alert" style={s.error}>{l.unknown}</Text><AgendaButton label={l.check} onPress={()=>router.replace('/veterinary')}/></View>}
-        <AgendaButton variant="primary" busy={busy} label={busy?l.saving:l.save} disabled={disabled} onPress={()=>void save()}/>
+        {offline&&<Text style={s.muted}>{o.offlineNote}</Text>}
+        <AgendaButton variant="primary" busy={busy} label={busy?l.saving:offline?o.queue:l.save} disabled={disabled} onPress={()=>void save()}/>
       </ScrollView>
     </KeyboardAvoidingView>
   </AgendaShell>;

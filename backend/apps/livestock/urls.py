@@ -1,4 +1,5 @@
 from . import milk_closing_views
+from .offline_views import OfflineHealthRecordViewSet
 from .semen_collection_api import ReprodutoresView, SemenCollectionViewSet
 from .cattle_improvement_api import CattleOperationsView, CattleOperationMobileDetailView, CattleOccurrenceMobileResolutionView
 from django.urls import path, include, re_path
@@ -43,7 +44,7 @@ router.register(r'vaccinations', VaccinationRecordViewSet, basename='vaccination
 router.register(r'semen-collections', SemenCollectionViewSet, basename='semen-collection')
 router.register(r'weights', WeightRecordViewSet, basename='weight')
 router.register(r'clinical/records', ClinicalRecordViewSet, basename='clinicalrecord')
-router.register(r'health/records', HealthRecordViewSet, basename='healthrecord')
+router.register(r'health/records', OfflineHealthRecordViewSet, basename='healthrecord')  # Idempotency-Key: offline queue
 
 
 router.register(r'cattle/animals', CattleAnimalViewSet, basename='cattle-animal')
