@@ -115,3 +115,47 @@ test('a save updates only its animal in the corral list (no full download)',()=>
   assert.equal(withSavedAnimal(list,result()),undefined,'older server: refetch the list');
   assert.equal(withSavedAnimal(undefined,result(row(1,'inseminated'))),undefined,'list never loaded: nothing to patch');
 });
+
+test('used inputs go with the launch like on the web, and incomplete rows are refused',async()=>{
+  const lot=id(500);
+  const ready=base({category:'novilha',diagnosis:'open',conduct:'discard',discard:'age'});
+  const plain=launchPayload(ready,null,today);
+  assert.ok('payload' in plain&&!('inputs' in plain.payload));
+  const withInputs=launchPayload({...ready,inputs:[{lot,quantity:'2,5'},{lot:'',quantity:''}]},null,today);
+  assert.ok('payload' in withInputs);
+  assert.deepEqual(withInputs.payload.inputs,[{lot,quantity:'2.5'}]);
+  const step=launchPayload(base({stepDone:'no',inputs:[{lot,quantity:'1'}]}),found({status:'protocol',pending_step:{kind:'removal',day:8,date:'2026-11-20'}}),today);
+  assert.ok('payload' in step);
+  assert.deepEqual(step.payload.inputs,[{lot,quantity:'1'}]);
+  for(const inputs of [[{lot,quantity:'0'}],[{lot:'',quantity:'1'}],[{lot,quantity:'abc'}],Array.from({length:21},()=>({lot,quantity:'1'}))]){
+    assert.deepEqual(launchPayload({...ready,inputs},null,today),{problem:'inputs'});
+  }
+  const {vetInputLotsSchema}=await import('../src/features/veterinary/launchContracts');
+  const lots=vetInputLotsSchema.parse([{id:lot,item:id(501),name:'Implante',lot:'L1',unit:'un',balance:'12.000',unit_cost:'30.00',expiry:null,category:'medicamento'}]);
+  assert.equal(lots[0]?.balance,12);
+  for(const language of ['pt-BR','en','es','pt-PT'] as const){
+    assert.deepEqual(Object.keys(veterinaryMessages[language].launch.inputs).sort(),Object.keys(veterinaryMessages['pt-BR'].launch.inputs).sort());
+    assert.ok(veterinaryMessages[language].launch.problems.inputs);
+  }
+});
+
+test('animal attachments: web file rule, idempotent upload and animal scope',async()=>{
+  const {vetAttachmentProblem}=await import('../src/features/veterinary/contracts');
+  assert.equal(vetAttachmentProblem({name:'laudo.pdf',size:2048}),null);
+  assert.equal(vetAttachmentProblem({name:'foto.HEIC',size:2048}),'format');
+  assert.equal(vetAttachmentProblem({name:'foto.jpg',size:11*1024*1024}),'size');
+  const animal=id(700),key=id(701);
+  const seen:{path:string;key:unknown}[]=[];
+  const adapter:AxiosAdapter=async config=>{
+    seen.push({path:config.url!,key:config.headers?.['Idempotency-Key']});
+    const data={id:id(702),animal:config.url==='veterinary/attachments/'&&seen.length>1?id(999):animal,procedure:null,name:'laudo.pdf',kind:'document',size:10,created_at:'2026-12-04T10:00:00Z'};
+    return {data,status:201,statusText:'Created',headers:{},config};
+  };
+  const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+  const file={uri:'file:///laudo.pdf',name:'laudo.pdf',size:10,mimeType:'application/pdf'};
+  const saved=await api.uploadVetAttachment({access:'a',refresh:'r'},'pt-BR',animal,file,key);
+  assert.equal(saved.id,id(702));
+  assert.deepEqual(seen[0],{path:'veterinary/attachments/',key});
+  await assert.rejects(api.uploadVetAttachment({access:'a',refresh:'r'},'pt-BR',animal,file,key));
+  assert.match(api.vetAttachmentRequest({access:'a',refresh:'r'},'pt-BR',id(702)).url,/veterinary\/attachments\/.+\/file\/$/);
+});

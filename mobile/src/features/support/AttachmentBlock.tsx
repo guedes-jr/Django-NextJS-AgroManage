@@ -7,7 +7,7 @@ import {AgendaButton} from '../agenda/ui';
 import {Notice} from '../../components/mobile';
 import {colors,radius,space} from '../../theme/tokens';
 import {AttachmentFileError,openAttachment,pickAttachment} from '../../services/files/attachmentFiles';
-import {attachmentLimits,attachmentProblem,formatBytes,type PickSource,type PickedFile,type TicketAttachment} from './attachments';
+import {attachmentLimits,attachmentProblem,formatBytes,type AttachmentProblem,type PickSource,type PickedFile,type TicketAttachment} from './attachments';
 import {supportMessages} from './messages';
 
 type Pending={file:PickedFile;key:string;state:'uploading'|'retry'};
@@ -17,6 +17,10 @@ type Props={
  upload:(file:PickedFile,requestKey:string)=>Promise<unknown>;
  /** Resolves the authorized download request right before opening. */
  request:(attachmentId:string)=>Promise<{url:string;headers:Record<string,string>}>;
+ /** Other areas (e.g. veterinary) pass their own file rule, count limit and the texts that mention them. */
+ problem?:(file:{name:string;size:number|null},existing:number)=>AttachmentProblem|null;
+ max?:number;
+ copy?:Partial<Record<'attachHint'|'errFormat'|'errLimit'|'changed',string>>;
 };
 
 const serverText=(error:unknown)=>{
@@ -31,12 +35,12 @@ const serverText=(error:unknown)=>{
  * message the user wrote, one at a time, and a retry reuses the request key so the server returns
  * the same attachment instead of creating a duplicate.
  */
-export function AttachmentBlock({attachments,canAttach,language,upload,request}:Props){
- const t=supportMessages[language];
+export function AttachmentBlock({attachments,canAttach,language,upload,request,problem:check=attachmentProblem,max=attachmentLimits.perMessage,copy}:Props){
+ const t={...supportMessages[language],...copy};
  const [choosing,setChoosing]=useState(false);const [pending,setPending]=useState<Pending|null>(null);
  const [notice,setNotice]=useState<{text:string;tone:'danger'|'success'|'warning'}|null>(null);const [opening,setOpening]=useState<string|null>(null);
  const lock=useRef(false);
- const room=canAttach&&attachments.length<attachmentLimits.perMessage;
+ const room=canAttach&&attachments.length<max;
 
  const send=async(next:Pending)=>{
   if(lock.current)return;lock.current=true;setPending({...next,state:'uploading'});setNotice(null);
@@ -52,7 +56,7 @@ export function AttachmentBlock({attachments,canAttach,language,upload,request}:
   setChoosing(false);setNotice(null);
   try{
    const file=await pickAttachment(source);if(!file)return;
-   const problem=attachmentProblem(file,attachments.length);
+   const problem=check(file,attachments.length);
    if(problem){setNotice({text:problem==='format'?t.errFormat:problem==='size'?t.errSize:t.errLimit,tone:'danger'});return;}
    await send({file,key:randomUUID(),state:'uploading'});
   }catch(error){

@@ -11,6 +11,8 @@ import { AgendaButton } from '../agenda/ui';
 import { AgendaShell } from '../workspace/AppShell';
 import {animalRows, canUseVeterinary, vetCategories, vetStatuses, type AnimalFilter, type VetAnimal, type VetHistory} from './contracts';
 import {fill, historyLines, veterinaryMessages} from './messages';
+import {vetAttachmentProblem} from './contracts';
+import {AttachmentBlock} from '../support/AttachmentBlock';
 
 const STATUS_TONE={pregnant:'success',inseminated:'info',protocol:'warning',open:'danger',attended:'neutral',none:'neutral'} as const;
 
@@ -82,6 +84,7 @@ export function VeterinaryAnimalScreen(){
           <Notice tone="info" text={`${t.next}: ${fill(t.nextCode[animal.next.code]??animal.next.code,{day:animal.next.day??''})}${animal.next.date?` · ${date(animal.next.date)}`:''}`}/>
         </DetailHeader>}
         {animal&&<AgendaButton variant="primary" label={t.launch.start} onPress={()=>router.push({pathname:'/veterinary/launch',params:{client:animal.client,animal:animal.identifier}})}/>}
+        {route.success&&<VetAttachments animal={route.data.id}/>}
         <SectionLabel title={a.history}/>
         {history.isError&&<ErrorState message={t.error} language={language} onRetry={()=>void history.refetch()}/>}
       </View>}
@@ -91,4 +94,24 @@ export function VeterinaryAnimalScreen(){
       }}
       ListEmptyComponent={history.isPending?<SkeletonList rows={3}/>:history.data?<EmptyState title={a.empty}/>:undefined}/>
   </AgendaShell>;
+}
+
+/** Photos and PDFs of the animal (same area endpoint as the web). A resend of the same file is not duplicated. */
+function VetAttachments({animal}:{animal:string}){
+  const {state,controller,language}=useAuth();
+  const t=veterinaryMessages[language],a=t.animals;
+  const list=useQuery({queryKey:['vet-attachments',animal],queryFn:({signal})=>controller.vetAttachments(animal,signal)});
+  const writable=state.status==='signedIn'&&!state.session.user.access.read_only&&!controller.isOffline();
+  return <View style={{gap:8}}>
+    <SectionLabel title={a.attachments}/>
+    {list.isError?<ErrorState message={a.attachLoad} language={language} onRetry={()=>void list.refetch()}/>
+      :list.isPending?<SkeletonList rows={1}/>
+      :<>
+        {!list.data.length&&<Text style={{color:colors.muted}}>{a.noAttachments}</Text>}
+        <AttachmentBlock attachments={list.data.map(row=>({id:row.id,filename:row.name,size:row.size}))} canAttach={writable} language={language}
+          upload={async(file,key)=>{await controller.uploadVetAttachment(animal,file,key);await list.refetch();}}
+          request={id=>controller.vetAttachmentRequest(id)} problem={file=>vetAttachmentProblem(file)} max={500}
+          copy={{attachHint:a.attachHint,errFormat:a.attachFormat}}/>
+      </>}
+  </View>;
 }

@@ -649,6 +649,13 @@ export class SessionController {
     return this.veterinaryRead(tokens => this.api.vetSettle(tokens, this.language, input));
   }
   vetClients(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetClients(tokens,this.language,signal),['vet-clients',[]]);}
+  vetAttachments(animal:string,signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetAttachments(tokens,this.language,animal,signal));}
+  uploadVetAttachment(animal:string,file:PickedFile,key:string){
+    if(this.state.status!=='signedIn'||!canUseVeterinary(this.state.session.user)||this.state.session.user.access.read_only)return Promise.reject(new AuthFailure('unsupported'));
+    return this.veterinaryRead(tokens=>this.api.uploadVetAttachment(tokens,this.language,animal,file,key));
+  }
+  vetAttachmentRequest(id:string){return this.veterinaryRead(async tokens=>this.api.vetAttachmentRequest(tokens,this.language,id));}
+  vetInputLots(signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetInputLots(tokens,this.language,signal));}
   vetHistory(animal:string,signal?:AbortSignal){return this.veterinaryRead(tokens=>this.api.vetHistory(tokens,this.language,animal,signal));}
   vetLookup(client:string,q:string,signal?:AbortSignal){
     if(this.isOffline())return this.offlineVetLookup(client,q);

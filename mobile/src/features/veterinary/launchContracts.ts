@@ -64,22 +64,36 @@ export function launchBranch(lookup:VetLookup|null):LaunchBranch{
   return 'diagnosis';
 }
 
+/** Stock lot usable in a procedure (GET veterinary/input-lots/); costs stay out of the app. */
+export const vetInputLotSchema=z.object({
+  id:z.uuid(),item:z.uuid(),name:z.string(),lot:z.string().nullable(),unit:z.string(),
+  balance:z.union([z.number(),z.string()]).transform(Number).pipe(z.number().nonnegative()),
+  expiry:z.iso.date().nullable(),category:z.string().nullable(),
+}).passthrough();
+export const vetInputLotsSchema=z.array(vetInputLotSchema).max(1000);
+export type VetInputLot=z.infer<typeof vetInputLotSchema>;
+/** One used input: the lot and the quantity that leaves it when the procedure is saved. */
+export interface VetInputRow{lot:string;quantity:string}
+export const MAX_INPUTS=20;
+const inputQuantity=/^\d{1,9}(?:[.,]\d{1,3})?$/;
+
 export interface LaunchForm {
   client:string; newClient:string; date:string; responsible:string; responsibleUser:string; animal:string; notes:string;
   category:''|typeof vetCategories[number]; diagnosis:''|'pregnant'|'open'; conduct:''|typeof vetConducts[number];
   cycling:'cycling'|'not_cycling'; management:10|11; protocolStart:string; returnDays:string; discard:''|typeof vetDiscardReasons[number];
   method:''|typeof vetMethods[number]; gestation:string; edit:boolean; stepDone:''|'yes'|'no'; stepDate:string; stepBull:string;
+  inputs:VetInputRow[];
 }
 export const blankLaunch=(client:string,date:string,responsible='',responsibleUser=''):LaunchForm=>({
   client,newClient:'',date,responsible,responsibleUser,animal:'',notes:'',category:'',diagnosis:'',conduct:'',cycling:'cycling',management:10,
-  protocolStart:'',returnDays:'',discard:'',method:'',gestation:'',edit:false,stepDone:'',stepDate:'',stepBull:'',
+  protocolStart:'',returnDays:'',discard:'',method:'',gestation:'',edit:false,stepDone:'',stepDate:'',stepBull:'',inputs:[],
 });
 
 export function addDays(day:string,days:number){const d=new Date(`${day}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);}
 const isoDay=z.iso.date();
 
 /** Errors the form shows before sending (codes, translated by the screen). */
-export type LaunchProblem='client'|'date'|'animal'|'stepDone'|'stepDate'|'stepBull'|'category'|'diagnosis'|'conduct'|'method'|'gestation'|'future';
+export type LaunchProblem='client'|'date'|'animal'|'stepDone'|'stepDate'|'stepBull'|'category'|'diagnosis'|'conduct'|'method'|'gestation'|'future'|'inputs';
 
 /** Pregnancy values proposed from a previous protocol/insemination, until the user corrects them. */
 export function proposedPregnancy(form:LaunchForm,lookup:VetLookup|null){
@@ -95,9 +109,13 @@ export function launchPayload(form:LaunchForm,lookup:VetLookup|null,today:string
   if(!isoDay.safeParse(form.date).success)return {problem:'date'};
   if(form.date>today)return {problem:'future'};
   if(!form.animal.trim())return {problem:'animal'};
+  const rows=(form.inputs??[]).filter(row=>row.lot||row.quantity.trim());
+  if(rows.length>MAX_INPUTS||rows.some(row=>!row.lot||!inputQuantity.test(row.quantity.trim())||Number(row.quantity.trim().replace(',','.'))<=0))return {problem:'inputs'};
   const base:Record<string,unknown>={
     client:isNew?null:form.client,new_client_name:isNew?form.newClient.trim():'',date:form.date,animal:form.animal.trim(),
     responsible:form.responsible.trim(),responsible_user:form.responsibleUser||null,notes:form.notes.trim(),
+    // Same body as the web launch: the server takes each quantity from its lot in the procedure transaction.
+    ...(rows.length?{inputs:rows.map(row=>({lot:row.lot,quantity:row.quantity.trim().replace(',','.')}))}:{}),
   };
   const branch=launchBranch(isNew?null:lookup);
   if(branch!=='diagnosis'){

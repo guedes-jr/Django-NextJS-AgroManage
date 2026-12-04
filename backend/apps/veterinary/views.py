@@ -472,6 +472,10 @@ class AttachmentViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewset
         return qs.filter(animal_id=animal) if animal else qs
 
     def create(self, request):
+        # Idempotency-Key: a retry of the same upload (lost answer) returns the first attachment.
+        return replay_create(request, "veterinary-attachment", lambda: self._create(request))
+
+    def _create(self, request):
         organization = organization_of(request)
         upload = request.FILES.get("file")
         animal = get_object_or_404(VeterinaryAnimal, organization=organization, pk=request.data.get("animal"))

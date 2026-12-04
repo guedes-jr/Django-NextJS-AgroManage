@@ -1,3 +1,4 @@
+import type {PickedFile} from '../features/support/attachments';
 import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, planInvoicesSchema, invoicePaymentSchema, priceSchema, couponSchema, type PaymentMethod, type OrganizationUpdate } from '../features/organization/contracts';
 import { expirySchema, herdInventorySchema, lowStockSchema, dairyReportSchema, dairyReportQuerySchema, dairyCostsSchema, dairyReportTabs, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../features/reports/contracts';
 import { cattleSaleListSchema, salePayload, type CattleSaleInput } from '../features/cattle/saleContracts';
@@ -64,8 +65,8 @@ import {medicationOptionsSchema,medicationLotsSchema,medicationInputSchema,medic
 import {healthOptionsSchema,healthInputSchema,type HealthInput} from '../features/clinic/healthContracts';
 import {vaccinationQuerySchema,vaccinationTargetPage,vaccinePage,vaccinationOptionsSchema,vaccinationInputSchema,vaccinationReviewSchema,validateVaccinationReview,type VaccinationQuery,type VaccinationInput,type VaccinationReview} from '../features/clinic/vaccinationContracts';
 import {clinicQuerySchema,clinicPageSchema,clinicDetailSchema,clinicAnimalPageSchema,clinicOptionsSchema,matchesClinic,type ClinicQuery} from '../features/clinic/contracts';
-import {vetFarms,vetClientCommand,vetClientSchema,vetSettlementCommand,vetSettlementReceipt,vetSettlementTotal,type VetClientCommand,type VetSettlementCommand,vetAnimalListSchema,vetBillingSchema,veterinaryMonthSchema,vetClientListSchema,vetHistoryListSchema,vetWorkspaceSchema} from '../features/veterinary/contracts';
-import {vetLookupSchema,vetRegisterResultSchema} from '../features/veterinary/launchContracts';
+import {vetAttachmentListSchema,vetAttachmentSchema,vetFarms,vetClientCommand,vetClientSchema,vetSettlementCommand,vetSettlementReceipt,vetSettlementTotal,type VetClientCommand,type VetSettlementCommand,vetAnimalListSchema,vetBillingSchema,veterinaryMonthSchema,vetClientListSchema,vetHistoryListSchema,vetWorkspaceSchema} from '../features/veterinary/contracts';
+import {vetInputLotsSchema,vetLookupSchema,vetRegisterResultSchema} from '../features/veterinary/launchContracts';
 import {queuedCommandSchema,type QueuedCommand} from '../features/offline/commandContracts';
 import {notificationSchema,notificationPageSchema,notificationQuerySchema,preferencesSchema,preferencesPatch,telegramConnectionSchema,type TelegramConnectionAction,type NotificationQuery,type PreferenceValues,type Preferences} from '../features/notifications/contracts';
 import {feedingQuerySchema,feedingBatchPage,feedingProductPage,feedingFormulaPage,deliveryPage,feedingPayload,feedingReceiptSchema,type FeedingQuery,type FeedingCommand} from '../features/feeding/contracts';
@@ -263,6 +264,25 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     async vetWorkspace(tokens:Tokens,language:Language,signal?:AbortSignal){return vetWorkspaceSchema.parse((await http.get('veterinary/workspace/',{...options(language,tokens.access),signal})).data);},
     async vetAnimals(tokens:Tokens,language:Language,signal?:AbortSignal){return vetAnimalListSchema.parse((await http.get('veterinary/animals/',{...options(language,tokens.access),signal})).data);},
     async vetLookup(tokens:Tokens,language:Language,client:string,q:string,signal?:AbortSignal){return vetLookupSchema.parse((await http.get('veterinary/animals/lookup/',{...options(language,tokens.access),params:{client:z.uuid().parse(client),q:z.string().trim().min(1).max(60).parse(q)},signal})).data);},
+    async vetAttachments(tokens:Tokens,language:Language,animal:string,signal?:AbortSignal){
+      const id=z.uuid().parse(animal);
+      const rows=vetAttachmentListSchema.parse((await http.get('veterinary/attachments/',{...options(language,tokens.access),params:{animal:id},signal})).data);
+      if(rows.some(row=>row.animal!==id))throw new Error('vet attachment scope');
+      return rows;
+    },
+    /** Multipart upload; the Idempotency-Key makes a resend of the same file return the first attachment. */
+    async uploadVetAttachment(tokens:Tokens,language:Language,animal:string,file:PickedFile,key:string){
+      const form=new FormData();
+      form.append('file',{uri:file.uri,name:file.name,type:file.mimeType} as unknown as Blob);
+      form.append('animal',z.uuid().parse(animal));
+      const base=options(language,tokens.access);
+      const response=await http.post('veterinary/attachments/',form,{headers:{...base.headers,'Content-Type':'multipart/form-data','Idempotency-Key':z.uuid().parse(key)},timeout:120000,transformRequest:data=>data});
+      const row=vetAttachmentSchema.parse(response.data);
+      if(row.animal!==animal)throw new Error('vet attachment scope');
+      return row;
+    },
+    vetAttachmentRequest(tokens:Tokens,language:Language,id:string){return {url:http.getUri({url:`veterinary/attachments/${z.uuid().parse(id)}/file/`}),headers:options(language,tokens.access).headers};},
+    async vetInputLots(tokens:Tokens,language:Language,signal?:AbortSignal){return vetInputLotsSchema.parse((await http.get('veterinary/input-lots/',{...options(language,tokens.access),signal})).data);},
     async vetRegister(tokens:Tokens,language:Language,payload:Record<string,unknown>,key?:string){
       let response;const base=options(language,tokens.access);
       // Idempotency-Key: the same launch sent again (offline queue, lost answer) returns the first result.

@@ -251,6 +251,24 @@ class AttachmentPrescriptionTests(SegmentFeatureBase):
         self.client.force_authenticate(outsider)
         self.assertEqual(self.client.get(response.data["url"]).status_code, 404)
 
+    def test_upload_with_idempotency_key_is_not_duplicated(self):
+        import uuid
+
+        from apps.veterinary.models import VeterinaryAttachment
+
+        key = str(uuid.uuid4())
+        def send(name="laudo.pdf"):
+            upload = SimpleUploadedFile(name, b"%PDF-1.4 fake", content_type="application/pdf")
+            return self.client.post("/api/v1/veterinary/attachments/", {"animal": str(self.vet_animal.pk), "file": upload},
+                                    format="multipart", HTTP_IDEMPOTENCY_KEY=key)
+        first = send()
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(first.data["kind"], "document")
+        replay = send()
+        self.assertEqual((replay.status_code, replay.data["id"]), (201, first.data["id"]))
+        self.assertEqual(send("outro.pdf").status_code, 409)
+        self.assertEqual(VeterinaryAttachment.objects.filter(animal=self.vet_animal).count(), 1)
+
     def test_prescription(self):
         payload = {"client": self.farm["id"], "animal": str(self.vet_animal.pk), "date": self.today.isoformat(),
                    "items": [{"product": "Benzoato de estradiol", "dose": "2 ml", "route": "IM"}], "withdrawal": "Leite: 0 dia"}

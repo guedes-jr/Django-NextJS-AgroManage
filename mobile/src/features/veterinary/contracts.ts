@@ -127,3 +127,18 @@ export function vetSettlementTotal(charges: VetSettlementCommand['charges']) {
   const absolute = cents < 0n ? -cents : cents;
   return `${cents < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
 }
+
+/** Photo or PDF of a veterinary animal (GET/POST veterinary/attachments/). Same limits as the server: JPG, PNG, WEBP or PDF up to 10 MB. */
+export const vetAttachmentSchema=z.object({
+  id:z.uuid(),animal:z.uuid(),procedure:z.uuid().nullable(),name:z.string(),kind:z.enum(['photo','document']),
+  size:z.number().nonnegative(),created_at:z.string(),
+}).passthrough();
+export const vetAttachmentListSchema=z.array(vetAttachmentSchema).max(500);
+export type VetAttachment=z.infer<typeof vetAttachmentSchema>;
+export const vetAttachmentLimits={maxBytes:10*1024*1024,extensions:['jpg','jpeg','png','webp','pdf']} as const;
+export function vetAttachmentProblem(file:{name:string;size:number|null}):'format'|'size'|null{
+  const extension=/\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase()??'';
+  if(!(vetAttachmentLimits.extensions as readonly string[]).includes(extension))return 'format';
+  if(file.size!==null&&(file.size<=0||file.size>vetAttachmentLimits.maxBytes))return 'size';
+  return null;
+}

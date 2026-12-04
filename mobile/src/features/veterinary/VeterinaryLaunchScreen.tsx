@@ -18,6 +18,7 @@ import {
   type LaunchForm, type VetRegisterResult,
 } from './launchContracts';
 import {fill, veterinaryMessages} from './messages';
+import {VetInputsSection} from './VetInputsSection';
 
 type Outcome={kind:'saved';result:VetRegisterResult}|{kind:'queued';animal:string;client:string}|{kind:'unknown'}|null;
 
@@ -99,7 +100,7 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
     try{
       const clientName=clients.find(c=>c.id===form.client)?.name??form.newClient;
       const sent=await submitOrQueue({controller,store:draftStore,scope,route:{pathname:'/veterinary/launch',params:{},farm:null},
-        command:{key:key.current,path:'veterinary/procedures/',body:built.payload,params:{},label:`${form.animal.trim()}${clientName?` · ${clientName}`:''}`.slice(0,200),invalidate:['vet-animals','vet-workspace','vet-clients']},
+        command:{key:key.current,path:'veterinary/procedures/',body:built.payload,params:{},label:`${form.animal.trim()}${clientName?` · ${clientName}`:''}`.slice(0,200),invalidate:['vet-animals','vet-workspace','vet-clients','vet-input-lots']},
         send:async()=>{try{return await controller.vetRegister(built.payload,key.current);}catch(error){if(error instanceof VetSaveUnconfirmed)throw new AuthFailure('network');throw error;}}});
       key.current=randomUUID();
       if(sent.kind==='queued'){notifyDrafts();setOutcome({kind:'queued',animal:form.animal.trim(),client:form.client});return;}
@@ -215,7 +216,7 @@ function LaunchFormBody({initial,workspace,clients,onBack}:{initial:LaunchForm;w
         </>}
 
         {field(l.notes,form.notes,v=>set({notes:v}),{maxLength:500,multiline:true,style:[s.input,{minHeight:80,textAlignVertical:'top'}]})}
-        <Text style={s.muted}>{l.inputsWeb}</Text>
+        <VetInputsSection rows={form.inputs??[]} onChange={inputs=>set({inputs})} offline={offline} disabled={disabled}/>
         {!!problem&&<Text accessibilityRole="alert" style={s.error}>{problem}</Text>}
         {outcome?.kind==='unknown'&&<View style={s.card}><Text accessibilityRole="alert" style={s.error}>{l.unknown}</Text><AgendaButton label={l.check} onPress={()=>router.replace('/veterinary')}/></View>}
         {offline&&<Text style={s.muted}>{o.offlineNote}</Text>}

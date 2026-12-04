@@ -66,6 +66,10 @@ grazingExitOptions:async()=>{throw Error("not configured");},vetWorkspace:async(
     swineTransitionOptions: async () => { throw new Error('not configured'); },
     recordSwineTransition: async () => { throw new Error('not configured'); },
     swineLaborHistory: async () => { throw new Error('not configured'); },
+    vetInputLots: async () => { throw new Error('not configured'); },
+    vetAttachments: async () => { throw new Error('not configured'); },
+    uploadVetAttachment: async () => { throw new Error('not configured'); },
+    vetAttachmentRequest: () => { throw new Error('not configured'); },
     saveSwineLabor: async () => { throw new Error('not configured'); },
     cancelSwineLabor: async () => { throw new Error('not configured'); },
     dashboard: async () => { throw new Error('not configured'); }, dairyFeedingHistory: async () => { throw new Error('not configured'); }, dairyFeedingCatalog: async () => { throw new Error('not configured'); }, saveDairyFeeding: async () => { throw new Error('not configured'); }, reconcileDairyFeeding: async () => { throw new Error('not configured'); }, swinePhasePage: async () => { throw new Error('not configured'); }, swineRecordDetail: async () => { throw new Error('not configured'); }, swineBatchHistory: async () => { throw new Error('not configured'); }, swineDiagnosisOptions: async () => { throw new Error('not configured'); }, saveSwineDiagnosis: async () => { throw new Error('not configured'); }, registerSwineBatchWeight: async () => { throw new Error('not configured'); }, registerSwineMating: async () => { throw new Error('not configured'); }, swineBirthOptions: async () => { throw new Error('not configured'); }, recordSwineBirth: async () => { throw new Error('not configured'); }, logout: async () => { revokeCount++; }, recover: async () => {}, changePassword: async () => {}, ...overrides };
