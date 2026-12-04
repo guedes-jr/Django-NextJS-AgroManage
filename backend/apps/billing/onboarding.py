@@ -196,16 +196,15 @@ def subscribe(organization):
     subscription.status = Subscription.Status.ACTIVE
     subscription.trial_ends_at = min(subscription.trial_ends_at or now, now)
     subscription.save(update_fields=["status", "trial_ends_at", "updated_at"])
-    invoice = None
-    # With automatic invoicing off, the platform sets the first billing date (manage.py start_billing).
-    if recurring.enabled():
-        # The first cycle starts today: its invoice is the next one to be issued.
-        subscription.current_period_ends_at = recurring._aware(timezone.localdate(now))
-        subscription.save(update_fields=["current_period_ends_at", "updated_at"])
-        invoice = recurring.issue_cycle_invoice(subscription, today=timezone.localdate(now))
-        recurring.roll_period(subscription, now=now)
-        if invoice is not None:
-            transaction.on_commit(lambda: recurring.charge_invoice(invoice))
+    # The customer asked to pay: the first cycle starts today and its invoice is issued even with
+    # automatic invoicing off (decision of 04/12/2026), so Pix/boleto/card are offered right away.
+    # Renewals still depend on BILLING_AUTO_INVOICING_ENABLED (recurring.run_cycle).
+    subscription.current_period_ends_at = recurring._aware(timezone.localdate(now))
+    subscription.save(update_fields=["current_period_ends_at", "updated_at"])
+    invoice = recurring.issue_cycle_invoice(subscription, today=timezone.localdate(now))
+    recurring.roll_period(subscription, now=now)
+    if invoice is not None:
+        transaction.on_commit(lambda: recurring.charge_invoice(invoice))
     return subscription, invoice
 
 

@@ -136,7 +136,10 @@ class OnboardingFlowTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         subscription = Subscription.objects.get(pk=self.subscription.pk)
         self.assertEqual((subscription.status, subscription.preferred_payment_method), (Subscription.Status.ACTIVE, ""))
-        self.assertIsNone(response.data["invoice"])  # automatic invoicing is off by default
+        # Automatic invoicing is off by default, but confirming still issues the first invoice to pay now.
+        invoice = Invoice.objects.get(pk=response.data["invoice"]["id"])
+        self.assertEqual((invoice.status, invoice.due_date), (Invoice.Status.OPEN, timezone.localdate()))
+        self.assertGreater(subscription.current_period_ends_at, timezone.now())
         self.assertEqual(self.client.get("/api/v1/farms/").status_code, 200)
 
     @override_settings(BILLING_AUTO_INVOICING_ENABLED=True)

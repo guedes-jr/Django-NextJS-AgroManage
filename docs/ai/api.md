@@ -919,7 +919,8 @@ tests are unaffected. Logic lives in `apps/billing/onboarding.py`; prices always
   price snapshot) is stored and `User.welcome_tour_pending` is set.
 - `PUT organizations/me/subscription/payment-method/` (admin) `{payment_method: pix|boleto|credit_card}`.
 - `POST organizations/me/subscription/subscribe/` (admin, while `trialing`): ends the trial, sets status `active`;
-  with `BILLING_AUTO_INVOICING_ENABLED` it issues and charges the first cycle invoice in the preferred method.
+  it always issues (and charges in the preferred method) the first cycle invoice, starting the period today;
+  renewals still depend on `BILLING_AUTO_INVOICING_ENABLED`.
 - `POST auth/welcome-tour/` clears `welcome_tour_pending`.
 
 `auth/me` → `access` adds `access_stage` (`onboarding` | `trial_expired` | `suspended` | null), `trial_ends_at`
