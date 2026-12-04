@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the AgroManage server cleanup every Sunday
+
+[Timer]
+OnCalendar=Sun *-*-* 04:15:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

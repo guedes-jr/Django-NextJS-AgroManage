@@ -1,0 +1,9 @@
+[Unit]
+Description=AgroManage weekly server cleanup (caches, leftover copies, unused images)
+
+[Service]
+Type=oneshot
+# Installed copy of infra/maintenance/server_cleanup.sh (independent of deploys).
+ExecStart=/usr/local/sbin/agromanage-server-cleanup
+Nice=10
+IOSchedulingClass=idle

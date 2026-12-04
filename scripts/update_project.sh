@@ -229,6 +229,9 @@ echo "[DEPLOY] Gerando build do Next.js..."
 # failed with a masked "WebpackError is not a constructor" and left the frontend stopped.
 NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2560}" npm run build
 
+# npm ci refills ~/.npm on every deploy (it had reached 3.7 GB); dependencies are already installed.
+npm cache clean --force >/dev/null 2>&1 || echo "[AVISO] Não foi possível limpar o cache do npm."
+
 echo "[DEPLOY] Reiniciando frontend e nginx..."
 require_sudo_access
 
