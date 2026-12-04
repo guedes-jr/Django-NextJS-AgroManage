@@ -21,11 +21,11 @@ import {MilkStepper,MilkTotal} from './MilkStepper';
 import {readLastCowMilk,saveLastCowMilk} from './lastMilkEntry';
 
 // Milk only: feeding is launched on its own screen (Registrar trato / Lançar ração).
-const pt={title:'Lançar produção de leite',oxytocin:'Ocitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir o mesmo envio',saved:'Lançamento confirmado',online:'Este lançamento precisa de conexão.',lastEntry:'Preenchido com o último lançamento. Confira os valores antes de salvar.'};
+const pt={title:'Lançar produção de leite',oxytocin:'Ocitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir o mesmo envio',saved:'Lançamento confirmado',online:'Este lançamento precisa de conexão.',lastEntry:'Preenchido com o último lançamento. Confira os valores antes de salvar.',tankUnavailable:'A fazenda precisa ter um único tanque ativo para receber o leite. Confira em Tanques.'};
 export const dairyWorksheetCopy={
  'pt-BR':pt,'pt-PT':{...pt,title:'Registar produção de leite',saved:'Registo confirmado',online:'Este registo precisa de ligação.',lastEntry:'Preenchido com o último registo. Confira os valores antes de guardar.'},
- en:{title:'Record milk production',oxytocin:'Oxytocin',total:'Total',receipt:'Check receipt',resend:'Retry the same submission',saved:'Entry confirmed',online:'This entry requires a connection.',lastEntry:'Filled in with the last entry. Check the values before saving.'},
- es:{title:'Registrar producción de leche',oxytocin:'Oxitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir el mismo envío',saved:'Registro confirmado',online:'Este registro requiere conexión.',lastEntry:'Completado con el último registro. Revise los valores antes de guardar.'},
+ en:{title:'Record milk production',oxytocin:'Oxytocin',total:'Total',receipt:'Check receipt',resend:'Retry the same submission',saved:'Entry confirmed',online:'This entry requires a connection.',lastEntry:'Filled in with the last entry. Check the values before saving.',tankUnavailable:'The farm must have exactly one active tank to receive milk. Check the Tanks screen.'},
+ es:{title:'Registrar producción de leche',oxytocin:'Oxitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir el mismo envío',saved:'Registro confirmado',online:'Este registro requiere conexión.',lastEntry:'Completado con el último registro. Revise los valores antes de guardar.',tankUnavailable:'La finca debe tener un solo tanque activo para recibir leche. Revise la pantalla de tanques.'},
 };
 const feature='milk-worksheet' as const;
 
@@ -68,6 +68,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  const {state,controller,language}=useAuth(),client=useQueryClient();
  const t=dairyWorksheetCopy[language],m=milkMessages[language],w=workspaceMessages[language];
  const row=sheet?.results[0],initial=recovered?.rows[0]??row;
+ const tank=sheet?.tanks.length===1?sheet.tanks[0]:undefined;
  const [expectedVersion]=useState(initial?.expected_version);
  const [values,setValues]=useState(()=>(initial??{
   morning:'0',afternoon:'0',evening:'0',discarded_liters:'0',oxytocin_ml:'0',discard_reason:'',notes:'',feeds:[],
@@ -134,9 +135,9 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
   }finally{lock.current=false;setBusy(false);}
  }
  function submit(){
-  if(!row||!expectedVersion||disabled)return;
+  if(!row||!tank||!expectedVersion||disabled)return;
   const submission=worksheetCommandSchema.safeParse({
-   mode:'individual',farm:route.farm,date:route.date,tank:null,request_key:randomUUID(),
+   mode:'individual',farm:route.farm,date:route.date,tank:tank.id,request_key:randomUUID(),
    rows:[{...values,animal:row.id,expected_version:expectedVersion,remove:false,
     ...Object.fromEntries([...worksheetSessions,'discarded_liters','oxytocin_ml'].map(field=>[field,worksheetDecimal(values[field as keyof Omit<WorksheetValues,'feeds'>])])),
     // Feeding already recorded for the cow goes back unchanged; it is managed on the feeding screen.
@@ -186,7 +187,8 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
      </View>
      {Number(worksheetDecimal(values.discarded_liters))>0&&input('discard_reason',m.reason)}
      {input('notes',m.notes)}
-     <AgendaButton label={m.review} variant="primary" disabled={disabled} onPress={submit}/>
+     {!tank&&<Notice tone="warning" text={t.tankUnavailable}/>}
+     <AgendaButton label={m.review} variant="primary" disabled={disabled||!tank} onPress={submit}/>
     </>}
     {!online&&<Notice text={t.online}/>}
     {!canWrite&&!saved&&!pending&&<Notice text={m.readonly}/>}

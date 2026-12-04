@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   Activity, BarChart3, Beef, Bell, CalendarClock, ChartNoAxesColumn, ClipboardList, Coins, Droplets, FileSpreadsheet, FileText, FlaskConical,
@@ -38,11 +38,15 @@ export function DairyReports() {
   const [order, setOrder] = useState("name");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DairyReport | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [exporting, setExporting] = useState(false);
   const body = useRef<HTMLDivElement>(null);
+  const query = useMemo(() => ({ tab, farm, period, search, filter, order, page, revision, language }),
+    [tab, farm, period, search, filter, order, page, revision, language]);
+  const [settledQuery, setSettledQuery] = useState<typeof query | null>(null);
+  const loading = settledQuery !== query;
+  const canExport = !loading && data?.tab === tab;
 
   const n = (value: string | number | null | undefined, digits = 1) => value == null || value === "" ? "—" : Number(value).toLocaleString(language, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const pct = (value: string | number | null | undefined) => value == null ? "—" : `${n(value)}%`;
@@ -55,21 +59,31 @@ export function DairyReports() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const { tab, farm, period, search, page, filter, order, language } = query;
     const timer = window.setTimeout(() => {
-      setLoading(true); setError("");
+      setError("");
       service.get(tab, { farm: farm || undefined, period, ...(tab === "vacas" || tab === "rebanho" ? { search, page } : {}), ...(tab === "vacas" ? { filter, order } : {}) }, controller.signal)
         .then(result => { if (!controller.signal.aborted) setData(result); })
         .catch(err => { if (!controller.signal.aborted) { setData(null); setError(cattleError(err, language)); } })
-        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        .finally(() => { if (!controller.signal.aborted) setSettledQuery(query); });
     }, tab === "vacas" || tab === "rebanho" ? 250 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [tab, farm, period, search, filter, order, page, revision, language]);
+  }, [query]);
 
   const header = data?.header;
   const farmName = farm ? farms.find(row => row.id === farm)?.name ?? "" : t("dairy.home.allFarms");
 
   async function exportPdf() {
-    if (!body.current || exporting) return;
+    const report = body.current;
+    if (!report || !canExport || exporting) return;
+    // Read the visible report before awaiting imports so later filter changes cannot alter the file.
+    const tiles = Array.from(report.querySelectorAll<HTMLElement>("[data-tile]"), node => node.innerText.replace(/\n+/g, " · "));
+    const readRows = (rows: HTMLCollectionOf<HTMLTableRowElement>) =>
+      Array.from(rows, row => Array.from(row.cells, cell => cell.innerText.trim()));
+    const tables = Array.from(report.querySelectorAll("table"), table => ({
+      head: table.tHead ? readRows(table.tHead.rows) : [],
+      body: Array.from(table.tBodies).flatMap(section => readRows(section.rows)),
+    }));
     setExporting(true);
     try {
       const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
@@ -77,11 +91,10 @@ export function DairyReports() {
       pdf.text(`${t("dairyReport.title")} · ${t(`dairyReport.tab.${tab}` as TranslationKey)}`, 14, 16);
       pdf.setFontSize(10);
       pdf.text(`${farmName} · ${t(`dairyReport.period.${period}` as TranslationKey)}`, 14, 23);
-      const tiles = Array.from(body.current.querySelectorAll<HTMLElement>("[data-tile]")).map(node => node.innerText.replace(/\n+/g, " · "));
       let y = 30;
       for (const line of tiles) { pdf.text(line.slice(0, 150), 14, y); y += 6; }
-      for (const table of Array.from(body.current.querySelectorAll("table"))) {
-        autoTable(pdf, { html: table, startY: y + 4, styles: { fontSize: 8 } });
+      for (const table of tables) {
+        autoTable(pdf, { ...table, startY: y + 4, styles: { fontSize: 8 } });
         y = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
       }
       pdf.save(`relatorio-leiteira-${tab}.pdf`);
@@ -90,7 +103,7 @@ export function DairyReports() {
   }
 
   function exportExcel() {
-    if (!body.current) return;
+    if (!body.current || !canExport) return;
     const quote = (text: string) => `"${text.replace(/"/g, '""').trim()}"`;
     const lines: string[] = [quote(`${t("dairyReport.title")} · ${t(`dairyReport.tab.${tab}` as TranslationKey)} · ${farmName}`)];
     for (const table of Array.from(body.current.querySelectorAll("table"))) {
@@ -108,8 +121,8 @@ export function DairyReports() {
       <div className={styles.title}><span className={styles.icon}><BarChart3 size={21} /></span><div><h1>{t("dairyReport.title")}</h1><p>{t("dairyReport.subtitle")}</p></div></div>
       <div className={styles.actions}>
         <label className={styles.field}>{t("dairy.home.farm")}<select className="form-select" value={farm} onChange={event => { setFarm(event.target.value); setPage(1); }}><option value="">{t("dairy.home.allFarms")}</option>{farms.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-        <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!data || exporting} onClick={() => void exportPdf()}><FileText size={15} />PDF</button>
-        <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!data} onClick={exportExcel}><FileSpreadsheet size={15} />{t("dairyReport.excel")}</button>
+        <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!canExport || exporting} onClick={() => void exportPdf()}><FileText size={15} />PDF</button>
+        <button type="button" className="btn btn-outline-secondary btn-sm" disabled={!canExport} onClick={exportExcel}><FileSpreadsheet size={15} />{t("dairyReport.excel")}</button>
       </div>
     </header>
 
@@ -125,7 +138,7 @@ export function DairyReports() {
     <div className={styles.periodBar}>
       <span>{t("dairyReport.period")}</span>
       {periods.map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => { setPeriod(value); setPage(1); }}>{t(`dairyReport.period.${value}` as TranslationKey)}</button>)}
-      <button type="button" className={`btn btn-outline-secondary btn-sm ${styles.exportPdf}`} disabled={!data || exporting} onClick={() => void exportPdf()}><FileText size={14} />{t("dairyReport.exportPdf")}</button>
+      <button type="button" className={`btn btn-outline-secondary btn-sm ${styles.exportPdf}`} disabled={!canExport || exporting} onClick={() => void exportPdf()}><FileText size={14} />{t("dairyReport.exportPdf")}</button>
     </div>
 
     {error && <div className="alert alert-danger" role="alert">{t("dairyReport.failed")} {error} <button type="button" className="btn btn-sm btn-outline-danger ms-2" onClick={() => setRevision(value => value + 1)}>{t("dairyReport.retry")}</button></div>}

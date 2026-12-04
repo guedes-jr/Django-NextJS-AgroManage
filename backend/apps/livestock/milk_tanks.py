@@ -98,6 +98,12 @@ def save_tank(user, data, instance=None, *, expected_version=None):
             raise ValidationError({"name": "Já existe um tanque com este nome na fazenda."})
         if data.get("farm", farm) != farm:
             raise ValidationError({"farm": "A fazenda do tanque não pode ser alterada."})
+        if (
+            data.get("is_active") is True
+            and not instance.is_active
+            and MilkTank.objects.filter(farm=farm, is_active=True).exists()
+        ):
+            raise ValidationError({"is_active": "Cada fazenda tem um único tanque de leite ativo."})
         if data.get("is_active") is False and validate_ledger(instance) != 0:
             raise ValidationError({"is_active": "Esvazie o tanque por coleta ou descarte antes de desativá-lo."})
         capacity_changed = "capacity_liters" in data and data["capacity_liters"] != instance.capacity_liters

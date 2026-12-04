@@ -242,6 +242,19 @@ class MilkTankTests(APITestCase):
         self.client.get(self.base+"milk-tanks/")
         self.assertEqual(MilkTank.objects.filter(farm=empty).count(), 1)
 
+    def test_tank_cannot_be_reactivated_when_farm_has_an_active_tank(self):
+        inactive = MilkTank.objects.create(
+            farm=self.farm, name="Reserva", capacity_liters=1000, is_active=False
+        )
+        response = self.client.patch(
+            f"{self.base}milk-tanks/{inactive.pk}/",
+            {"is_active": True},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        inactive.refresh_from_db()
+        self.assertFalse(inactive.is_active)
+
     def move(self, **changes):
         data={"tank":str(self.tank.pk),"kind":"production","date":str(self.today),"liters":"600","request_key":str(uuid4()), **changes}
         return self.client.post(self.base+"milk-tank-movements/",data,format="json")

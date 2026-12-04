@@ -9,7 +9,8 @@ const route={farm:uuid(1),animal:uuid(2),date:'2026-12-01'};
 const fields={morning:'10.25',afternoon:'8',evening:'0',discarded_liters:'0',discard_reason:'',notes:'',
  oxytocin_ml:'0.5',feeds:[{slot:'silage',item:uuid(3),quantity_kg:'5'}]};
 const base={...fields,expected_version:'a'.repeat(64)};
-const command=worksheetCommandSchema.parse({mode:'individual',farm:route.farm,date:route.date,tank:null,request_key:uuid(4),
+const tank={id:uuid(6),name:'Fazenda'};
+const command=worksheetCommandSchema.parse({mode:'individual',farm:route.farm,date:route.date,tank:tank.id,request_key:uuid(4),
  rows:[{...base,animal:route.animal,remove:false}]});
 const token={access:'fake',refresh:'fake'};
 
@@ -24,11 +25,13 @@ test('an animal worksheet only accepts a row belonging to the exact selected ani
  let animal=route.animal;
  const adapter:AxiosAdapter=async config=>{
   assert.deepEqual(config.params,{...route,page_size:1});
-  return {config,status:200,statusText:'OK',headers:{},data:{farm:route.farm,date:route.date,aggregate_mode:false,products:[],
+  return {config,status:200,statusText:'OK',headers:{},data:{farm:route.farm,date:route.date,aggregate_mode:false,products:[],tanks:[tank],
    results:[{...base,id:animal,farm:route.farm,identifier:'001',name:'Mel',farm_name:'Fazenda',recorded:true}]}};
  };
  const api=createAuthApi('https://example.invalid/api/v1/',create({adapter}));
- assert.equal((await api.dairyWorksheet(token,'pt-BR',route)).results[0]?.id,animal);
+ const sheet=await api.dairyWorksheet(token,'pt-BR',route);
+ assert.equal(sheet.results[0]?.id,animal);
+ assert.deepEqual(sheet.tanks,[tank]);
  animal=uuid(5);
  await assert.rejects(api.dairyWorksheet(token,'pt-BR',route),/worksheet scope/);
 });
@@ -46,4 +49,8 @@ test('worksheet reconciliation uses the original farm and request key and reject
  await api.reconcileDairyWorksheet(token,'pt-BR',command);
  key=uuid(5);
  await assert.rejects(api.reconcileDairyWorksheet(token,'pt-BR',command),/worksheet receipt scope/);
+});
+
+test('an existing pending submission without a tank keeps its original payload',()=>{
+ assert.deepEqual(worksheetCommandSchema.parse({...command,tank:null}),{...command,tank:null});
 });

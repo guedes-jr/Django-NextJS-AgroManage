@@ -263,6 +263,22 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(CattleMilkRecord.objects.count(), 2)
 
+    def test_individual_submission_credits_the_tank_from_the_worksheet_once(self):
+        sheet = self.get().data
+        self.assertEqual(len(sheet["tanks"]), 1)
+        tank = sheet["tanks"][0]["id"]
+        key = str(uuid4())
+        rows = [self.row(evening="4.00", feeds=[])]
+
+        first = self.save(rows, tank=tank, request_key=key, mode="individual")
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data["received_liters"], "22.00")
+        replay = self.save(rows, tank=tank, request_key=key, mode="individual")
+        self.assertEqual(replay.data, first.data)
+        movement = MilkTankMovement.objects.get()
+        self.assertEqual(str(movement.tank_id), tank)
+        self.assertEqual(movement.liters, Decimal("22.00"))
+
     def test_aggregate_conflict_invalid_dates_and_duplicate_animals(self):
         row = self.row()
         self.assertEqual(self.save([row, row]).status_code, 400)

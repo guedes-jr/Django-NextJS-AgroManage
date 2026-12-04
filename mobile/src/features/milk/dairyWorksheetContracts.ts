@@ -20,11 +20,12 @@ export type WorksheetRoute=z.infer<typeof worksheetRoute>;
 export const worksheetSchema=z.object({
  farm:z.uuid(),date:z.iso.date(),aggregate_mode:z.boolean(),results:z.array(row).max(1),
  products:z.array(z.object({id:z.uuid(),name:z.string(),stock_kg:received})),
+ tanks:z.array(z.object({id:z.uuid(),name:z.string()})),
 });
 export type Worksheet=z.infer<typeof worksheetSchema>;
 export type WorksheetValues=z.infer<typeof values>;
 export const worksheetCommandSchema=z.object({
- mode:z.literal('individual'),farm:z.uuid(),date:z.iso.date(),tank:z.null(),request_key:z.uuid(),
+ mode:z.literal('individual'),farm:z.uuid(),date:z.iso.date(),tank:z.uuid().nullable(),request_key:z.uuid(),
  rows:z.tuple([values.extend({animal:z.uuid(),expected_version:revision,remove:z.literal(false)})]),
 }).refine(command=>{
  const item=command.rows[0];

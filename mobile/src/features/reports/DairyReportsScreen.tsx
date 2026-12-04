@@ -52,7 +52,7 @@ export function DairyReportsContent() {
   setTab(next);setPage(1);setSearch('');setExportError('');
  }
  async function exportReport(format:'pdf'|'csv') {
-  if(!content||!report||shareLock.current) return;
+  if(!content||!report||query.isFetching||shareLock.current) return;
   shareLock.current=true;
   setExporting(true);setExportError('');
   try {
