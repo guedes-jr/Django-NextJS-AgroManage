@@ -35,6 +35,10 @@ export async function makeDefaultCard(id: string) {
   return (await apiClient.put<SavedCard>(`${cardsPath}${id}/default/`)).data;
 }
 
+export async function removeSavedCard(id: string) {
+  await apiClient.delete(`${cardsPath}${id}/`);
+}
+
 export async function payWithSavedCard(invoiceId: string, cardId: string, expectedAmount: string) {
   return (await apiClient.post<{ status: "paid" | "pending" }>(
     `/organizations/me/invoices/${invoiceId}/saved-card/`, { card_id: cardId, expected_amount: expectedAmount }, { timeout: 105000 },

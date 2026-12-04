@@ -393,3 +393,55 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
   .organization-logo { grid-template-columns: 68px minmax(0, 1fr); align-items: center; }
   .organization-form-actions .btn { flex: 1 1 110px; }
 }
+
+.subscription-invoice-with-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+.subscription-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.subscription-row-pay.btn { display: inline-grid; place-items: center; width: 34px; min-height: 34px; padding: 3px; }
+.subscription-row-pay.btn[aria-pressed="true"] { background: var(--secondary); border-color: var(--primary); color: var(--primary); }
+@media (max-width: 991.98px) {
+  .subscription-row-pay.btn { width: 44px; }
+}
+@media (max-width: 575.98px) {
+  .subscription-invoice-with-actions { grid-template-columns: minmax(0, 1fr); }
+  .subscription-row-actions { justify-content: flex-end; }
+}
+
+.settings-tab-heading h1 {
+  margin: 0 0 3px;
+  color: var(--foreground);
+  font-size: clamp(1.2rem, 2.2vw, 1.65rem);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.card-dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.card-dashboard-stack { display: grid; gap: 12px; min-width: 0; }
+.card-dashboard-primary { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 12px 18px; }
+.card-dashboard-preview.saved-card-preview {
+  width: 100%;
+  max-width: 380px;
+  gap: 16px;
+  background: radial-gradient(ellipse at top right, #287943, transparent 70%), linear-gradient(135deg, #11562f, #0c3023);
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.card-dashboard-number { font-size: clamp(0.92rem, 2vw, 1.3rem); }
+.card-dashboard-primary-data { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.card-dashboard-primary-data > span { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted-foreground); }
+.card-dashboard-form { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.card-dashboard-security { background: var(--secondary); }
+.card-dashboard-actions { background: var(--muted); }
+.card-dashboard-help {
+  background: radial-gradient(ellipse at right bottom, var(--secondary), transparent 75%), var(--card);
+}
+@media (max-width: 991.98px) {
+  .card-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 575.98px) {
+  .card-dashboard-primary { grid-template-columns: minmax(0, 1fr); }
+}

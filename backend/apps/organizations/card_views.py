@@ -11,7 +11,7 @@ from apps.billing.card_serializers import CardRegistrationSerializer, CardSelect
 from apps.billing.gateways.asaas import CardPaymentDeclined
 from apps.billing.gateways.base import PaymentGatewayError
 from apps.billing.models import Invoice, SavedPaymentCard
-from apps.billing.saved_cards import card_gateway, card_info, cards_for, pay_invoice_with_card, register_card, set_default_card
+from apps.billing.saved_cards import card_gateway, card_info, cards_for, pay_invoice_with_card, register_card, remove_card, set_default_card
 from common.permissions import IsTenantAccessAllowed
 
 
@@ -72,6 +72,21 @@ def subscription_default_card(request, card_id):
     return Response(card_info(card))
 
 
+@api_view(["DELETE"])
+@permission_classes([IsTenantAccessAllowed])
+@throttle_classes([ScopedRateThrottle])
+def subscription_remove_card(request, card_id):
+    organization = _organization(request, admin_only=True)
+    gateway = _gateway(organization)
+    try:
+        remove_card(organization, gateway, card_id)
+    except SavedPaymentCard.DoesNotExist:
+        raise NotFound("Cartão não encontrado.") from None
+    except CardPaymentDeclined as error:
+        return Response({"detail": str(error)}, status=409)
+    return Response(status=204)
+
+
 @api_view(["POST"])
 @permission_classes([IsTenantAccessAllowed])
 @throttle_classes([ScopedRateThrottle])
@@ -95,4 +110,5 @@ def invoice_saved_card_payment(request, invoice_id):
 
 subscription_cards.cls.throttle_scope = "saved_cards"
 subscription_default_card.cls.throttle_scope = "saved_cards"
+subscription_remove_card.cls.throttle_scope = "saved_cards"
 invoice_saved_card_payment.cls.throttle_scope = "invoice_payment"

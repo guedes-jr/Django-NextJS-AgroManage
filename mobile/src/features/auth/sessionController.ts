@@ -339,6 +339,10 @@ export class SessionController {
    if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
    return this.workspaceRead(tokens=>this.api.makeDefaultCard(tokens,this.language,id));
   }
+  removeSavedCard(id:string){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.removeSavedCard(tokens,this.language,id));
+  }
   payWithSavedCard(invoice:string,cardId:string,expectedAmount:string){
    if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
    return this.workspaceRead(tokens=>this.api.payWithSavedCard(tokens,this.language,invoice,cardId,expectedAmount));

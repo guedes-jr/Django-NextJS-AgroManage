@@ -120,6 +120,24 @@ class SavedCardTests(APITestCase):
         self.assertEqual(self.client.post(self.pay_url, payload, format="json").data, {"status": "paid"})
         pay.assert_called_once_with("pay_test", "provider-token")
 
+    def test_remove_card_preserves_pending_payments_and_reassigns_default(self):
+        first = self.register().data
+        second = self.register("second", "5555555555554444").data
+        url = reverse("subscription-remove-card", args=[first["id"]])
+        self.client.force_authenticate(self.user(self.other, "admin"))
+        self.assertEqual(self.client.delete(url).status_code, 404)
+        self.client.force_authenticate(self.user(self.org, "manager"))
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.client.force_authenticate(self.admin)
+        self.payment.metadata = {"saved_card_pending": first["id"]}
+        self.payment.save(update_fields=["metadata"])
+        self.assertEqual(self.client.delete(url).status_code, 409)
+        self.payment.metadata = {}
+        self.payment.save(update_fields=["metadata"])
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertFalse(SavedPaymentCard.objects.filter(pk=first["id"]).exists())
+        self.assertTrue(SavedPaymentCard.objects.get(pk=second["id"]).is_default)
+
     @override_settings(BILLING_ASAAS_CARD_REGISTRATION_ENABLED=False)
     def test_production_requires_enabled_registration(self):
         self.configuration.environment = "production"

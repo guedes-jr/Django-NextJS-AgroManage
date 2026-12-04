@@ -4353,6 +4353,8 @@ method was recorded.
 - `POST /organizations/me/subscription/cards/` tokenizes a card without charging
   it. Administrators can register cards and use
   `PUT /organizations/me/subscription/cards/<id>/default/` to choose the default.
+  `DELETE /organizations/me/subscription/cards/<id>/` removes a saved card
+  from the organization. An unfinished payment using the card blocks removal.
   The provider token is encrypted. Card number and security code are forwarded
   to Asaas during registration and are never persisted.
 - `POST /organizations/me/invoices/<id>/saved-card/` with `{card_id, expected_amount}`

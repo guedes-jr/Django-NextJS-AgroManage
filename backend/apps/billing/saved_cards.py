@@ -81,6 +81,24 @@ def set_default_card(organization, gateway, card_id):
     return card
 
 
+@transaction.atomic
+def remove_card(organization, gateway, card_id):
+    Subscription.objects.select_for_update().get(organization=organization)
+    cards = cards_for(organization, gateway)
+    card = cards.select_for_update().get(pk=card_id)
+    if Payment.objects.filter(
+        organization=organization, status=Payment.Status.PENDING, metadata__saved_card_pending=str(card.pk),
+    ).exists():
+        raise CardPaymentDeclined("Aguarde a confirmação do pagamento antes de remover este cartão.")
+    was_default = card.is_default
+    card.delete()
+    if was_default:
+        replacement = cards.first()
+        if replacement:
+            replacement.is_default = True
+            replacement.save(update_fields=["is_default", "updated_at"])
+
+
 def _payable(invoice):
     return invoice.status in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} and invoice.amount_due > 0
 
@@ -104,6 +122,8 @@ def _reserve_card_attempt(payment, card):
         return False
     if payment.metadata.get("saved_card_pending"):
         return False
+    if not SavedPaymentCard.objects.select_for_update().filter(pk=card.pk, organization_id=payment.organization_id).exists():
+        raise CardPaymentDeclined("Este cartão já foi removido.")
     payment.metadata = {**payment.metadata, "saved_card_pending": str(card.pk)}
     payment.save(update_fields=["metadata", "updated_at"])
     return True

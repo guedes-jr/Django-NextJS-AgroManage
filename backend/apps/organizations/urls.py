@@ -13,6 +13,7 @@ urlpatterns = [
     path("me/subscription/change-preview/", views.subscription_change_preview_view, name="subscription-change-preview"),
     path("me/subscription/change/", views.subscription_change_confirm_view, name="subscription-change-confirm"),
     path("me/subscription/cards/", card_views.subscription_cards, name="subscription-cards"),
+    path("me/subscription/cards/<uuid:card_id>/", card_views.subscription_remove_card, name="subscription-remove-card"),
     path("me/subscription/cards/<uuid:card_id>/default/", card_views.subscription_default_card, name="subscription-default-card"),
     path("me/invoices/<uuid:invoice_id>/saved-card/", card_views.invoice_saved_card_payment, name="invoice-saved-card-payment"),
     path("me/invoices/", views.my_invoices_view, name="my-invoices"),

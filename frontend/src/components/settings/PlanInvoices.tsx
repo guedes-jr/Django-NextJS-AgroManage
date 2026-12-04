@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CreditCard, History, Printer, QrCode, ReceiptText, RefreshCcw, Wallet } from "lucide-react";
 
@@ -28,6 +28,7 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
   const [attempt, setAttempt] = useState(0);
   const [choice, setChoice] = useState<{ id: string; method?: PaymentMethod } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const paymentPanel = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<{ text: string; ok: boolean }>();
 
@@ -72,6 +73,12 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
   const methodLabels = { pix: t("payment.pix"), boleto: t("payment.methodBoleto"), credit_card: t("payment.card") };
   const paymentMessage = invoice?.card_payment_pending ? t("cards.pending") : t("subscription.noOpenPayment");
 
+  const selectPayment = (id: string, method: PaymentMethod) => {
+    setChoice({ id, method });
+    paymentPanel.current?.focus({ preventScroll: true });
+    paymentPanel.current?.scrollIntoView({ block: "nearest" });
+  };
+
   return <div className="subscription-dashboard-grid">
     <section className="subscription-dashboard-card" aria-labelledby="plan-invoices-title">
       <header className="subscription-dashboard-heading">
@@ -88,13 +95,20 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
         {t("subscription.invoices.error")}<button type="button" className="btn btn-outline-secondary btn-sm" onClick={load}>{t("subscription.invoices.retry")}</button>
       </div>}
       {openInvoices.length > 0 && <div className="subscription-invoice-list" role="group" aria-label={t("subscription.openInvoices")}>
-        {openInvoices.map(row => <button type="button" key={row.id} className="subscription-invoice-row"
-          aria-pressed={invoice?.id === row.id} onClick={() => { if (invoice?.id !== row.id) setChoice({ id: row.id }); }}>
-          <time dateTime={row.due_date} className="subscription-date-chip">{month(row.due_date)}</time>
-          <span><strong>{t("payment.invoice", { number: row.number })}</strong><small>{t("payment.due", { date: date(row.due_date) })}</small></span>
-          <strong className="tabular-nums">{money(row.balance)}</strong>
-          <span className={`badge rounded-pill ${row.overdue || row.status === "overdue" ? "text-bg-danger" : "text-bg-warning"}`}>{t(stateKeys[row.overdue || row.status === "overdue" ? "overdue" : "open"])}</span>
-        </button>)}
+        {openInvoices.map(row => <div key={row.id} className="subscription-invoice-with-actions">
+          <button type="button" className="subscription-invoice-row"
+            aria-pressed={invoice?.id === row.id} onClick={() => { if (invoice?.id !== row.id) setChoice({ id: row.id }); }}>
+            <time dateTime={row.due_date} className="subscription-date-chip">{month(row.due_date)}</time>
+            <span><strong>{t("payment.invoice", { number: row.number })}</strong><small>{t("payment.due", { date: date(row.due_date) })}</small></span>
+            <strong className="tabular-nums">{money(row.balance)}</strong>
+            <span className={`badge rounded-pill ${row.overdue || row.status === "overdue" ? "text-bg-danger" : "text-bg-warning"}`}>{t(stateKeys[row.overdue || row.status === "overdue" ? "overdue" : "open"])}</span>
+          </button>
+          {!row.card_payment_pending && actions.length > 0 && <div className="subscription-row-actions" role="group" aria-label={t("payment.invoice", { number: row.number })}>
+            {actions.map(({ method, Icon }) => <button type="button" key={method} className="btn btn-outline-secondary subscription-row-pay"
+              title={methodLabels[method]} aria-label={`${methodLabels[method]} · ${row.number}`} aria-pressed={invoice?.id === row.id && selected === method}
+              aria-controls="subscription-payment-panel" onClick={() => selectPayment(row.id, method)}><Icon size={18} aria-hidden="true"/></button>)}
+          </div>}
+        </div>)}
       </div>}
       {state === "ready" && <>
         <h3 className="subscription-dashboard-subheading"><History size={17} aria-hidden="true"/>{t("subscription.paymentHistory")}</h3>
@@ -116,7 +130,7 @@ export function PlanInvoices({ methods, canManage, upcoming }: { methods?: Payme
       </>}
     </section>
 
-    <section className="subscription-dashboard-card subscription-payment-panel" aria-labelledby="subscription-pay-title">
+    <section id="subscription-payment-panel" ref={paymentPanel} tabIndex={-1} className="subscription-dashboard-card subscription-payment-panel" aria-labelledby="subscription-pay-title">
       <header className="subscription-payment-heading">
         <Wallet size={22} aria-hidden="true"/>
         <div><h2 id="subscription-pay-title">{t("subscription.payPanel")}</h2>

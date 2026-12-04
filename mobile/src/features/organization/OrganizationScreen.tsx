@@ -38,6 +38,7 @@ export function OrganizationScreen(){
  const dateLabel=(v:string)=>new Date(`${v}T12:00:00`).toLocaleDateString(language);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const subscriptionPosition=useRef(0);
+ const paymentPosition=useRef(0);
  const [editing,setEditing]=useState(false);const [form,setForm]=useState({name:'',email:'',phone:'',document:''});const [errors,setErrors]=useState<{name?:string;email?:string}>({});const [busy,setBusy]=useState(false);const [notice,setNotice]=useState<{text:string;ok:boolean}|null>(null);const [refreshing,setRefreshing]=useState(false);const [linkFailed,setLinkFailed]=useState(false);
  const o=q.data;const price=o?.subscription?.price??null;
  const primaryAddress=o?.addresses.find(address=>address.is_main===true)??o?.addresses[0];
@@ -165,20 +166,30 @@ export function OrganizationScreen(){
      {openInvoices.map(row=>{
       const status=invoiceState(row);
       const selected=selectedInvoice?.id===row.id;
-      return <Pressable key={row.id} accessibilityRole="button" accessibilityState={{selected}}
-        style={[billingStyles.invoiceRow,selected&&billingStyles.selectedInvoice]} onPress={()=>{if(!selected)setSelection({id:row.id});}}>
-       <View style={billingStyles.invoiceHeader}>
-        <View style={billingStyles.invoiceIdentity}>
-         <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
-         <Text style={type.meta}>{t.due} {dateLabel(row.due_date)}</Text>
+      return <View key={row.id} style={[billingStyles.invoiceRow,selected&&billingStyles.selectedInvoice]}>
+       <Pressable accessibilityRole="button" accessibilityState={{selected}}
+        onPress={()=>{if(!selected)setSelection({id:row.id});}}>
+        <View style={billingStyles.invoiceHeader}>
+         <View style={billingStyles.invoiceIdentity}>
+          <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
+          <Text style={type.meta}>{t.due} {dateLabel(row.due_date)}</Text>
+         </View>
+         <View style={billingStyles.amount}><Text style={[type.recordTitle,type.numeric]}>{money(row.balance)}</Text>
+          <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':'warning'}/></View>
         </View>
-        <View style={billingStyles.amount}><Text style={[type.recordTitle,type.numeric]}>{money(row.balance)}</Text>
-         <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':'warning'}/></View>
-       </View>
-      </Pressable>;
+       </Pressable>
+       {!row.card_payment_pending&&!!paymentActions.length&&<View style={billingStyles.actionRow}>
+        {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button"
+         accessibilityLabel={`${label} · ${row.number}`} accessibilityState={{selected:selected&&selectedMethod===method}}
+         onPress={()=>{setSelection({id:row.id,method});scroll.current?.scrollTo({y:paymentPosition.current,animated:true});}}
+         style={[billingStyles.action,selected&&selectedMethod===method&&billingStyles.actionSelected]}>
+          <HomeIcon name={icon} size={19} color={colors.primary}/>
+        </Pressable>)}
+       </View>}
+      </View>;
      })}
     </View>}
-    <View style={billingStyles.invoice}>
+    <View style={billingStyles.invoice} onLayout={event=>{paymentPosition.current=event.nativeEvent.layout.y;}}>
      <View style={billingStyles.paymentHeading}>
       <HomeIcon name="wallet" color={colors.surface} size={20}/>
       <View style={{flex:1}}>
