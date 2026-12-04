@@ -111,36 +111,12 @@
 }
 
 /* Subscription invoices and payment controls share the workspace palette. */
-.billing-invoice, .settings-section.billing-preference, .billing-history {
+.billing-history {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
 }
-.billing-invoice { overflow: hidden; }
-.billing-invoice-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--muted);
-}
-.billing-invoice-identity, .billing-invoice-balance {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-}
-.billing-invoice-balance strong {
-  color: var(--foreground);
-  font-size: 1.15rem;
-  letter-spacing: -0.02em;
-}
-.billing-invoice-body, .settings-section.billing-preference, .billing-history { padding: 12px 14px; }
-.billing-preference > .settings-section-header { margin-top: 0; }
 .billing-methods {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
@@ -164,7 +140,7 @@
   background: var(--secondary);
   color: var(--foreground);
 }
-.billing-method:focus-visible, .billing-gateway-link:focus-visible {
+.billing-method:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
@@ -187,14 +163,49 @@
   background: var(--muted);
 }
 .billing-pix-code { border-radius: 8px; background: white; padding: 6px; }
-.billing-gateway-link {
-  display: inline-flex;
-  align-items: center;
+.billing-invoice-actions {
+  display: flex;
+  justify-content: flex-end;
   gap: 6px;
-  min-height: 32px;
-  margin-top: 4px;
-  font-size: 0.85rem;
 }
+.billing-invoice-action.btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  padding: 4px;
+  color: var(--foreground);
+}
+.billing-invoice-action[aria-expanded="true"] {
+  border-color: var(--primary);
+  background: var(--secondary);
+}
+.billing-inline-payment { padding: 4px 0 8px; }
 @media (max-width: 991.98px) {
-  .billing-gateway-link { min-height: 44px; }
+  .billing-invoice-action.btn { min-width: 44px; }
+}
+
+.billing-invoice-compact { display: none; }
+@media (max-width: 767.98px) {
+  .billing-invoices-table .billing-invoice-wide { display: none; }
+  .billing-invoice-compact { display: block; }
+  .billing-invoices-table :is(th, td) { padding-inline: 6px; }
+  .billing-invoice-actions { flex-wrap: wrap; }
+}
+
+.saved-card-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(100%, 300px);
+  padding: 16px;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.saved-card-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
 }

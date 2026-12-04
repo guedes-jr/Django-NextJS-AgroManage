@@ -579,6 +579,7 @@ def my_invoices_view(request):
             "total": str(invoice.total), "amount_paid": str(invoice.amount_paid), "balance": str(max(open_balance, Decimal("0.00"))),
             "overdue": invoice.status in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} and open_balance > 0 and invoice.due_date < today,
             "paid_at": invoice.paid_at, "notes": invoice.notes,
+            "card_payment_pending": bool(meta.get("saved_card_pending")),
             "payment_url": meta.get("payment_url", ""), "pix_copy_paste": meta.get("pix_copy_paste", ""),
         })
     subscription = getattr(org, "subscription", None)

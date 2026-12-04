@@ -40,6 +40,7 @@ test('subscription payment settings respect enabled methods and preserve the pre
  }});
  assert.equal(org.subscription?.preferred_payment_method,'credit_card');
  assert.deepEqual(enabledPaymentMethods(org.subscription),['pix','credit_card']);
+ assert.deepEqual(enabledPaymentMethods({payment_methods:['boleto']}),['boleto']);
  assert.deepEqual(enabledPaymentMethods({payment_methods:[]}),[]);
 });
 
@@ -62,4 +63,23 @@ test('invoice actions request Pix, boleto, or the hosted card page for the selec
  assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'boleto')).digitable_line,'123456');
  assert.equal(safePaymentUrl((await api.invoicePayment(tokens,'pt-BR',id,'credit_card')).payment_url),'https://example.com/invoice');
  assert.equal(safePaymentUrl('http://example.com/invoice'),null);
+});
+
+test('saved card endpoints expose only masked metadata and submit the selected card id',async()=>{
+ const invoice='6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
+ const cardId='123e4567-e89b-42d3-a456-426614174000';
+ const card={id:cardId,last_four:'4242',brand:'VISA',is_default:true,last_used_at:null};
+ const adapter:AxiosAdapter=async config=>{
+  if(config.method==='get'){
+   assert.equal(config.url,'organizations/me/subscription/cards/');
+   return {config,data:{available:true,cards:[{...card,creditCardToken:'never-expose'}]},status:200,statusText:'OK',headers:{}};
+  }
+  assert.equal(config.url,`organizations/me/invoices/${invoice}/saved-card/`);
+  assert.deepEqual(JSON.parse(config.data),{card_id:cardId,expected_amount:"80.00"});
+  return {config,data:{status:'pending'},status:202,statusText:'Accepted',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ const tokens={access:'a',refresh:'r'};
+ assert.deepEqual(await api.savedCards(tokens,'pt-BR'),{available:true,cards:[card]});
+ assert.deepEqual(await api.payWithSavedCard(tokens,'pt-BR',invoice,cardId,'80.00'),{status:'pending'});
 });

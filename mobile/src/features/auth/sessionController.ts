@@ -1,3 +1,4 @@
+import type {CardRegistration} from '../billing/savedCardContracts';
 import type {PushRegistration} from '../notifications/pushContracts';
 import type {MilkClosingAction} from '../milk/closingContracts';
 import type {DairySaleCommand} from '../cattle/dairySales';
@@ -325,6 +326,22 @@ export class SessionController {
     const tokens=this.tokens;if(!tokens||this.state.status!=='signedIn')return;const epoch=this.epoch;
     try{const session=await this.validate(tokens);if(epoch===this.epoch&&this.state.status==='signedIn')this.set({status:'signedIn',session});}
     catch(error){if(authError(error).key==='expired'&&epoch===this.epoch)await this.signOut();}
+  }
+  savedCards(signal?:AbortSignal){
+   if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.savedCards(tokens,this.language,signal));
+  }
+  registerSavedCard(input:CardRegistration){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.registerSavedCard(tokens,this.language,input));
+  }
+  makeDefaultCard(id:string){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.makeDefaultCard(tokens,this.language,id));
+  }
+  payWithSavedCard(invoice:string,cardId:string,expectedAmount:string){
+   if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.payWithSavedCard(tokens,this.language,invoice,cardId,expectedAmount));
   }
   invoicePayment(invoice:string,method:PaymentMethod){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.invoicePayment(tokens,this.language,invoice,method));}
   saveProfileContacts(contacts: UserContact[]) {

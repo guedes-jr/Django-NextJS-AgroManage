@@ -1,6 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from . import views
+from . import card_views, views
 
 router = DefaultRouter()
 router.register(r"addresses", views.OrganizationAddressViewSet, basename="org-address")
@@ -12,6 +12,9 @@ urlpatterns = [
     path("segment-features/", views.segment_features_view, name="segment-features"),
     path("me/subscription/change-preview/", views.subscription_change_preview_view, name="subscription-change-preview"),
     path("me/subscription/change/", views.subscription_change_confirm_view, name="subscription-change-confirm"),
+    path("me/subscription/cards/", card_views.subscription_cards, name="subscription-cards"),
+    path("me/subscription/cards/<uuid:card_id>/default/", card_views.subscription_default_card, name="subscription-default-card"),
+    path("me/invoices/<uuid:invoice_id>/saved-card/", card_views.invoice_saved_card_payment, name="invoice-saved-card-payment"),
     path("me/invoices/", views.my_invoices_view, name="my-invoices"),
     path("me/invoices/<uuid:invoice_id>/payment/", views.my_invoice_payment_view, name="my-invoice-payment"),
     path("me/onboarding/", views.onboarding_state_view, name="onboarding-state"),

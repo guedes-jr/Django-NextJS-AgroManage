@@ -238,6 +238,7 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "common.exceptions.custom_exception_handler",
     "DEFAULT_THROTTLE_RATES": {
         "invoice_payment": "30/hour",
+        "saved_cards": "30/hour",
         "affiliate_tracking": env("AFFILIATE_TRACKING_RATE", default="60/min"),
         "subscription_quote": env("SUBSCRIPTION_QUOTE_RATE", default="20/hour"),
         "onboarding_preview": env("ONBOARDING_PREVIEW_RATE", default="120/hour"),
@@ -315,6 +316,7 @@ BILLING_AUTO_INVOICING_ENABLED = env.bool("BILLING_AUTO_INVOICING_ENABLED", defa
 BILLING_INVOICE_LEAD_DAYS = env.int("BILLING_INVOICE_LEAD_DAYS", default=7)
 BILLING_SUSPEND_AFTER_DAYS = env.int("BILLING_SUSPEND_AFTER_DAYS", default=15)
 # First choice when the customer has no preference; must be enabled in the gateway.
+BILLING_ASAAS_CARD_REGISTRATION_ENABLED = env.bool("BILLING_ASAAS_CARD_REGISTRATION_ENABLED", default=False)
 BILLING_DEFAULT_PAYMENT_METHOD = env("BILLING_DEFAULT_PAYMENT_METHOD", default="")
 # Meta Conversions API (apps/billing/meta_conversions.py): paid subscription invoices only. Off without both.
 META_PIXEL_ID = env("META_PIXEL_ID", default="")

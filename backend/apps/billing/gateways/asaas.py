@@ -17,8 +17,13 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from .base import BasePaymentGateway, GatewayChargeRequest, GatewayResult, PaymentGatewayError
+
+
+class CardPaymentDeclined(PaymentGatewayError):
+    pass
 
 
 class AsaasGateway(BasePaymentGateway):
@@ -41,6 +46,7 @@ class AsaasGateway(BasePaymentGateway):
     def base_url(self):
         return self.base_urls[self.configuration.environment]
 
+    @sensitive_variables("payload", "data", "request", "headers")
     def _urlopen(self, method, path, payload=None):
         data = json.dumps(payload).encode() if payload is not None else None
         headers = {
@@ -48,7 +54,7 @@ class AsaasGateway(BasePaymentGateway):
             "access_token": self.credentials["api_key"], "User-Agent": "AgroManage-Billing",
         }
         request = Request(f"{self.base_url}{path}", data=data, method=method, headers=headers)
-        with urlopen(request, timeout=30) as response:
+        with urlopen(request, timeout=65 if path.endswith("/payWithCreditCard") else 30) as response:
             content = response.read()
         return json.loads(content) if content else {}
 
@@ -151,6 +157,39 @@ class AsaasGateway(BasePaymentGateway):
         pix = self._request("GET", f"{path}/pixQrCode")
         return {"method": method, "pix_copy_paste": pix.get("payload", ""), "pix_qr_image": pix.get("encodedImage", ""),
                 "expires_at": pix.get("expirationDate", ""), "payment_url": body.get("invoiceUrl", "")}
+
+    @sensitive_variables("payload")
+    def _card_request(self, path, payload):
+        self.validate_configuration()
+        try:
+            return self._urlopen("POST", path, payload)
+        except HTTPError as exc:
+            if exc.code in {400, 401, 403, 404, 422}:
+                raise CardPaymentDeclined("O Asaas recusou a operação. Confira os dados ou use outro cartão.") from None
+            raise PaymentGatewayError("O Asaas não confirmou a operação.") from None
+        except (URLError, OSError, ValueError):
+            raise PaymentGatewayError("O Asaas não confirmou a operação.") from None
+
+    @sensitive_variables("data")
+    def tokenize_card(self, customer_id, data, remote_ip):
+        return self._card_request("/creditCard/tokenizeCreditCard", {
+            "customer": customer_id, "remoteIp": remote_ip,
+            "creditCard": {
+                "holderName": data["name"], "number": data["number"], "ccv": data["cvv"],
+                "expiryMonth": f"{data['expiry_month']:02d}", "expiryYear": str(data["expiry_year"]),
+            },
+            "creditCardHolderInfo": {
+                "name": data["name"], "email": data["email"], "cpfCnpj": data["document"],
+                "postalCode": data["postal_code"], "addressNumber": data["address_number"],
+                "phone": data["phone"],
+            },
+        })
+
+    def pay_with_token(self, external_id, token):
+        body = self._card_request(f"/payments/{quote(external_id)}/payWithCreditCard", {"creditCardToken": token})
+        if body.get("id") != external_id or not body.get("status"):
+            raise PaymentGatewayError("O Asaas não confirmou o pagamento.")
+        return GatewayResult(external_id=external_id, status=self._status(body["status"]))
 
     def parse_webhook(self, payload: bytes, headers: dict[str, str]) -> GatewayResult:
         expected = self.credentials.get("webhook_token", "")

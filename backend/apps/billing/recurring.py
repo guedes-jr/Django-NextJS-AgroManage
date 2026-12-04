@@ -262,7 +262,13 @@ def apply_gateway_status(provider, external_id, status, *, paid_at=None):
             payment.save(update_fields=["status", "failure_message", "updated_at"])
             return payment
         payment.status, payment.paid_at = Payment.Status.SUCCEEDED, paid_at or timezone.now()
-        payment.save(update_fields=["status", "paid_at", "updated_at"])
+        saved_card_id = payment.metadata.pop("saved_card_pending", None)
+        if saved_card_id:
+            from .models import SavedPaymentCard
+
+            payment.payment_method = "credit_card"
+            SavedPaymentCard.objects.filter(pk=saved_card_id, organization_id=payment.organization_id).update(last_used_at=payment.paid_at)
+        payment.save(update_fields=["status", "paid_at", "payment_method", "metadata", "updated_at"])
         settle_invoice(invoice, payment)
     elif status == "refunded" and payment.status == Payment.Status.SUCCEEDED:
         from .services import refund_manual_payment
@@ -337,6 +343,8 @@ def payment_options(invoice, method):
     payment = charge_invoice(invoice)
     if payment is None:
         raise PaymentGatewayError("Pagamento online indisponível no momento. Fale com o suporte.")
+    if payment.metadata.get("saved_card_pending"):
+        raise PaymentGatewayError("A confirmação do pagamento com cartão está pendente. Consulte a fatura antes de pagar novamente.")
     configuration = PaymentGatewayConfiguration.objects.filter(provider=payment.provider, is_enabled=True).first()
     if configuration is None:
         raise PaymentGatewayError("Pagamento online indisponível no momento. Fale com o suporte.")

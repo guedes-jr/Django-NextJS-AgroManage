@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/Toast";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
 import { apiClient } from "@/services/api";
 import { memberError } from "@/services/memberService";
-import { SubscriptionPaymentPreference } from "./SubscriptionPaymentPreference";
+import Link from "next/link";
 import type { PaymentMethod } from "@/services/onboarding";
 import { PlanInvoices } from "@/components/settings/PlanInvoices";
 
@@ -20,10 +20,9 @@ export type PriceBreakdown = {
 };
 type Usage = { label: string; used: string; limit: string; percent: number | null }[];
 
-export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage, usage, onChangeSegments, changing, onPriceChange, subscription, canPay, onPaymentMethodChange }: {
-  subscription?: { status: string; preferred_payment_method?: PaymentMethod | ""; payment_methods?: PaymentMethod[] } | null;
+export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage, usage, onChangeSegments, changing, onPriceChange, subscription, canPay }: {
+  subscription?: { status: string; payment_methods?: PaymentMethod[] } | null;
   canPay: boolean;
-  onPaymentMethodChange: (method: PaymentMethod) => void;
   price: PriceBreakdown | null | undefined;
   statusLabel: string;
   billingCycle: string | undefined;
@@ -55,18 +54,11 @@ export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage,
   };
 
   return <div className="d-flex flex-column gap-4">
-    {canPay && <PlanInvoices methods={subscription?.payment_methods}/>}
-    {canPay && subscription && <SubscriptionPaymentPreference
-      saved={subscription.preferred_payment_method}
-      enabled={subscription.payment_methods}
-      trial={subscription.status === "trialing"}
-      canManage={canManage}
-      onSave={onPaymentMethodChange}
-    />}
+    {canPay && <PlanInvoices methods={subscription?.payment_methods} canManage={canManage}/>}
     <section className="settings-section">
       <header className="settings-section-header">
         <div><h2>{t("subscription.breakdown")}</h2></div>
-        <div className="settings-section-actions">{canManage && <button type="button" className="btn btn-outline-secondary btn-sm" onClick={onChangeSegments} disabled={changing}>{changing ? t("settings.subscription.loading") : t("subscription.change")}</button>}</div>
+        <div className="settings-section-actions">{canManage && subscription?.status === "trialing" && <Link className="btn btn-primary btn-sm" href="/home/assinar">{t("subscribe.confirmNow")}</Link>}{canManage && <button type="button" className="btn btn-outline-secondary btn-sm" onClick={onChangeSegments} disabled={changing}>{changing ? t("settings.subscription.loading") : t("subscription.change")}</button>}</div>
       </header>
       <div className="subscription-summary">
         <div><span>{t("subscription.monthly")}</span><strong className="tabular-nums">{price ? money(price.total) : "—"}</strong>

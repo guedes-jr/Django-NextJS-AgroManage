@@ -1,5 +1,5 @@
 import {useCallback,useState} from 'react';
-import {Linking,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Linking,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {useFocusEffect,useRouter} from 'expo-router';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {isAxiosError} from 'axios';
@@ -12,12 +12,14 @@ import {parseApiUrl} from '../../config/environment';
 import {colors,radius,space,type} from '../../theme/tokens';
 import {ActionGroup,ActionRow,DetailHeader,EmptyState,ErrorState,IconTile,InfoList,MetricGrid,Notice,SectionLabel,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
 import {canReadTeam} from '../team/contracts';
-import {addressLine,canEditOrganization,canReadOrganization,enabledPaymentMethods,invoiceState,safePaymentUrl,type InvoiceState,couponSchema,priceDiscounts} from './contracts';
+import {addressLine,canEditOrganization,canReadOrganization,enabledPaymentMethods,invoiceState,type InvoiceState,type PaymentMethod,couponSchema,priceDiscounts} from './contracts';
 import {organizationMessages} from './messages';
 import {canManageBackup} from '../backup/contracts';
 import {backupMessages} from '../backup/messages';
 import {InvoicePaymentOptions} from '../billing/InvoicePaymentOptions';
-import {SubscriptionPaymentPreference} from '../billing/SubscriptionPaymentPreference';
+import {SavedCardPayment} from '../billing/SavedCardPayment';
+import {savedCardMessages} from '../billing/savedCardMessages';
+import {onboardingMessages} from '../onboarding/messages';
 import {billingMessages} from '../billing/messages';
 
 async function openWeb(){const site=parseApiUrl(process.env.EXPO_PUBLIC_SITE_URL??'https://fazendamais.com',__DEV__);if(!site)throw Error('site');await Linking.openURL(new URL('/home/settings',site).href);}
@@ -28,16 +30,19 @@ export function OrganizationScreen(){
  const q=useQuery({queryKey:['organization-settings'],enabled:allowed,queryFn:({signal})=>controller.myOrganization(signal)});
  const inv=useQuery({queryKey:['plan-invoices'],enabled:allowed,queryFn:({signal})=>controller.planInvoices(signal)});
  const {refetch}=q;const refetchInvoices=inv.refetch;useFocusEffect(useCallback(()=>{if(allowed){void refetch();void refetchInvoices();}},[allowed,refetch,refetchInvoices]));
- const [payFailed,setPayFailed]=useState(false);
+ const [selection,setSelection]=useState<{id:string;method:PaymentMethod}|null>(null);
  const stateLabel:Record<InvoiceState,string>={open:t.openLabel,overdue:t.overdueLabel,paid:t.paidLabel,void:t.voidLabel};
  const dateLabel=(v:string)=>new Date(`${v}T12:00:00`).toLocaleDateString(language);
- const pay=async(url:string)=>{const safe=safePaymentUrl(url);setPayFailed(false);try{if(!safe)throw Error('url');await Linking.openURL(safe);}catch{setPayFailed(true);}};
  const [editing,setEditing]=useState(false);const [form,setForm]=useState({name:'',email:'',phone:''});const [errors,setErrors]=useState<{name?:string;email?:string}>({});const [busy,setBusy]=useState(false);const [notice,setNotice]=useState<{text:string;ok:boolean}|null>(null);const [refreshing,setRefreshing]=useState(false);const [linkFailed,setLinkFailed]=useState(false);
  const o=q.data;const price=o?.subscription?.price??null;
  const openInvoices=inv.data?.results.filter(row=>(row.status==='open'||row.status==='overdue')&&Number(row.balance)>0)??[];
- const history=inv.data?.results.filter(row=>!openInvoices.includes(row))??[];
- const offered=enabledPaymentMethods(o?.subscription);
+ const offered=o?.subscription?.payment_methods?enabledPaymentMethods(o.subscription):[];
  const payment=billingMessages[language];
+ const paymentActions=([
+  {method:'pix',icon:'qr',label:payment.generatePix},
+  {method:'boleto',icon:'printer',label:payment.openBoleto},
+  {method:'credit_card',icon:'card',label:payment.card},
+ ] as const).filter(({method})=>offered.includes(method));
  const [paymentCheck,setPaymentCheck]=useState<{message:string;paid:boolean}|null>(null);
  const checkPayment=async()=>{
   setPaymentCheck(null);
@@ -71,39 +76,45 @@ export function OrganizationScreen(){
     <AgendaButton label={t.cancel} disabled={busy} onPress={()=>{setEditing(false);setErrors({});}}/>
    </>:<InfoList rows={[[t.email,o.email||t.none],[t.phone,o.phone||t.none],[t.language,o.language]]}/>}
    <SectionLabel title={t.invoices}/>
+   {editable&&offered.includes('credit_card')&&<AgendaButton label={savedCardMessages[language].manage} onPress={()=>router.push('/organization-cards')}/>}
    {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
    {inv.data?.subscription_status==='suspended'?<Notice tone="danger" text={t.suspended}/>:inv.data?.subscription_status==='past_due'?<Notice tone="warning" text={t.pastDue}/>:null}
    {inv.isPending?<SkeletonList rows={2}/>:inv.isError&&!inv.data?<ErrorState message={t.invoicesError} language={language} onRetry={()=>void inv.refetch()}/>:!inv.data?.results.length?<Notice tone="neutral" text={t.noInvoices}/>:<>
-    {openInvoices.map(row=>{
-     const status=invoiceState(row);
-     return <View key={row.id} style={billingStyles.invoice}>
-      <View style={billingStyles.invoiceHeader}>
-       <View style={billingStyles.invoiceIdentity}>
-        <IconTile tone="brand"><HomeIcon name="wallet" size={18} color={colors.primary}/></IconTile>
-        <View style={billingStyles.invoiceText}>
+    <View style={billingStyles.invoice}>
+     {inv.data.results.map(row=>{
+      const status=invoiceState(row);
+      const payable=openInvoices.includes(row);
+      const selected=payable&&!row.card_payment_pending&&selection?.id===row.id&&offered.includes(selection.method)?selection.method:null;
+      return <View key={row.id} style={billingStyles.invoiceRow}>
+       <View style={billingStyles.invoiceHeader}>
+        <View style={billingStyles.invoiceIdentity}>
          <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
          <Text style={type.meta}>{t.due} {dateLabel(row.due_date)}</Text>
+         <Text style={[type.recordTitle,type.numeric]}>{money(payable?row.balance:row.total)}</Text>
+         <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':status==='paid'?'success':status==='open'?'warning':'neutral'}/>
         </View>
+        {payable&&!row.card_payment_pending&&<View style={billingStyles.actions}>
+         <Text style={type.meta}>{payment.column}</Text>
+         <View style={billingStyles.actionRow}>
+          {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button"
+            accessibilityLabel={`${label} · ${row.number}`} accessibilityState={{expanded:selected===method}}
+            onPress={()=>setSelection(selected===method?null:{id:row.id,method})}
+            style={({pressed})=>[billingStyles.action,selected===method&&billingStyles.actionSelected,pressed&&{opacity:0.7}]}>
+             <HomeIcon name={icon} size={19} color={colors.primary}/>
+           </Pressable>)}
+         </View>
+         {!paymentActions.length&&<Text style={type.caption}>{payment.noMethods}</Text>}
+        </View>}
        </View>
-       <View style={billingStyles.invoiceBalance}>
-        <StatusPill label={stateLabel[status]} tone={status==='overdue'?'danger':'warning'}/>
-        <Text style={[type.sectionTitle,type.numeric]}>{money(row.balance)}</Text>
-       </View>
-      </View>
-      <View style={billingStyles.invoiceBody}>
-       <InvoicePaymentOptions invoiceId={row.id} offered={offered}/>
-       {!!safePaymentUrl(row.payment_url)&&<AgendaButton label={payment.openGatewayInvoice} onPress={()=>void pay(row.payment_url)}/>}
-      </View>
-     </View>;
-    })}
+       {row.card_payment_pending&&<Notice tone="info" text={savedCardMessages[language].pending}/>}
+       {selected==='credit_card'?<SavedCardPayment key={row.id} invoiceId={row.id} amount={money(row.balance)} expectedAmount={row.balance} canManage={editable} onPaid={()=>void checkPayment()}/>:
+        !!selected&&<InvoicePaymentOptions key={`${row.id}:${selected}`} invoiceId={row.id} offered={offered} singleMethod={selected}/>}
+      </View>;
+     })}
+    </View>
     {!!openInvoices.length&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
-    {payFailed&&<Notice tone="danger" text={t.payFailed}/>}
-    {!!history.length&&<><SectionLabel title={payment.invoiceHistory}/><InfoList rows={history.slice(0,6).map(row=>[`${t.due} ${dateLabel(row.due_date)} · ${row.number}`,`${money(row.total)} · ${stateLabel[invoiceState(row)]}`] as [string,string])}/></>}
    </>}
-   {o.subscription&&<SubscriptionPaymentPreference subscription={o.subscription} editable={editable} onSave={method=>{
-    client.setQueryData<typeof o>(['organization-settings'],current=>current?.subscription?{...current,subscription:{...current.subscription,preferred_payment_method:method}}:current);
-    void client.invalidateQueries({queryKey:['organization-settings']});
-   }}/>}
+   {editable&&o.subscription?.status==='trialing'&&<AgendaButton variant="primary" label={onboardingMessages[language].subscribeNow} onPress={()=>router.push('/subscribe')}/>}
    <SectionLabel title={t.segments}/>
    {price?.lines.length?<>
     <InfoList rows={[...price.lines.map(line=>[[line.name,line.tier_label].filter(Boolean).join(' · ')||'—',line.on_request?t.quote:`${money(line.total)}${t.perMonth}`] as [string,string]),
@@ -130,9 +141,11 @@ export function OrganizationScreen(){
 
 const billingStyles=StyleSheet.create({
  invoice:{borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.lg,backgroundColor:colors.surface,overflow:'hidden'},
- invoiceHeader:{padding:space.md,gap:space.sm,backgroundColor:colors.soft,borderBottomWidth:1,borderColor:colors.borderSoft},
- invoiceIdentity:{flexDirection:'row',alignItems:'center',gap:space.sm},
- invoiceText:{flex:1},
- invoiceBalance:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:space.sm},
- invoiceBody:{padding:space.md,gap:space.sm},
+ invoiceRow:{padding:space.md,gap:space.sm,borderBottomWidth:1,borderColor:colors.borderSoft},
+ invoiceHeader:{flexDirection:'row',flexWrap:'wrap',alignItems:'flex-start',justifyContent:'space-between',gap:space.sm},
+ invoiceIdentity:{flexGrow:1,flexShrink:1,flexBasis:120,alignItems:'flex-start',gap:space.xs},
+ actions:{alignItems:'flex-end',gap:space.xs,maxWidth:'100%'},
+ actionRow:{flexDirection:'row',flexWrap:'wrap',justifyContent:'flex-end',gap:space.xs},
+ action:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',borderRadius:radius.sm,borderWidth:1,borderColor:colors.inputBorder,backgroundColor:colors.surface},
+ actionSelected:{borderColor:colors.primary,backgroundColor:colors.primarySoft},
 });

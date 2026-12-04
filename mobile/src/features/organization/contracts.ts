@@ -31,7 +31,7 @@ export function priceDiscounts(price:Price,subscriptionLabel:string){
 export type Organization=z.infer<typeof organizationSchema>;
 /** Plan invoices (GET organizations/me/invoices/): admin and manager, same as the web Plan panel. */
 export const planInvoicesSchema=z.object({subscription_status:s,results:z.array(z.object({
- id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),notes:z.string().optional().default(''),
+ id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),card_payment_pending:z.boolean().optional(),notes:z.string().optional().default(''),
 }).passthrough())});
 export type PlanInvoices=z.infer<typeof planInvoicesSchema>;
 /** Methods enabled in the organization's gateway (``subscription.payment_methods``); all when the API does not send them. */
