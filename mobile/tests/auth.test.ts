@@ -16,6 +16,7 @@ function fixture(overrides: Partial<AuthApi> = {}) {
   let saved: Tokens | null = null;
   let revokeCount = 0;
   const api: AuthApi = {
+    memberActivity:async()=>[],
     savedCards:async()=>({available:false,cards:[]}),
     registerSavedCard:async()=>{throw Error('unused');},
     makeDefaultCard:async()=>{throw Error('unused');},

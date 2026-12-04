@@ -146,7 +146,7 @@ def organization_payment_gateway(request, organization_id):
             subscription.payment_reminder_days = days
             subscription.save(update_fields=["payment_reminder_enabled", "payment_reminder_days", "updated_at"])
             record_platform_action(request=request, action="billing.invoice_reminder_changed", organization=subscription.organization,
-                                   object_type="Subscription", object_id=subscription.pk, description="Aviso de cobrança por e-mail atualizado.",
+                                   object_type="Subscription", object_id=subscription.pk, description="Aviso de cobrança atualizado.",
                                    extra_data={"enabled": subscription.payment_reminder_enabled, "days": days})
         if "payment_gateway" in request.data:
             gateway = request.data.get("payment_gateway") or None

@@ -13,6 +13,7 @@ import styles from "./notifications.module.css";
 const typeMeta: Record<string, { label: TranslationKey; icon: typeof Bell }> = {
   system: { label: "notifications.category.system", icon: Bell },
   animal_cycle: { label: "notifications.category.animalCycle", icon: Beef },
+  billing: { label: "notifications.category.billing", icon: Receipt },
   overdue_payment: { label: "notifications.category.overduePayment", icon: Receipt },
   marketing: { label: "notifications.category.marketing", icon: Bell },
   stock: { label: "notifications.category.stock", icon: Package },

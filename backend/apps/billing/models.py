@@ -263,7 +263,7 @@ class Subscription(BaseModel):
     )
     # E-mail reminder before the due date; configured only by the platform team.
     payment_reminder_enabled = models.BooleanField(default=True)
-    payment_reminder_days = models.PositiveSmallIntegerField(default=5)
+    payment_reminder_days = models.PositiveSmallIntegerField(default=3)
     # Optional "configure organization" step after the first access, shown only to its founder.
     setup_owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     setup_state = models.CharField(max_length=10, blank=True, choices=[("pending", "Pendente"), ("done", "Concluída"), ("later", "Adiada")])

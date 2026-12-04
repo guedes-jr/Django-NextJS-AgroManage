@@ -24,7 +24,7 @@ class CategoryPolicySerializer(serializers.ModelSerializer):
         read_only_fields = ("category", "label", "updated_at")
 
     def validate(self, attrs):
-        if attrs.get("whatsapp_enabled") and self.instance.category not in (NotificationCategory.AGENDA, NotificationCategory.SYSTEM, NotificationCategory.ANIMAL_CYCLE, NotificationCategory.ANIMAL, NotificationCategory.STOCK, NotificationCategory.MARKETING):
+        if attrs.get("whatsapp_enabled") and self.instance.category not in (NotificationCategory.AGENDA, NotificationCategory.SYSTEM, NotificationCategory.ANIMAL_CYCLE, NotificationCategory.ANIMAL, NotificationCategory.STOCK, NotificationCategory.MARKETING, NotificationCategory.BILLING):
             raise serializers.ValidationError({"whatsapp_enabled": "O WhatsApp está disponível para comunicados, alertas operacionais e campanhas com adesão."})
         if attrs.get("telegram_enabled") and self.instance.category != NotificationCategory.ANIMAL_CYCLE:
             raise serializers.ValidationError({"telegram_enabled": "O Telegram está disponível para a categoria de ciclos dos animais."})
@@ -41,7 +41,7 @@ def notification_categories(request):
     policies = {row.category: row for row in NotificationCategoryPolicy.objects.all()}
     results = []
     for category, label in NotificationCategory.choices:
-        policy = policies.get(category) or NotificationCategoryPolicy(category=category, enabled=category != "marketing", whatsapp_enabled=category in ("agenda", "animal_cycle", "animal", "stock"))
+        policy = policies.get(category) or NotificationCategoryPolicy(category=category, enabled=category != "marketing", whatsapp_enabled=category in ("agenda", "animal_cycle", "animal", "stock", "billing"))
         results.append({**CategoryPolicySerializer(policy).data, "count": counts.get(category, 0)})
     return Response({"results": results})
 
@@ -52,7 +52,7 @@ def notification_category_detail(request, category):
     if category not in NotificationCategory.values:
         return Response({"detail": "Categoria não encontrada."}, status=404)
     with transaction.atomic():
-        policy, _ = NotificationCategoryPolicy.objects.get_or_create(category=category, defaults={"enabled": category != "marketing", "whatsapp_enabled": category in ("agenda", "animal_cycle", "animal", "stock")})
+        policy, _ = NotificationCategoryPolicy.objects.get_or_create(category=category, defaults={"enabled": category != "marketing", "whatsapp_enabled": category in ("agenda", "animal_cycle", "animal", "stock", "billing")})
         policy = NotificationCategoryPolicy.objects.select_for_update().get(pk=policy.pk)
         serializer = CategoryPolicySerializer(policy, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)

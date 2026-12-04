@@ -2,7 +2,7 @@
 
 import "@/app/home/settings/settings.css";
 import { FormEvent, useId, useState } from "react";
-import { CalendarDays, CircleAlert, CircleCheck, CircleDollarSign, Headphones, Search, Tag } from "lucide-react";
+import { ArrowRight, CalendarDays, CircleAlert, CircleCheck, CircleDollarSign, Headphones, Search, Tag } from "lucide-react";
 
 import { useToast } from "@/components/ui/Toast";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
@@ -97,9 +97,16 @@ export function SubscriptionPanel({ price, billingCycle, canManage, usage, onCha
       </div>}
     </div>;
 
-  return <div className="d-flex flex-column gap-4">
-    <section className="subscription-overview" aria-label={t("subscribe.summary")}>
-      <div className="subscription-overview-item">
+  const support = <section className="subscription-dashboard-card subscription-support-card">
+    <div className="subscription-dashboard-heading"><Headphones size={24} aria-hidden="true"/><h2>{t("subscription.billingSupport")}</h2></div>
+    <Link className="btn btn-light btn-sm align-self-start d-inline-flex align-items-center gap-2" href="/home/suporte">
+      {t("subscription.billingHelp")}<ArrowRight size={15} aria-hidden="true"/>
+    </Link>
+  </section>;
+
+  return <div className="subscription-tab-content">
+    <section className="subscription-overview subscription-plan-summary" aria-label={t("subscribe.summary")}>
+      <div className="subscription-overview-item" data-active={subscription?.status === "active"}>
         <StatusIcon size={23} aria-hidden="true"/>
         <div><span>{t("subscription.status")}</span><strong>{statusLabel}</strong></div>
       </div>
@@ -116,11 +123,10 @@ export function SubscriptionPanel({ price, billingCycle, canManage, usage, onCha
         {canManage && <button type="button" className="btn btn-outline-secondary btn-sm" onClick={onChangeSegments} disabled={changing}>{changing ? t("settings.subscription.loading") : t("subscription.change")}</button>}
       </div>
     </section>
-    {canPay ? <PlanInvoices methods={subscription?.payment_methods} canManage={canManage} upcoming={upcoming}/> : upcoming}
-    <div className="subscription-overview justify-content-between">
-      <div className="subscription-overview-item"><Headphones size={22} aria-hidden="true"/><div><strong>{t("subscription.billingSupport")}</strong></div></div>
-      <Link className="btn btn-outline-secondary btn-sm" href="/home/suporte">{t("subscription.billingHelp")}</Link>
-    </div>
+    {canPay ? <PlanInvoices methods={subscription?.payment_methods} canManage={canManage} upcoming={upcoming} support={support}/> : <div className="subscription-dashboard-grid">
+      <div className="subscription-dashboard-card">{upcoming}</div>
+      {support}
+    </div>}
     <section className="settings-section">
       <header className="settings-section-header"><div><h2>{t("subscription.discounts")}</h2></div></header>
       {discounts.length ? <ul className="discount-list">{discounts.map(row => <li key={`${row.id}-${row.scope}`}><Tag size={15} aria-hidden="true"/><span><strong>{row.description}</strong><small>{row.scope}</small></span><span className="tabular-nums">− {money(row.amount)}</span></li>)}</ul>

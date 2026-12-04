@@ -769,14 +769,14 @@ export default function SettingsPage() {
       </div>
 
       <div className="settings-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
-        {currentTab && <header className={`settings-tab-heading ${activeTab === "organization" ? "settings-tab-heading-rural" : ""}`}>
+        {currentTab && <header className={`settings-tab-heading ${activeTab === "organization" || activeTab === "members" || activeTab === "subscription" ? "settings-tab-heading-rural" : ""}`}>
           <span className="settings-tab-heading-icon"><currentTab.icon size={25} aria-hidden="true"/></span>
           <div className="settings-tab-heading-copy">
             <h2>{activeTab === "organization" && org?.name ? org.name : currentTab.label}</h2>
             <p>{t(currentTab.description)}</p>
           </div>
         </header>}
-        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" ? "settings-panel-flush" : ""}`}>
+        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" || activeTab === "members" ? "settings-panel-flush" : ""}`}>
             {loading ? (
               <div className="d-flex align-items-center justify-content-center py-5">
                 <Loader2 className="animate-spin text-primary" size={32} />

@@ -2,27 +2,38 @@
 
 import "@/app/home/settings/settings.css";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, CalendarDays, CreditCard, Download, Headphones, History, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Wifi, CreditCard, Download, Headphones, History, Plus, ShieldCheck, Trash2, Wallet } from "lucide-react";
 import { useOrganizationAccess } from "@/components/auth/OrganizationAccessContext";
 import { useOrganizationLocale, type TranslationKey } from "@/lib/locale";
+import { SavedCardPreview } from "./SavedCardPreview";
 import { apiMessage } from "@/services/onboarding";
 import { getPlanInvoices, type PlanInvoice } from "@/services/subscriptionBilling";
 import { cardLabel, getSavedCards, makeDefaultCard, registerSavedCard, removeSavedCard, type CardRegistration, type SavedCard } from "@/services/savedCards";
 
 const fields = [
-  { name: "number", label: "cards.number", autocomplete: "cc-number", length: 19, numeric: true },
+  { name: "number", pattern: "[0-9]{13,19}", label: "cards.number", autocomplete: "cc-number", length: 19, numeric: true },
   { name: "name", label: "cards.name", autocomplete: "cc-name", length: 100 },
-  { name: "expiry_month", label: "cards.month", autocomplete: "cc-exp-month", length: 2, numeric: true },
-  { name: "expiry_year", label: "cards.year", autocomplete: "cc-exp-year", length: 4, numeric: true },
-  { name: "cvv", label: "cards.cvv", autocomplete: "cc-csc", length: 4, numeric: true },
-  { name: "document", label: "cards.document", length: 14, numeric: true },
+  { name: "expiry_month", pattern: "0?[1-9]|1[0-2]", label: "cards.month", autocomplete: "cc-exp-month", length: 2, numeric: true },
+  { name: "expiry_year", pattern: "20[0-9]{2}", label: "cards.year", autocomplete: "cc-exp-year", length: 4, numeric: true },
+  { name: "cvv", pattern: "[0-9]{3,4}", label: "cards.cvv", autocomplete: "cc-csc", length: 4, numeric: true },
+  { name: "document", pattern: "[0-9]{11}|[0-9]{14}", label: "cards.document", length: 14, numeric: true },
   { name: "email", label: "cards.email", autocomplete: "email", length: 254 },
-  { name: "postal_code", label: "cards.postal", autocomplete: "postal-code", length: 8, numeric: true },
+  { name: "postal_code", pattern: "[0-9]{8}", label: "cards.postal", autocomplete: "postal-code", length: 8, numeric: true },
   { name: "address_number", label: "cards.addressNumber", length: 20 },
-  { name: "phone", label: "cards.phone", autocomplete: "tel-national", length: 11, numeric: true },
-] as const satisfies ReadonlyArray<{ name: keyof CardRegistration; label: TranslationKey; autocomplete?: string; length: number; numeric?: boolean }>;
+  { name: "phone", pattern: "[0-9]{10,11}", label: "cards.phone", autocomplete: "tel-national", length: 11, numeric: true },
+] as const satisfies ReadonlyArray<{ name: keyof CardRegistration; label: TranslationKey; autocomplete?: string; length: number; numeric?: boolean; pattern?: string }>;
+
+const steps = [
+  { label: "cards.stepCard", fields: fields.slice(0, 4) },
+  { label: "cards.stepSecurity", fields: fields.slice(4, 5) },
+  { label: "cards.stepBilling", fields: fields.slice(5) },
+] as const;
+const emptyCard: CardRegistration = {
+  number: "", name: "", expiry_month: "", expiry_year: "", cvv: "",
+  document: "", email: "", postal_code: "", address_number: "", phone: "",
+};
 
 export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
   const access = useOrganizationAccess();
@@ -37,8 +48,22 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean }>();
-  const [lastFour, setLastFour] = useState("");
-  const [cvvFocused, setCvvFocused] = useState(false);
+  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState(emptyCard);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const moveFocus = useRef(false);
+  const saving = useRef(false);
+  const onBackFace = step === 1;
+  const currentStep = steps[step];
+  const lastStep = step === steps.length - 1;
+  const maskedNumber = `•••• •••• •••• ${draft.number.length >= 13 ? draft.number.slice(-4) : "••••"}`;
+
+  useEffect(() => {
+    if (showForm && moveFocus.current) {
+      stepHeading.current?.focus();
+      moveFocus.current = false;
+    }
+  }, [showForm, step]);
   const back = `/home/settings?tab=subscription${invoiceId ? `&cardInvoice=${encodeURIComponent(invoiceId)}` : ""}`;
   const allowed = access?.role === "admin";
   const primary = cards.find(card => card.is_default) ?? cards[0];
@@ -68,24 +93,34 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
     return () => { active = false; };
   }, [allowed, attempt]);
 
+  const goToStep = (next: number) => {
+    moveFocus.current = next !== step;
+    setStep(next);
+  };
+
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    const input = Object.fromEntries(fields.map(field => [field.name, String(values.get(field.name) || "").trim()])) as CardRegistration;
+    if (busy || saving.current) return;
+    if (!lastStep) {
+      goToStep(step + 1);
+      return;
+    }
+    const input = { ...draft, name: draft.name.trim(), address_number: draft.address_number.trim(), email: draft.email.trim() };
+    saving.current = true;
     setBusy(true);
     setMessage(undefined);
     try {
       const card = await registerSavedCard(input);
       setCards(items => [...items.filter(item => item.id !== card.id), card]);
+      setDraft(emptyCard);
       setMessage({ text: t("cards.saved"), ok: true });
       setShowForm(false);
     } catch (error) {
+      setDraft(previous => ({ ...previous, number: "", cvv: "" }));
+      goToStep(0);
       setMessage({ text: apiMessage(error) || t("cards.saveError"), ok: false });
     } finally {
-      form.reset();
-      setLastFour("");
-      setCvvFocused(false);
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -104,9 +139,12 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
   };
 
   const toggleForm = () => {
-    setLastFour("");
-    setCvvFocused(false);
-    setShowForm(value => !value);
+    if (busy) return;
+    setDraft(emptyCard);
+    setStep(0);
+    setMessage(undefined);
+    moveFocus.current = !showForm;
+    setShowForm(!showForm);
   };
 
   const remove = async (card: SavedCard) => {
@@ -155,48 +193,80 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
           {allowed && available === undefined && !loadFailed && <p role="status">{t("payment.loadingOption")}</p>}
           {allowed && available === false && <p className="settings-note">{t("cards.unavailable")}</p>}
           {allowed && available && (primary ? <div className="card-dashboard-primary">
-            <div className="saved-card-preview card-dashboard-preview">
-              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <strong>Fazenda Mais</strong>
-                {primary.is_default && <span className="badge text-bg-success">{t("cards.default")}</span>}
-              </div>
-              <CreditCard size={25} aria-hidden="true"/>
-              <strong className="card-dashboard-number">•••• •••• •••• {primary.last_four}</strong>
-              {primary.brand && <span>{primary.brand}</span>}
-            </div>
+            <SavedCardPreview card={primary}/>
             <div className="card-dashboard-primary-data">
               <strong>{cardLabel(primary)}</strong>
               {primary.last_used_at && <span><CalendarDays size={16} aria-hidden="true"/> {t("cards.lastUsed", { date: date(primary.last_used_at) })}</span>}
-              <button type="button" className="btn btn-outline-secondary btn-sm align-self-start" onClick={toggleForm} aria-expanded={showForm}>
+              <button type="button" className="btn btn-outline-secondary btn-sm align-self-start" onClick={toggleForm} disabled={busy} aria-expanded={showForm} aria-controls="saved-card-form">
                 {t(showForm ? "cards.closeForm" : "cards.add")}
               </button>
             </div>
-          </div> : <p className="settings-note">{t("cards.empty")}</p>)}
+          </div> : <div className="card-dashboard-primary-data">
+            <p className="settings-note mb-0">{t("cards.empty")}</p>
+            {!showForm && <button type="button" className="btn btn-primary btn-sm align-self-start d-inline-flex gap-2 align-items-center"
+              onClick={toggleForm} disabled={busy} aria-expanded={showForm} aria-controls="saved-card-form">
+              <Plus size={16} aria-hidden="true"/>{t("cards.add")}
+            </button>}
+          </div>)}
           {allowed && available && showForm && <div id="saved-card-form" className="card-dashboard-form">
-        <motion.div className="saved-card-preview" aria-hidden="true" initial={false}
-          animate={{ scale: reducedMotion ? 1 : cvvFocused ? 0.98 : 1, rotateY: reducedMotion ? 0 : cvvFocused ? -8 : 0 }}>
-          <CreditCard size={24}/>
-          <strong>{cvvFocused ? t("cards.cvv") : `•••• •••• •••• ${lastFour || "••••"}`}</strong>
-        </motion.div>
-        <form method="post" onSubmit={save} className="d-grid gap-3">
-          <fieldset disabled={busy} className="saved-card-fields">
-            {fields.map(field => {
-              const numeric = "numeric" in field && field.numeric;
-              return <div key={field.name}><label className="form-label" htmlFor={field.name}>{t(field.label)}</label>
-                <input className="form-control" id={field.name} name={field.name} required maxLength={field.length} minLength={field.name === "number" ? 13 : field.name === "cvv" ? 3 : undefined}
-                  type={field.name === "email" ? "email" : field.name === "cvv" ? "password" : "text"}
-                  inputMode={numeric ? "numeric" : undefined} autoComplete={"autocomplete" in field ? field.autocomplete : undefined}
-                  onFocus={field.name === "cvv" ? () => setCvvFocused(true) : undefined}
-                  onBlur={field.name === "cvv" ? () => setCvvFocused(false) : undefined}
-                  onChange={numeric ? event => {
-                    event.target.value = event.target.value.replace(/\D/g, "");
-                    if (field.name === "number") setLastFour(event.target.value.length >= 13 ? event.target.value.slice(-4) : "");
-                  } : undefined}/>
-              </div>;
-            })}
-          </fieldset>
-          <div><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? t("payment.loadingOption") : t("cards.save")}</button></div>
-        </form>
+            <ol className="card-registration-steps" aria-label={t("cards.add")}>
+              {steps.map(({ label }, index) => <li key={label} aria-current={step === index ? "step" : undefined} data-complete={step > index}>
+                <span aria-hidden="true">{index < step ? <Check size={13}/> : index + 1}</span>{t(label)}
+              </li>)}
+            </ol>
+            <div className="card-registration-layout">
+              <div className="card-registration-scene" aria-hidden="true">
+                <motion.div className="card-registration-flip" initial={false}
+                  animate={{ rotateY: onBackFace ? 180 : 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.42, ease: "easeInOut" }}>
+                  <div className="card-registration-face card-dashboard-preview saved-card-preview">
+                    <div className="card-registration-brand"><strong>Fazenda Mais</strong><Wifi size={19}/></div>
+                    <div className="card-registration-chip"/>
+                    <motion.strong className="card-dashboard-number" key={maskedNumber}
+                      initial={reducedMotion ? false : { opacity: 0.65, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+                      {maskedNumber}
+                    </motion.strong>
+                    <div className="card-registration-meta">
+                      <span>{draft.name.trim() || t("cards.name")}</span>
+                      <span>{draft.expiry_month ? draft.expiry_month.padStart(2, "0") : "MM"}/{draft.expiry_year.length === 4 ? draft.expiry_year.slice(-2) : "AA"}</span>
+                    </div>
+                  </div>
+                  <div className="card-registration-face card-registration-back card-dashboard-preview saved-card-preview">
+                    <div className="card-registration-stripe"/>
+                    <span>{t("cards.cvv")}</span>
+                    <strong className="card-registration-code">{draft.cvv ? "•".repeat(draft.cvv.length) : "•••"}</strong>
+                  </div>
+                </motion.div>
+              </div>
+              <form method="post" onSubmit={save} className="d-grid gap-3 align-content-start">
+                <h3 className="h6 mb-0" tabIndex={-1} ref={stepHeading}>{t(currentStep.label)}</h3>
+                <motion.fieldset key={step} disabled={busy} className="saved-card-fields card-registration-fields"
+                  initial={reducedMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
+                  {currentStep.fields.map(field => {
+                    const numeric = "numeric" in field && field.numeric;
+                    return <div key={field.name}><label className="form-label" htmlFor={field.name}>{t(field.label)}</label>
+                      <input className="form-control" id={field.name} name={field.name} required maxLength={field.length}
+                        pattern={"pattern" in field ? field.pattern : field.name === "name" || field.name === "address_number" ? String.raw`.*\S.*` : undefined}
+                        type={field.name === "email" ? "email" : field.name === "cvv" ? "password" : "text"}
+                        inputMode={numeric ? "numeric" : undefined} autoComplete={"autocomplete" in field ? field.autocomplete : undefined}
+                        value={draft[field.name]} onChange={event => {
+                          const value = numeric ? event.target.value.replace(/\D/g, "") : event.target.value;
+                          setDraft(previous => ({ ...previous, [field.name]: value }));
+                        }}/>
+                    </div>;
+                  })}
+                </motion.fieldset>
+                <div className="d-flex gap-2 flex-wrap">
+                  {step > 0 && <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={() => goToStep(step - 1)}>
+                    {t("cards.previous")}
+                  </button>}
+                  <button type="submit" className="btn btn-primary d-inline-flex align-items-center gap-2" disabled={busy}>
+                    {t(busy ? "payment.loadingOption" : lastStep ? "cards.save" : "cards.next")}
+                    {!lastStep && <ArrowRight size={16} aria-hidden="true"/>}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>}
           {message && <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-success-emphasis mb-0" : "text-danger mb-0"}>{message.text}</p>}
           {allowed && available && cards.length > 1 && <ul className="list-group">
@@ -240,7 +310,7 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
         <section className="subscription-dashboard-card card-dashboard-actions" aria-labelledby="card-quick-title">
           <header className="subscription-dashboard-heading"><CreditCard size={21} aria-hidden="true"/><h2 id="card-quick-title">{t("cards.quick")}</h2></header>
           <div className="subscription-payment-methods">
-            {allowed && available && <button type="button" className="btn subscription-payment-method" aria-expanded={showForm}
+            {allowed && available && <button type="button" className="btn subscription-payment-method" aria-expanded={showForm} aria-controls="saved-card-form" disabled={busy}
               onClick={toggleForm}><Plus size={22} aria-hidden="true"/>{t(showForm ? "cards.closeForm" : "cards.add")}</button>}
             {allowed && primary && <button type="button" className="btn subscription-payment-method" disabled={busy} onClick={() => void remove(primary)}>
               <Trash2 size={22} aria-hidden="true"/>{t("cards.remove")}
@@ -248,9 +318,9 @@ export function SavedCardsPage({ invoiceId }: { invoiceId?: string }) {
             <Link className="btn subscription-payment-method" href="/home/settings?tab=security"><ShieldCheck size={22} aria-hidden="true"/>{t("cards.securityAction")}</Link>
           </div>
         </section>
-        <section className="subscription-dashboard-card card-dashboard-help">
+        <section className="subscription-dashboard-card subscription-support-card">
           <div className="subscription-dashboard-heading"><Headphones size={23} aria-hidden="true"/><h2>{t("subscription.billingHelp")}</h2></div>
-          <Link className="btn btn-outline-secondary btn-sm align-self-start" href="/home/suporte">{t("settings.orgDashboard.support")}</Link>
+          <Link className="btn btn-light btn-sm align-self-start" href="/home/suporte">{t("settings.orgDashboard.support")}</Link>
         </section>
       </aside>
     </div>

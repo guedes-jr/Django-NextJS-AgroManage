@@ -9,9 +9,9 @@ export const memberSchema=z.object({id:z.uuid(),email:z.string(),full_name:z.str
 export type Member=z.infer<typeof memberSchema>;
 export const memberListSchema=z.array(memberSchema);
 /** Client-side filter over the full organization list returned by the API. */
-export function filterMembers(rows:Member[],{search,role,active}:{search:string;role:''|Member['role'];active:boolean}){
+export function filterMembers(rows:Member[],{search,role,active}:{search:string;role:''|Member['role'];active?:boolean}){
  const q=search.trim().toLocaleLowerCase();
- return rows.filter(row=>row.is_active===active&&(!role||row.role===role)&&(!q||row.full_name.toLocaleLowerCase().includes(q)||row.email.toLocaleLowerCase().includes(q)));
+ return rows.filter(row=>(active===undefined||row.is_active===active)&&(!role||row.role===role)&&(!q||row.full_name.toLocaleLowerCase().includes(q)||row.email.toLocaleLowerCase().includes(q)));
 }
 
 /** Only the organization admin manages members (same rule as the web and the API). */

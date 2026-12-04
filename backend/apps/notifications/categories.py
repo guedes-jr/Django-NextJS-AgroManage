@@ -7,7 +7,7 @@ CYCLE_PREFIXES = ("livestock.reproductive_vaccine.", "livestock.next_mating:", "
 def classify_notification(notification_type, event_key="", category=None):
     if category is not None:
         category = NotificationCategory(category).value
-        expected_type = {"agenda": "system", "animal_cycle": "animal", "overdue_payment": "finance"}.get(category, category)
+        expected_type = {"agenda": "system", "animal_cycle": "animal", "overdue_payment": "finance", "billing": "system"}.get(category, category)
         if notification_type != expected_type:
             raise ValueError("Notification category does not match its type")
         return category
@@ -25,7 +25,7 @@ def category_policy(category):
     return policy or NotificationCategoryPolicy(
         category=category, enabled=category != NotificationCategory.MARKETING,
         push_enabled=category != NotificationCategory.MARKETING,
-        whatsapp_enabled=category in (NotificationCategory.ANIMAL_CYCLE, NotificationCategory.ANIMAL, NotificationCategory.STOCK, NotificationCategory.AGENDA),
+        whatsapp_enabled=category in (NotificationCategory.ANIMAL_CYCLE, NotificationCategory.ANIMAL, NotificationCategory.STOCK, NotificationCategory.AGENDA, NotificationCategory.BILLING),
     )
 
 

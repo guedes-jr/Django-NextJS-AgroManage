@@ -18,6 +18,7 @@ class NotificationCategory(models.TextChoices):
     AGENDA = "agenda", "Agenda"
     SYSTEM = "system", "Sistema"
     ANIMAL_CYCLE = "animal_cycle", "Ciclos dos animais"
+    BILLING = "billing", "Mensalidades"
     OVERDUE_PAYMENT = "overdue_payment", "Pagamentos atrasados"
     MARKETING = "marketing", "Propagandas"
     STOCK = "stock", "Estoque"

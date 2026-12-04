@@ -445,3 +445,345 @@ button.subscription-invoice-row[aria-pressed="true"] { border-color: var(--prima
 @media (max-width: 575.98px) {
   .card-dashboard-primary { grid-template-columns: minmax(0, 1fr); }
 }
+
+.members-dashboard-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.members-dashboard-stack { display: grid; gap: 12px; min-width: 0; }
+.members-list-header, .members-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.members-list-header { justify-content: space-between; }
+.members-list-tools { flex: 1 1 275px; justify-content: flex-end; }
+.members-list-tools .settings-search { flex: 1 1 165px; min-width: 0; max-width: 300px; }
+.members-table { border: 1px solid var(--border); border-radius: 11px; min-width: 0; }
+.members-table-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(70px, .8fr) auto 42px;
+  align-items: center;
+  gap: 7px 10px;
+  min-width: 0;
+  padding: 8px 9px;
+}
+.members-table-row + .members-table-row { border-top: 1px solid var(--border); }
+.members-table-heading { background: var(--muted); border-radius: 10px 10px 0 0; font-size: 0.81rem; font-weight: 700; }
+.members-table-person { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.members-table-person .member-avatar { flex: none; width: 34px; height: 34px; font-size: 0.8rem; color: var(--primary); }
+.members-table-person .member-name { font-size: 0.86rem; }
+.members-role-pill { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--muted); font-size: 0.75rem; font-weight: 700; overflow-wrap: anywhere; }
+.members-role-pill.is-admin { color: var(--primary); background: var(--secondary); }
+.members-row-controls { justify-self: end; }
+.members-row-menu { position: relative; }
+.members-row-menu summary { display: grid; place-items: center; list-style: none; }
+.members-row-menu summary::-webkit-details-marker { display: none; }
+.members-row-menu-items {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + 4px);
+  display: grid;
+  gap: 5px;
+  min-width: 145px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 5px 16px rgb(0 0 0 / 12%);
+}
+.members-pages { display: flex; justify-content: center; align-items: center; gap: 8px; }
+.members-pages .btn { display: grid; place-items: center; }
+.members-activity li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 0; }
+.members-activity li + li { border-top: 1px solid var(--border); }
+.members-activity li svg { color: var(--primary); flex: none; }
+.members-activity li time { margin-inline-start: auto; color: var(--muted-foreground); font-size: 0.78rem; }
+@media (max-width: 991.98px) {
+  .members-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .members-row-menu summary, .members-pages .btn { min-width: 44px; }
+}
+@media (max-width: 575.98px) {
+  .members-list-tools .settings-search { max-width: none; }
+  .members-table-heading { display: none; }
+  .members-table-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .members-table-person { grid-column: 1 / -1; }
+  .members-table-row .member-meta { grid-column: 1 / -1; }
+  .members-row-menu-items { min-width: 126px; }
+}
+
+.card-registration-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.card-registration-steps li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: .78rem;
+  overflow-wrap: anywhere;
+}
+.card-registration-steps li[aria-current="step"] {
+  background: var(--secondary);
+  color: var(--foreground);
+  font-weight: 700;
+}
+.card-registration-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.card-registration-steps li[aria-current="step"] > span,
+.card-registration-steps li[data-complete="true"] > span {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.card-registration-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.card-registration-scene {
+  width: min(100%, 320px);
+  perspective: 800px;
+}
+.card-registration-flip {
+  display: grid;
+  transform-style: preserve-3d;
+}
+.card-registration-face.saved-card-preview {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 148px;
+  gap: 9px;
+  backface-visibility: hidden;
+}
+.card-registration-brand,
+.card-registration-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.card-registration-meta { font-size: .78rem; }
+.card-registration-meta span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+.card-registration-chip {
+  width: 28px;
+  height: 20px;
+  border: 1px solid #c2a66b;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #f8e0a3, #c3a36d);
+}
+.card-registration-back {
+  transform: rotateY(180deg);
+  justify-content: center;
+  align-items: flex-end;
+}
+.card-registration-stripe {
+  align-self: stretch;
+  height: 24px;
+  background: #082319;
+  margin-inline: -16px;
+}
+.card-registration-code {
+  min-width: 70px;
+  text-align: right;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #eaf1eb;
+  color: #173427;
+  letter-spacing: .16em;
+}
+.card-registration-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+@media (min-width: 1280px) {
+  .card-registration-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: start;
+  }
+}
+
+.subscription-tab-content,
+.subscription-dashboard-stack {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+}
+.subscription-plan-summary {
+  background: linear-gradient(110deg, var(--card), var(--secondary));
+}
+.subscription-plan-summary .subscription-overview-item > svg {
+  flex: none;
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 9px;
+  background: var(--secondary);
+}
+.subscription-plan-summary .subscription-overview-item[data-active="true"] strong {
+  color: var(--primary);
+}
+.subscription-invoices-card .subscription-upcoming {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+.subscription-invoices-card .subscription-upcoming .subscription-next-row {
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.subscription-security-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.subscription-security-strip > svg {
+  flex: none;
+  color: var(--primary);
+}
+.subscription-history-table {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: .82rem;
+}
+.subscription-history-table thead th {
+  background: var(--secondary);
+}
+.subscription-history-table :is(th, td) {
+  padding: 8px;
+  vertical-align: middle;
+}
+.subscription-history-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.subscription-history-table time,
+.subscription-history-table .tabular-nums {
+  white-space: nowrap;
+}
+.subscription-history-method {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.subscription-history-method svg {
+  flex: none;
+  color: var(--primary);
+}
+.subscription-history-paid {
+  color: var(--primary);
+  background: var(--secondary);
+}
+.subscription-quick-card {
+  background: var(--muted);
+}
+.subscription-payment-feature .subscription-payment-heading,
+.subscription-support-card {
+  background: linear-gradient(120deg, #073d28, #126139);
+  color: #fff;
+}
+.subscription-support-card {
+  background: linear-gradient(95deg, #073d28 19%, rgba(7, 61, 40, .92) 49%, rgba(13, 91, 43, .45)),
+    #073d28 url("/login-rural-landscape.webp") right 65% / cover no-repeat;
+}
+.subscription-support-card .subscription-dashboard-heading > svg {
+  color: #c5efce;
+}
+.subscription-payment-feature [data-method="pix"] svg,
+.subscription-history-method[data-method="pix"] svg {
+  color: #008475;
+}
+.subscription-payment-feature [data-method="credit_card"] svg,
+.subscription-history-method[data-method="credit_card"] svg {
+  color: #1675b3;
+}
+.subscription-history-table tbody th {
+  color: var(--foreground);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.subscription-history-table td:first-child,
+.subscription-history-table td:last-child {
+  white-space: nowrap;
+}
+@media (max-width: 991.98px) {
+  .subscription-invoices-card .subscription-row-pay.btn {
+    min-height: 44px;
+  }
+}
+
+.saved-card-visual.saved-card-preview {
+  position: relative;
+  isolation: isolate;
+  min-height: 170px;
+  overflow: hidden;
+  border: 1px solid #2a6945;
+  box-shadow: 0 5px 12px #123d2926;
+  background: radial-gradient(ellipse at 90% 0%, #28864a, transparent 67%), linear-gradient(145deg, #12532f, #082e23 72%);
+}
+.saved-card-visual::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -65% -26% auto auto;
+  width: 80%;
+  aspect-ratio: 1;
+  border: 21px solid #d2edc514;
+  border-radius: 50% 6% 50% 50%;
+  transform: rotate(-32deg);
+  pointer-events: none;
+}
+.saved-card-visual :is(.card-registration-brand strong, .saved-card-contactless, .saved-card-visual-footer) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.saved-card-contactless svg { transform: rotate(90deg); }
+.saved-card-visual-footer { justify-content: space-between; flex-wrap: wrap; }
+.saved-card-default {
+  border-radius: 20px;
+  padding: 3px 8px;
+  background: #d9f4d7;
+  color: #144a28;
+  font-size: .73rem;
+  font-weight: 700;
+}
+.saved-card-network { font-size: .83rem; font-weight: 700; }
+.saved-card-mastercard {
+  display: flex;
+  width: 40px;
+}
+.saved-card-mastercard::before, .saved-card-mastercard::after {
+  content: "";
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #e52b2e;
+}
+.saved-card-mastercard::after {
+  margin-inline-start: -8px;
+  background: #ff9d1c;
+  opacity: .94;
+}
+.saved-card-visual-compact.saved-card-preview {
+  min-height: 127px;
+  padding: 11px 13px;
+  gap: 8px;
+}

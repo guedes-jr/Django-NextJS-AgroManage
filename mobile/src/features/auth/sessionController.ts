@@ -488,6 +488,10 @@ export class SessionController {
     if(this.state.status!=='signedIn'||!canManageMembers(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
     return this.workspaceRead(async tokens=>{const user=await this.api.user(tokens,this.language);if(!canManageMembers(user))throw new AuthFailure('unsupported');return request(tokens);});
   }
+  memberActivity(pageSize:number,signal?:AbortSignal){
+   if(this.state.status!=='signedIn'||!canManageMembers(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.memberActivity(tokens,this.language,pageSize,signal));
+  }
   memberOptions(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canManageMembers(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.memberOptions(tokens,this.language,signal));}
   createMember(body:Record<string,unknown>){return this.teamWrite(tokens=>this.api.createMember(tokens,this.language,body));}
   updateMember(id:string,body:Record<string,unknown>){return this.teamWrite(tokens=>this.api.updateMember(tokens,this.language,id,body));}

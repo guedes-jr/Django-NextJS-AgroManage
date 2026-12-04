@@ -64,11 +64,13 @@ export function OrganizationScreen(){
   ?new Date(o.subscription.current_period_ends_at).toLocaleDateString(language):null;
  const offered=o?.subscription?.payment_methods?enabledPaymentMethods(o.subscription):[];
  const payment=billingMessages[language];
- const paymentActions=([
+ const cardsCopy=savedCardMessages[language];
+ const paymentMethods=[
   {method:'pix',icon:'qr',label:payment.pix},
   {method:'boleto',icon:'printer',label:payment.boleto},
   {method:'credit_card',icon:'card',label:payment.card},
- ] as const).filter(({method})=>offered.includes(method));
+ ] as const;
+ const paymentActions=paymentMethods.filter(({method})=>offered.includes(method));
  const selectedMethod=selectedInvoice&&selectedInvoice.id===selection?.id&&selection.method&&offered.includes(selection.method)?selection.method:null;
  const methodLabels:Record<PaymentMethod,string>={pix:payment.pix,boleto:payment.boleto,credit_card:payment.card};
  const [paymentCheck,setPaymentCheck]=useState<{message:string;paid:boolean}|null>(null);
@@ -146,12 +148,21 @@ export function OrganizationScreen(){
      <ActionRow label={t.billingHelp} icon={<HomeIcon name="heart" size={20} color={colors.primary}/>} onPress={()=>router.push('/support')}/>
     </ActionGroup>
    </View>
-   {o.subscription&&<SettingsBanner title={t.wholeSubscription} subtitle={t.planPayments} icon="card"
+   {o.subscription&&<SettingsBanner title={t.wholeSubscription} subtitle={t.planPayments} icon="card" rural
     onLayout={event=>{subscriptionPosition.current=event.nativeEvent.layout.y;}}/>}
    {o.subscription&&<View style={billingStyles.overview}>
-    <View style={billingStyles.overviewItem}><Text style={type.meta}>{t.status}</Text><Text style={type.recordTitle}>{subscriptionStates[o.subscription.status??'']??'—'}</Text></View>
-    {!!renewal&&<View style={billingStyles.overviewItem}><Text style={type.meta}>{t.renewal}</Text><Text style={type.recordTitle}>{renewal}</Text></View>}
-    <View style={billingStyles.overviewItem}><Text style={type.meta}>{months===12?t.annualAmount:t.total}</Text><Text style={[type.recordTitle,type.numeric]}>{price?cycleMoney(price.total):'—'}</Text></View>
+    <View style={billingStyles.overviewItem}>
+     <View style={billingStyles.metricIcon}><HomeIcon name="shield" size={19} color={colors.primary}/></View>
+     <View style={billingStyles.metricText}><Text style={type.meta}>{t.status}</Text><Text style={type.recordTitle}>{subscriptionStates[o.subscription.status??'']??'—'}</Text></View>
+    </View>
+    {!!renewal&&<View style={billingStyles.overviewItem}>
+     <View style={billingStyles.metricIcon}><HomeIcon name="agenda" size={19} color={colors.primary}/></View>
+     <View style={billingStyles.metricText}><Text style={type.meta}>{t.renewal}</Text><Text style={type.recordTitle}>{renewal}</Text></View>
+    </View>}
+    <View style={billingStyles.overviewItem}>
+     <View style={billingStyles.metricIcon}><HomeIcon name="wallet" size={19} color={colors.primary}/></View>
+     <View style={billingStyles.metricText}><Text style={type.meta}>{months===12?t.annualAmount:t.total}</Text><Text style={[type.recordTitle,type.numeric]}>{price?cycleMoney(price.total):'—'}</Text></View>
+    </View>
    </View>}
    <SectionLabel title={t.dashboardInvoices}/>
    {o.subscription&&<View style={billingStyles.nextPayment}>
@@ -175,7 +186,6 @@ export function OrganizationScreen(){
     {priceDiscounts(price,t.wholeSubscription).length?<InfoList rows={priceDiscounts(price,t.wholeSubscription).map(row=>[`${row.description} · ${row.scope}`, `− ${cycleMoney(row.amount)}`] as [string,string])}/>:<Notice tone="neutral" text={t.noDiscounts}/>}
    </>:o.subscription?.items.length?<InfoList rows={o.subscription.items.map(i=>[[i.segment_name,i.tier_label].filter(Boolean).join(' · ')||'—',i.final_monthly_price==null?t.quote:cycleMoney(i.final_monthly_price)] as [string,string])}/>:<Notice tone="neutral" text={t.noSegments}/>}
    </>}
-   {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
    {inv.data?.next_cycle&&<Text style={type.meta}>{inv.data.next_cycle.automatic&&inv.data.next_cycle.issue_date
     ?fillText(t.nextCycleAutomatic,{date:dateLabel(inv.data.next_cycle.issue_date),start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})
     :fillText(t.nextCycleManual,{start:dateLabel(inv.data.next_cycle.period_start),amount:money(inv.data.next_cycle.total)})}</Text>}
@@ -222,7 +232,7 @@ export function OrganizationScreen(){
         {paymentActions.map(({method,icon,label})=><Pressable key={method} accessibilityRole="button" accessibilityState={{selected:selectedMethod===method}}
          onPress={()=>pickMethod(selectedInvoice.id,selectedMethod===method?undefined:method)}
          style={({pressed})=>[billingStyles.method,selectedMethod===method&&billingStyles.actionSelected,pressed&&{opacity:0.7}]}>
-          <HomeIcon name={icon} size={23} color={colors.primary}/><Text style={[type.body,{textAlign:'center'}]}>{label}</Text>
+          <HomeIcon name={icon} size={23} color={billingMethodColor[method]}/><Text style={[type.body,{textAlign:'center'}]}>{label}</Text>
         </Pressable>)}
        </View>
        {!paymentActions.length&&<Text style={type.caption}>{payment.noMethods}</Text>}
@@ -240,9 +250,20 @@ export function OrganizationScreen(){
        <AgendaButton variant="primary" label={t.advanceButton} busy={generating} disabled={generating} onPress={()=>void generateCharge()}/>
        {!!generateError&&<Notice tone="danger" text={generateError}/>}
       </View>:<Text style={type.meta}>{t.noOpenPayment}</Text>}
-      {!!selectedInvoice&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
-      {editable&&offered.includes('credit_card')&&<AgendaButton label={savedCardMessages[language].manage} onPress={()=>router.push('/organization-cards')}/>}
      </View>
+    </View>
+    {(selectedInvoice||(editable&&offered.includes('credit_card')))&&<View style={billingStyles.quickCard}>
+     <SectionLabel title={t.quickAccess}/>
+     <View style={billingStyles.actionRow}>
+      {!!selectedInvoice&&<AgendaButton label={payment.check} busy={inv.isFetching} disabled={inv.isFetching} onPress={()=>void checkPayment()}/>}
+      {editable&&offered.includes('credit_card')&&<AgendaButton label={cardsCopy.manage} onPress={()=>router.push('/organization-cards')}/>}
+     </View>
+    </View>}
+    {paymentCheck&&<Notice tone={paymentCheck.paid?'success':'info'} text={paymentCheck.message}/>}
+    <View style={billingStyles.securityCard}>
+     <HomeIcon name="shield" size={23} color={colors.primary}/>
+     <Text style={[type.recordTitle,billingStyles.metricText]}>{cardsCopy.security}</Text>
+     <AgendaButton label={cardsCopy.securityAction} onPress={()=>router.push('/profile')}/>
     </View>
     <SectionLabel title={t.paymentHistory}/>
     {history.length?<View style={billingStyles.invoice}>
@@ -250,7 +271,11 @@ export function OrganizationScreen(){
       <View style={billingStyles.invoiceHeader}>
        <View style={billingStyles.invoiceIdentity}>
         <Text style={type.recordTitle}>{payment.invoice} {row.number}</Text>
-        <Text style={type.meta}>{row.payment_method?methodLabels[row.payment_method]:`${t.due} ${dateLabel(row.due_date)}`}</Text>
+        <Text style={type.meta}>{t.due} {dateLabel(row.due_date)}</Text>
+        {!!row.payment_method&&<View style={billingStyles.historyMethod}>
+         <HomeIcon name={paymentMethods.find(method=>method.method===row.payment_method)?.icon??'wallet'} size={16} color={billingMethodColor[row.payment_method]}/>
+         <Text style={type.meta}>{methodLabels[row.payment_method]}</Text>
+        </View>}
         {!!row.notes&&<Text style={type.caption}>{row.notes}</Text>}
        </View>
        <View style={billingStyles.amount}>
@@ -262,6 +287,10 @@ export function OrganizationScreen(){
     </View>:<Text style={type.meta}>{t.emptyHistory}</Text>}
     {history.length>3&&<AgendaButton label={showHistory?t.hideHistory:t.showHistory} onPress={()=>setShowHistory(value=>!value)}/>}
    </>}
+   {o.subscription&&<View style={billingStyles.supportCard}>
+    <HomeIcon name="heart" size={25} color={colors.surface}/>
+    <AgendaButton label={t.billingHelp} onPress={()=>router.push('/support')}/>
+   </View>}
    {editable&&o.subscription?.status==='trialing'&&<AgendaButton variant="primary" label={onboardingMessages[language].subscribeNow} onPress={()=>router.push('/subscribe')}/>}
    {editable?<>
     <FormField label={t.coupon} error={couponError||undefined}><TextInput accessibilityLabel={t.coupon} value={coupon} onChangeText={value=>{setCoupon(value);setCouponError('');}} placeholder={t.couponPlaceholder} autoCapitalize="characters" autoCorrect={false} maxLength={40} style={ui.fieldControl} editable={!couponBusy}/></FormField>
@@ -283,10 +312,17 @@ const organizationStyles=StyleSheet.create({
  quickAccess:{padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.primary},
 });
 
+const billingMethodColor:Record<PaymentMethod,string>={pix:'#008475',boleto:colors.primary,credit_card:'#1675b3'};
 const billingStyles=StyleSheet.create({
  overview:{flexDirection:'row',flexWrap:'wrap',gap:space.md,padding:space.md,borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.md,backgroundColor:colors.soft},
- overviewItem:{flexGrow:1,flexBasis:120,gap:space.xs},
- paymentHeading:{flexDirection:'row',alignItems:'center',gap:space.sm,padding:space.md,backgroundColor:colors.primary},
+ overviewItem:{flexGrow:1,flexBasis:128,flexDirection:'row',alignItems:'center',gap:space.xs},
+ metricText:{flex:1},
+ metricIcon:{padding:space.xs,borderRadius:radius.sm,backgroundColor:colors.primarySoft},
+ quickCard:{padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.soft},
+ securityCard:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',padding:space.sm,gap:space.sm,borderRadius:radius.md,backgroundColor:colors.primarySoft},
+ supportCard:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',padding:space.md,gap:space.sm,borderRadius:radius.lg,backgroundColor:colors.forest},
+ historyMethod:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:space.xs},
+ paymentHeading:{flexDirection:'row',alignItems:'center',gap:space.sm,padding:space.md,backgroundColor:colors.forest},
  paymentBody:{padding:space.md,gap:space.sm},
  selectedInvoice:{backgroundColor:colors.primarySoft},
  amount:{alignItems:'flex-end',gap:space.xs,maxWidth:'100%'},

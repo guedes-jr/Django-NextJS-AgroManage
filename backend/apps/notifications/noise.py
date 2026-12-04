@@ -101,7 +101,7 @@ def create_guarded(
             )
             previous.refresh_from_db()
             return previous, False
-        if campaign is None and policy.group_similar_minutes and priority != "urgent":
+        if campaign is None and category != "billing" and policy.group_similar_minutes and priority != "urgent":
             group = (
                 Notification.objects.filter(
                     user=user,

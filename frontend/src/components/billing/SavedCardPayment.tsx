@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useOrganizationLocale } from "@/lib/locale";
 import { apiMessage } from "@/services/onboarding";
 import { cardLabel, getSavedCards, payWithSavedCard, type SavedCard } from "@/services/savedCards";
+import { SavedCardPreview } from "./SavedCardPreview";
 import { InvoicePaymentOptions } from "./InvoicePaymentOptions";
 
 export function SavedCardPayment({ invoiceId, amount, expectedAmount, canManage, onPaid }: {
@@ -14,7 +15,7 @@ export function SavedCardPayment({ invoiceId, amount, expectedAmount, canManage,
   canManage: boolean;
   onPaid: () => void;
 }) {
-  const { t } = useOrganizationLocale();
+  const { t, language } = useOrganizationLocale();
   const [state, setState] = useState<"loading" | "ready" | "hosted" | "error">("loading");
   const [cards, setCards] = useState<SavedCard[]>([]);
   const [selected, setSelected] = useState("");
@@ -61,7 +62,13 @@ export function SavedCardPayment({ invoiceId, amount, expectedAmount, canManage,
   if (state === "hosted") return <InvoicePaymentOptions invoiceId={invoiceId} singleMethod="credit_card"/>;
   if (pending) return <p className="settings-note" role="status">{t("cards.pending")}</p>;
 
+  const selectedCard = cards.find(card => card.id === selected);
+
   return <div className="billing-payment-details d-flex flex-column gap-2">
+    {selectedCard && <SavedCardPreview card={selectedCard} compact/>}
+    {selectedCard?.last_used_at && <p className="settings-note mb-0">
+      {t("cards.lastUsed", { date: new Date(selectedCard.last_used_at).toLocaleDateString(language) })}
+    </p>}
     {cards.length > 0 && <div>
       <label className="form-label" htmlFor={`saved-card-${invoiceId}`}>{t("cards.choose")}</label>
       <select id={`saved-card-${invoiceId}`} className="form-select" value={selected} disabled={busy} onChange={event => setSelected(event.target.value)}>

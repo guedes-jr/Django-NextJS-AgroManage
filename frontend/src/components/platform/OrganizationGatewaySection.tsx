@@ -52,8 +52,8 @@ function InvoiceReminder({ organizationId, canManage, initial, onSaved }: { orga
     catch { setState("failed"); }
   };
   return <div className="border-top mt-3 pt-3">
-    <h3 className="h6 fw-bold mb-1">Aviso de cobrança por e-mail</h3>
-    <p className="small text-muted mb-2">Enviado aos administradores antes do vencimento de faturas em aberto. Organizações isentas e faturas pagas não recebem o aviso.</p>
+    <h3 className="h6 fw-bold mb-1">Aviso de cobrança</h3>
+    <p className="small text-muted mb-2">Administradores recebem o aviso no sistema, por e-mail e pelo WhatsApp autorizado antes do vencimento de faturas em aberto.</p>
     <div className="d-flex flex-wrap gap-3 align-items-end">
       <label className="form-check mb-2"><input type="checkbox" className="form-check-input" disabled={!canManage} checked={enabled} onChange={event => { setEnabled(event.target.checked); setState("idle"); }} />Enviar aviso</label>
       <label><span className="small fw-semibold">Dias antes do vencimento</span><input type="number" min={1} max={30} className="form-control mt-1" style={{ maxWidth: 120 }} disabled={!canManage || !enabled} value={days} onChange={event => { setDays(event.target.value); setState("idle"); }} /></label>

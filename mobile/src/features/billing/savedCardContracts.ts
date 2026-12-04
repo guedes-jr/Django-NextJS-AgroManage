@@ -21,3 +21,15 @@ export const cardRegistrationSchema=z.object({
 });
 export type CardRegistration=z.input<typeof cardRegistrationSchema>;
 export function cardLabel(card:SavedCard){return [card.brand,`•••• ${card.last_four}`].filter(Boolean).join(' ');}
+
+type CardFields = readonly (keyof CardRegistration)[];
+export const cardRegistrationSteps: readonly [CardFields, CardFields, CardFields]=[
+ ['number','name','expiry_month','expiry_year'],
+ ['cvv'],
+ ['document','email','postal_code','address_number','phone'],
+];
+
+export function isCardRegistrationStepValid(step:number,draft:CardRegistration){
+ const fields=cardRegistrationSteps[step];
+ return fields!==undefined&&fields.every(field=>cardRegistrationSchema.shape[field].safeParse(draft[field]).success);
+}

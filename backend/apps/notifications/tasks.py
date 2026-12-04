@@ -82,6 +82,10 @@ def _send_whatsapp_web(notification, delivery=None):
     marketing = getattr(notification, "campaign_id", None) is not None
     if marketing:
         allowed = notification.campaign.category != "marketing" or NotificationPreference.objects.filter(user=notification.user, marketing_alerts=True).exists()
+    elif notification.category == "billing":
+        from apps.billing.reminders import reminder_active
+
+        allowed = reminder_active(notification.user, notification.event_key)
     elif notification.category == "agenda" and notification.event_key.startswith("agenda.reminder:"):
         from apps.tasks.reminders import reminder_allowed
         allowed = reminder_allowed(notification.user, notification.event_key)

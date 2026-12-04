@@ -224,6 +224,10 @@ def operational_message_active(row):
         or not n.user.organization.is_active
     ):
         return False
+    if n.category == "billing":
+        from apps.billing.reminders import reminder_active
+
+        return reminder_active(n.user, n.event_key)
     # An administrator may explicitly resend historical content; consent and scope
     # are still enforced by dispatch_notification immediately before transport.
     if row.history and row.history[-1].get("action") == "resend":

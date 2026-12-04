@@ -4429,10 +4429,12 @@ and the notification delivery. Without a saved Meta configuration WPPConnect sta
   next invoices; issued invoices keep theirs (`Payment.provider`). `GET/PATCH
   /platform/organizations/<id>/payment-gateway/` changes it (and the reminder settings); the
   reviewed batch action `change_gateway` takes `payload.payment_gateway` and a reason.
-- `billing-invoice-reminders` (daily, 08:00) e-mails organization administrators
-  `payment_reminder_days` (default 5) before an open invoice is due, once per invoice and
-  lead time. Skipped when disabled in `/platform`, paid, zero total, fully exempt or the
-  organization is inactive.
+- `billing-invoice-reminders` (daily, 08:00) alerts active organization administrators
+  `payment_reminder_days` (default 3) before open invoices are due. The `billing`
+  notification appears in web and mobile. WhatsApp uses the authorized contact and the
+  configured provider, with an approved `billing` template for Meta Cloud. Existing
+  e-mail delivery remains available. Disabled reminders, paid or zero-balance invoices,
+  full exemptions and inactive organizations do not generate reminders.
 
 ## Monthly milk closing
 

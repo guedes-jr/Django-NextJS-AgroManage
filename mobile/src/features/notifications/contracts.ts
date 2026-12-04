@@ -2,7 +2,7 @@ import {z} from 'zod';
 import type {User} from '../auth/contracts';
 import {safeAgendaSource} from '../agenda/contracts';
 import {canOpenModule} from '../home/contracts';
-export const categories=['agenda','system','animal_cycle','overdue_payment','marketing','stock','animal','finance','report'] as const;
+export const categories=['agenda','system','animal_cycle','billing','overdue_payment','marketing','stock','animal','finance','report'] as const;
 export const notificationSchema=z.object({id:z.uuid(),type:z.string(),category:z.string(),priority:z.string(),title:z.string(),message:z.string(),link:z.string().nullable(),is_read:z.boolean(),read_at:z.iso.datetime({offset:true}).nullable(),occurrence_count:z.number().int().positive(),last_occurred_at:z.iso.datetime({offset:true}).nullable(),is_archived:z.boolean(),created_at:z.iso.datetime({offset:true}),group_items:z.array(z.object({message:z.string(),at:z.string()})).default([]),promotion:z.object({body:z.string(),link_url:z.string(),link_label:z.string(),images:z.array(z.object({id:z.string(),image:z.string()}))}).nullable().optional()});
 export const notificationPageSchema=z.object({count:z.number().int().nonnegative(),next:z.string().nullable(),previous:z.string().nullable(),results:z.array(notificationSchema)});
 export const notificationQuerySchema=z.object({page:z.number().int().min(1).max(100000).default(1),status:z.enum(['all','read','unread']).default('all'),archived:z.boolean().default(false),category:z.union([z.literal(''),z.enum(categories)]).default(''),search:z.string().trim().max(100).default('')});
@@ -25,6 +25,7 @@ export function preferenceFields(user:User){const external=externalChannelsAllow
 export function notificationOrigin(link:string|null,user:User){
  if(!link||!canReadNotifications(user)||/[\\\s%#]/.test(link)||!link.startsWith('/home')||link.startsWith('//'))return null;
  if(link==='/home')return {path:link};
+ if(link==='/home/settings?tab=subscription'&&user.access.role==='admin'&&canOpenModule(user.access,'settings'))return {path:link};
  const web=[['/home/settings','settings'],['/home/financeiro','finance']] as const;const webMatch=web.find(([path])=>path===link);if(webMatch&&canOpenModule(user.access,webMatch[1]))return {path:link};
  const fixed=[['/home/agenda','agenda'],['/home/clinico','clinic'],['/home/estoque/resumo','inventory'],['/home/estoque/produtos','inventory'],['/home/estoque/alertas','inventory'],['/home/estoque/movimentacoes','inventory'],['/home/estoque/producao-racao','inventory'],['/home/notifications','notifications']] as const;
  const match=fixed.find(([path])=>path===link);if(match&&canOpenModule(user.access,match[1]))return {path:link};

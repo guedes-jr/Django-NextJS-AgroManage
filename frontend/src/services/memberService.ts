@@ -32,3 +32,12 @@ export function memberError(error: unknown, fallback: string): string {
   if (Array.isArray(value) && typeof value[0] === "string") return value[0];
   return fallback;
 }
+
+export type MemberActivity = { id: string; action: string; object_id: string; created_at: string };
+
+export async function getMemberActivity(pageSize: number, signal?: AbortSignal) {
+  const { data } = await apiClient.get<{ results: MemberActivity[] }>("/audit/logs/", {
+    params: { model_name: "User", page_size: pageSize }, signal,
+  });
+  return data.results;
+}

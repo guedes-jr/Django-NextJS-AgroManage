@@ -53,7 +53,12 @@ class NotificationService:
             from .push import active_devices
             if active_devices(notification.user).exists():
                 channels.append(NotificationDelivery.Channel.MOBILE_PUSH)
-        if (
+        if notification.category == "billing":
+            from .tasks import _whatsapp_phone
+
+            if notification.user.phone_is_whatsapp and _whatsapp_phone(notification.user.notification_contact("whatsapp")):
+                channels.append(NotificationDelivery.Channel.WHATSAPP_WEB)
+        elif (
             ((notification.category == "agenda" and notification.event_key.startswith("agenda.reminder:")) or pref.whatsapp_reproductive_alerts)
             and notification.user.phone_is_whatsapp
             and (notification.type == NotificationType.STOCK or NotificationService.is_reproductive_whatsapp_alert(notification))

@@ -2,7 +2,8 @@
 
 import "@/app/home/settings/settings.css";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Search, ShieldCheck, UserRound } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Ellipsis, Filter as FilterIcon, Headphones, History, Plus, Search, ShieldCheck, UserRound, UserRoundMinus, UserRoundPlus, Users } from "lucide-react";
 
 import OperatorScopeOptions, { VETERINARY_SEGMENT, emptyOperatorScope, scopedRoles } from "@/components/auth/OperatorScopeOptions";
 import UserContacts, { initialContacts, type UserContact } from "@/components/auth/UserContacts";
@@ -11,8 +12,11 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
 import { apiClient } from "@/services/api";
-import { type Member, type UserRole, canManageMembers, memberError, roleLabels } from "@/services/memberService";
+import { type Member, type UserRole, canManageMembers, getMemberActivity, type MemberActivity, memberError, roleLabels } from "@/services/memberService";
 
+import { getInitials } from "@/lib/formatters";
+
+const PAGE_SIZE = 8;
 const roles = Object.keys(roleLabels) as UserRole[];
 const roleLabelKey: Record<UserRole, TranslationKey> = {
   admin: "role.admin", manager: "role.manager", operator: "role.operator", veterinarian: "users.role.veterinarian",
@@ -31,7 +35,7 @@ const emptyForm: FormState = {
 };
 
 export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
-  const { t } = useOrganizationLocale();
+  const { t, language } = useOrganizationLocale();
   const { showToast } = useToast();
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<{ id: string; role: string } | null>(null);
@@ -46,6 +50,13 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const [email, setEmail] = useState("");
+  const [activity, setActivity] = useState<MemberActivity[] | null>(null);
+  const [activityFailed, setActivityFailed] = useState(false);
+  const [moreActivity, setMoreActivity] = useState(false);
+  const [activityRevision, setActivityRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -57,6 +68,14 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
   }, [attempt, t]);
 
   const canManage = canManageMembers(me?.role);
+  useEffect(() => {
+    if (!canManage) return;
+    const controller = new AbortController();
+    getMemberActivity(moreActivity ? 20 : 3, controller.signal).then(rows => {
+      if (!controller.signal.aborted) { setActivity(rows); setActivityFailed(false); }
+    }).catch(() => { if (!controller.signal.aborted) setActivityFailed(true); });
+    return () => controller.abort();
+  }, [canManage, moreActivity, activityRevision]);
   const visible = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     return members
@@ -65,7 +84,11 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
   }, [filter, members, search]);
   const counts = useMemo(() => ({ active: members.filter(m => m.is_active).length, inactive: members.filter(m => !m.is_active).length, all: members.length }), [members]);
 
-  const openCreate = () => { setEditing(null); setForm(emptyForm); setFormError(""); setFormOpen(true); };
+  const lastPage = Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1);
+  const activePage = Math.min(page, lastPage);
+  const currentRows = visible.slice(activePage * PAGE_SIZE, (activePage + 1) * PAGE_SIZE);
+  const adminCount = members.filter(member => member.role === "admin" && member.is_active).length;
+  const openCreate = (address = "") => { setEditing(null); setForm({ ...emptyForm, email: address.trim() }); setFormError(""); setFormOpen(true); };
   const openEdit = (member: Member) => {
     setEditing(member);
     setForm({
@@ -96,6 +119,8 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
         showToast(t("members.created"), "success");
       }
       setFormOpen(false);
+      setEmail("");
+      setActivityRevision(value => value + 1);
     } catch (error) {
       setFormError(memberError(error, t("members.saveError")));
     } finally { setSaving(false); }
@@ -107,6 +132,7 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
       const { data } = await apiClient.patch<Member>(`/auth/members/${member.id}/`, { is_active: !member.is_active });
       setMembers(list => list.map(item => item.id === data.id ? data : item));
       showToast(t("members.statusChanged"), "success");
+      setActivityRevision(value => value + 1);
     } catch (error) {
       showToast(memberError(error, t("members.saveError")), "error");
     }
@@ -120,53 +146,119 @@ export function MembersPanel({ embedded = false }: { embedded?: boolean }) {
   };
   const retry = useCallback(() => { setLoading(true); setAttempt(value => value + 1); }, []);
 
-  return <section className="settings-section" aria-labelledby="members-title">
-    <header className="settings-section-header">
-      <div className={embedded ? "visually-hidden" : undefined}>
-        <h2 id="members-title">{t("members.title")}</h2>
-        <p>{t("members.description")}</p>
-      </div>
-      <div className="settings-section-actions">
-        <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setGuideOpen(true)}><ShieldCheck size={16}/>{t("members.rolesGuide")}</button>
-        {canManage && <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}><Plus size={16}/>{t("members.new")}</button>}
-      </div>
-    </header>
-    {!loading && !canManage && !loadError && <p className="settings-note">{t("members.adminOnly")}</p>}
+  return <section className="settings-section members-dashboard" aria-labelledby="members-title">
+    {!embedded && <header className="settings-tab-heading settings-tab-heading-rural">
+      <span className="settings-tab-heading-icon"><Users size={25} aria-hidden="true"/></span>
+      <div className="settings-tab-heading-copy"><h2>{t("members.title")}</h2><p>{t("members.description")}</p></div>
+    </header>}
+    <section className="subscription-overview" aria-label={t("members.title")}>
+      <div className="subscription-overview-item"><Users size={22} aria-hidden="true"/><div>
+        <strong>{loading || loadError ? "—" : counts.active}</strong><span>{t("members.dashboard.active")}</span>
+      </div></div>
+      <div className="subscription-overview-item"><UserRoundMinus size={22} aria-hidden="true"/><div>
+        <strong>{loading || loadError ? "—" : counts.inactive}</strong><span>{t("members.dashboard.inactive")}</span>
+      </div></div>
+      <div className="subscription-overview-item"><ShieldCheck size={22} aria-hidden="true"/><div>
+        <strong>{loading || loadError ? "—" : adminCount}</strong><span>{t("members.dashboard.admins")}</span>
+      </div></div>
+      <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2" onClick={() => setGuideOpen(true)}><ShieldCheck size={16} aria-hidden="true"/>{t("members.rolesGuide")}</button>
+    </section>
 
-    <div className="settings-toolbar">
-      <div className="settings-chips" role="group" aria-label={t("members.title")}>
-        {(["active", "inactive", "all"] as Filter[]).map(value => <button key={value} type="button" className={`settings-chip ${filter === value ? "is-active" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>
-          {t(`members.filter.${value}` as TranslationKey)} <span className="tabular-nums">{counts[value]}</span>
-        </button>)}
+    <div className="members-dashboard-grid">
+      <div className="members-dashboard-stack">
+        <section className="subscription-dashboard-card" aria-labelledby="members-title">
+          <header className="members-list-header">
+            <div className="subscription-dashboard-heading"><Users size={22} aria-hidden="true"/><h2 id="members-title">{t("members.dashboard.list")}</h2></div>
+            <div className="members-list-tools">
+              <label className="settings-search"><Search size={16} aria-hidden="true"/><span className="visually-hidden">{t("members.search")}</span>
+                <input type="search" value={search} placeholder={t("members.search")} onChange={event => { setSearch(event.target.value); setPage(0); }}/>
+              </label>
+              <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2" aria-expanded={filtersOpen}
+                onClick={() => setFiltersOpen(value => !value)}><FilterIcon size={16} aria-hidden="true"/>{t("members.dashboard.filters")}</button>
+            </div>
+          </header>
+          {filtersOpen && <div className="settings-chips" role="group" aria-label={t("members.dashboard.filters")}>
+            {(["active", "inactive", "all"] as Filter[]).map(value => <button key={value} type="button" className={`settings-chip ${filter === value ? "is-active" : ""}`} aria-pressed={filter === value}
+              onClick={() => { setFilter(value); setPage(0); }}>
+              {t(`members.filter.${value}` as TranslationKey)} <span className="tabular-nums">{counts[value]}</span>
+            </button>)}
+          </div>}
+          {!loading && !canManage && !loadError && <p className="settings-note">{t("members.adminOnly")}</p>}
+          {loading ? <div className="settings-state" role="status">{t("operatorScope.loading")}</div>
+            : loadError ? <div className="settings-state is-error" role="alert">{loadError}<button type="button" className="btn btn-link btn-sm" onClick={retry}>{t("members.retry")}</button></div>
+            : !visible.length ? <div className="settings-state">{members.length ? t("members.emptyFilter") : t("members.empty")}</div>
+            : <>
+              <div className="members-table" role="table" aria-label={t("members.dashboard.list")}>
+                <div className="members-table-row members-table-heading" role="row">
+                  <span role="columnheader">{t("members.form.name")}</span><span role="columnheader">{t("members.form.email")}</span>
+                  <span role="columnheader">{t("members.form.role")}</span><span role="columnheader">{t("subscription.status")}</span>
+                  {canManage && <span role="columnheader">{t("members.dashboard.actions")}</span>}
+                </div>
+                {currentRows.map(member => <div key={member.id} className="members-table-row" role="row">
+                  <div role="cell" className="members-table-person">
+                    <span className="member-avatar" aria-hidden="true">{getInitials(member.full_name || member.email)}</span>
+                    <div><div className="member-name">{member.full_name || member.email}
+                      {member.id === me?.id && <span className="member-tag">{t("members.you")}</span>}
+                      {member.organization_responsible && <span className="member-tag">{t("members.responsible")}</span>}
+                    </div><div className="member-chips">{segmentChips(member)}</div></div>
+                  </div>
+                  <div role="cell" className="member-meta">{member.email}</div>
+                  <div role="cell"><span className={`members-role-pill ${member.role === "admin" ? "is-admin" : ""}`}>{t(roleLabelKey[member.role] || "role.operator")}</span></div>
+                  <div role="cell"><span className={`member-status ${member.is_active ? "is-on" : "is-off"}`}>{member.is_active ? t("members.active") : t("members.inactive")}</span></div>
+                  {canManage && <div role="cell" className="members-row-controls"><details className="members-row-menu">
+                    <summary className="btn btn-outline-secondary btn-sm" aria-label={t("members.dashboard.rowActions", { name: member.full_name || member.email })}><Ellipsis size={17} aria-hidden="true"/></summary>
+                    <div className="members-row-menu-items">
+                      <button type="button" className="btn btn-outline-secondary btn-sm" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); openEdit(member); }}>{t("members.edit")}</button>
+                      {member.id !== me?.id && !member.organization_responsible && <button type="button" className={`btn btn-sm ${member.is_active ? "btn-outline-danger" : "btn-outline-success"}`}
+                        onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); void toggleActive(member); }}>
+                        {member.is_active ? t("members.deactivate") : t("members.activate")}
+                      </button>}
+                    </div>
+                  </details></div>}
+                </div>)}
+              </div>
+              <nav className="members-pages" aria-label={t("members.dashboard.pagination")}>
+                <button type="button" className="btn btn-outline-secondary btn-sm" aria-label={t("members.dashboard.previous")} disabled={activePage === 0} onClick={() => setPage(activePage - 1)}><ChevronLeft size={16} aria-hidden="true"/></button>
+                <span className="tabular-nums">{activePage + 1} / {lastPage + 1}</span>
+                <button type="button" className="btn btn-outline-secondary btn-sm" aria-label={t("members.dashboard.next")} disabled={activePage === lastPage} onClick={() => setPage(activePage + 1)}><ChevronRight size={16} aria-hidden="true"/></button>
+              </nav>
+            </>}
+        </section>
+        {canManage && <section className="subscription-dashboard-card" aria-labelledby="member-activity-title">
+          <header className="settings-section-header">
+            <div className="subscription-dashboard-heading"><History size={21} aria-hidden="true"/><h2 id="member-activity-title">{t("members.dashboard.activity")}</h2></div>
+            {!!activity?.length && <button type="button" className="btn btn-outline-secondary btn-sm" aria-expanded={moreActivity} onClick={() => setMoreActivity(value => !value)}>{t(moreActivity ? "members.dashboard.recent" : "members.dashboard.more")}</button>}
+          </header>
+          {activityFailed ? <div role="alert">{t("members.dashboard.activityError")} <button type="button" className="btn btn-link btn-sm" onClick={() => setActivityRevision(value => value + 1)}>{t("members.retry")}</button></div> :
+            activity === null ? <p className="settings-note" role="status">{t("operatorScope.loading")}</p> :
+            !activity.length ? <p className="settings-note">{t("members.dashboard.noActivity")}</p> :
+            <ul className="members-activity list-unstyled mb-0">{(moreActivity ? activity : activity.slice(0, 3)).map(event => {
+              const name = members.find(member => member.id === event.object_id)?.full_name || t("members.dashboard.member");
+              const created = event.action === "create";
+              const Icon = created ? UserRoundPlus : ShieldCheck;
+              return <li key={event.id}><Icon size={16} aria-hidden="true"/>
+                <span>{t(created ? "members.dashboard.memberCreated" : "members.dashboard.memberUpdated", { name })}</span>
+                <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString(language, { dateStyle: "short", timeStyle: "short" })}</time>
+              </li>;
+            })}</ul>}
+        </section>}
       </div>
-      <label className="settings-search">
-        <Search size={16} aria-hidden="true"/>
-        <span className="visually-hidden">{t("members.search")}</span>
-        <input type="search" value={search} placeholder={t("members.search")} onChange={event => setSearch(event.target.value)}/>
-      </label>
+      <aside className="members-dashboard-stack">
+        {canManage && <section className="subscription-dashboard-card subscription-payment-panel">
+          <header className="subscription-payment-heading"><UserRoundPlus size={23} aria-hidden="true"/><div><h2>{t("members.form.createTitle")}</h2><p>{t("members.dashboard.createHint")}</p></div></header>
+          <form className="subscription-payment-body" onSubmit={event => { event.preventDefault(); openCreate(email); }}>
+            <div><label className="form-label" htmlFor="members-quick-email">{t("members.form.email")}</label>
+              <input type="email" id="members-quick-email" className="form-control" autoComplete="off" value={email} onChange={event => setEmail(event.target.value)}/>
+            </div>
+            <button type="submit" className="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"><Plus size={16} aria-hidden="true"/>{t("members.new")}</button>
+          </form>
+        </section>}
+        <section className="subscription-dashboard-card organization-help">
+          <div className="subscription-dashboard-heading"><Headphones size={23} aria-hidden="true"/><h2>{t("subscription.billingHelp")}</h2></div>
+          <Link href="/home/suporte" className="btn btn-outline-secondary btn-sm align-self-start">{t("settings.orgDashboard.support")}</Link>
+        </section>
+      </aside>
     </div>
-
-    {loading ? <div className="settings-state" role="status">{t("operatorScope.loading")}</div>
-      : loadError ? <div className="settings-state is-error" role="alert">{loadError}<button type="button" className="btn btn-link btn-sm" onClick={retry}>{t("members.retry")}</button></div>
-      : !visible.length ? <div className="settings-state">{members.length ? t("members.emptyFilter") : t("members.empty")}</div>
-      : <ul className="member-list">
-        {visible.map(member => <li key={member.id} className={`member-row ${member.is_active ? "" : "is-inactive"}`}>
-          <div className="member-avatar" aria-hidden="true">{(member.full_name || member.email)[0]?.toUpperCase()}</div>
-          <div className="member-main">
-            <div className="member-meta">{member.email}</div>
-            <div className="member-name">{member.full_name}{member.id === me?.id && <span className="member-tag">{t("members.you")}</span>}{member.organization_responsible && <span className="member-tag">{t("members.responsible")}</span>}</div>
-            <div className="member-chips">{segmentChips(member)}</div>
-          </div>
-          <div className="member-side">
-            <span className="member-role">{t(roleLabelKey[member.role] || "role.operator")}</span>
-            <span className={`member-status ${member.is_active ? "is-on" : "is-off"}`}>{member.is_active ? t("members.active") : t("members.inactive")}</span>
-            {canManage && <div className="member-actions">
-              <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => openEdit(member)}>{t("members.edit")}</button>
-              {member.id !== me?.id && !member.organization_responsible && <button type="button" className={`btn btn-sm ${member.is_active ? "btn-outline-danger" : "btn-outline-success"}`} onClick={() => void toggleActive(member)}>{member.is_active ? t("members.deactivate") : t("members.activate")}</button>}
-            </div>}
-          </div>
-        </li>)}
-      </ul>}
 
     <Modal isOpen={formOpen} onClose={() => !saving && setFormOpen(false)} title={editing ? t("members.form.editTitle") : t("members.form.createTitle")} maxWidth="max-w-2xl"
       footer={<div className="d-flex justify-content-end gap-2 w-100">

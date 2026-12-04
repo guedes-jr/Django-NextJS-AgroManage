@@ -143,7 +143,9 @@ class PlatformNotificationControlTests(APITestCase):
     def test_admin_lists_categories_and_saves_audited_policy(self):
         response = self.client.get(reverse("platform-notification-categories"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data["results"]), 9)
+        self.assertEqual(len(response.data["results"]), 10)
+        billing = next(row for row in response.data["results"] if row["category"] == "billing")
+        self.assertTrue(billing["whatsapp_enabled"])
         self.assertIn("agenda", {row["category"] for row in response.data["results"]})
         response = self.client.patch(reverse("platform-notification-category-detail", args=["overdue_payment"]), {"enabled": False}, format="json")
         self.assertEqual(response.status_code, 200)
@@ -154,6 +156,8 @@ class PlatformNotificationControlTests(APITestCase):
         self.assertEqual(self.client.patch(reverse("platform-notification-category-detail", args=["unknown"]), {"enabled": False}, format="json").status_code, 404)
         response = self.client.patch(reverse("platform-notification-category-detail", args=["finance"]), {"whatsapp_enabled": True}, format="json")
         self.assertEqual(response.status_code, 400)
+        response = self.client.patch(reverse("platform-notification-category-detail", args=["billing"]), {"whatsapp_enabled": True}, format="json")
+        self.assertEqual(response.status_code, 200)
 
     def test_paginated_history_filters_categories_and_organizations(self):
         for index in range(22):

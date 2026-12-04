@@ -42,6 +42,13 @@ test('notification origins allow only recognized authorized tenant destinations'
  const feeder={...user,access:{...user.access,role:'veterinarian' as const}};assert.equal(notificationOrigin('/home/agenda',feeder),null);assert.equal(notificationOrigin('/home/estoque/produtos',feeder),null);assert.equal(notificationOrigin('/home/seguimento/gado-de-corte/racao/tratos',feeder),null);const cattleOperator={...user,access:{...user.access,role:'operator' as const,segments:['gado-de-corte','pecuaria-leiteira'],livestock_species:['bovinos']}};assert.equal(notificationOrigin('/home/seguimento/gado-de-corte/racao/tratos',cattleOperator)?.production,'beef');
  const operator={...user,access:{...user.access,role:'operator' as const}};assert.equal(notificationOrigin('/home/seguimento/suinos/reproducao?tab=maternidade',operator),null);
 });
+test('billing notifications can open subscription settings for admins',()=>{
+ const admin={...user,access:{...user.access,role:'admin' as const}};
+ const path='/home/settings?tab=subscription';
+ assert.equal(notificationQuerySchema.parse({category:'billing'}).category,'billing');
+ assert.deepEqual(notificationOrigin(path,admin),{path});
+ assert.equal(notificationOrigin(path,user),null);
+});
 test('preferences save only changed allowed fields plus the reviewed version',()=>{
  const patch=preferencesPatch({...preferences,email_notifications:false,injected:'secret'} as typeof preferences,preferences);assert.deepEqual(patch,{email_notifications:false,expected_updated_at:preferences.updated_at});
  assert.equal(preferencesSchema.safeParse({...preferences,frequency:'never'}).success,false);

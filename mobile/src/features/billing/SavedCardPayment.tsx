@@ -10,6 +10,7 @@ import {firstApiMessage} from '../../services/authApi';
 import {InvoicePaymentOptions} from './InvoicePaymentOptions';
 import {billingMessages} from './messages';
 import {savedCardMessages} from './savedCardMessages';
+import {SavedCardPreview} from './SavedCardPreview';
 import {cardLabel} from './savedCardContracts';
 
 export function SavedCardPayment({invoiceId,amount,expectedAmount,canManage,onPaid}:{
@@ -48,6 +49,8 @@ export function SavedCardPayment({invoiceId,amount,expectedAmount,canManage,onPa
  if(pending)return <Notice tone="info" text={t.pending}/>;
 
  return <View style={ui.card}>
+  {!!selected&&<SavedCardPreview card={selected} defaultLabel={t.default} compact/>}
+  {!!selected?.last_used_at&&<Text style={type.meta}>{t.lastUsed.replace('{date}',new Date(selected.last_used_at).toLocaleDateString(language))}</Text>}
   {!!cards.length&&<>
    <Text style={type.recordTitle}>{t.choose}</Text>
    <View style={{flexDirection:'row',flexWrap:'wrap',gap:space.sm}} pointerEvents={busy?'none':'auto'}>

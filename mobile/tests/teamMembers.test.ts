@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {create,type AxiosAdapter} from 'axios';
+import {createAuthApi} from '../src/services/authApi';
 import {userSchema,type User} from '../src/features/auth/contracts';
-import {canManageMembers,draftFromMember,emptyMemberDraft,memberPayload,memberSchema,validateMemberDraft,withRole} from '../src/features/team/contracts';
+import {canManageMembers,draftFromMember,emptyMemberDraft,filterMembers,memberPayload,memberSchema,validateMemberDraft,withRole} from '../src/features/team/contracts';
 import {teamMessages} from '../src/features/team/messages';
 
 const make=(access:Partial<User['access']>={}):User=>userSchema.parse({id:'6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d',full_name:'Admin',email:'a@example.com',force_password_change:false,is_platform_staff:false,affiliate_portal_only:false,
@@ -42,4 +44,23 @@ test('one mobile contact can handle WhatsApp and Telegram but a second cannot cl
  assert.deepEqual(memberPayload(draft,{creating:false,roleLocked:false}).contacts,[phone]);
  assert.deepEqual(validateMemberDraft(draft,false),{});
  assert.equal(validateMemberDraft({...draft,contacts:[phone,{...phone,value:'81999991111'}]},false).contacts,'contacts');
+});
+
+test('team filters can show active, inactive, or all members',()=>{
+ const member=memberSchema.parse({id:'6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1e',email:'a@example.com',full_name:'Ana',role:'veterinarian',is_active:true});
+ const list=[member,{...member,full_name:'Pedro',is_active:false}];
+ assert.equal(filterMembers(list,{search:'',role:'',active:true}).length,1);
+ assert.equal(filterMembers(list,{search:'',role:'',active:false})[0]?.full_name,'Pedro');
+ assert.equal(filterMembers(list,{search:'',role:''}).length,2);
+});
+
+test('member activity requests only user audit entries and keeps the fields displayed by the app',async()=>{
+ const event={id:'audit-1',action:'create',object_id:'member-1',created_at:'2026-12-03T17:35:00Z'};
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'audit/logs/');
+  assert.deepEqual(config.params,{model_name:'User',page_size:3});
+  return {config,data:{results:[{...event,extra_data:{role:'admin'}}]},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ assert.deepEqual(await api.memberActivity({access:'a',refresh:'r'},'pt-BR',3),[event]);
 });
