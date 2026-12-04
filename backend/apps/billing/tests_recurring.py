@@ -12,7 +12,7 @@ from apps.organizations.models import Organization
 
 from .gateways.base import GatewayResult, PaymentGatewayError
 from .models import Invoice, Payment, PaymentGatewayConfiguration, Plan, PlanSegment, PlanTier, Subscription, SubscriptionItem
-from .recurring import apply_delinquency, charge_invoice, cycle_preview, issue_cycle_invoice, roll_period, run_cycle
+from .recurring import apply_delinquency, charge_invoice, cycle_preview, issue_cycle_invoice, payment_options, roll_period, run_cycle
 from .services import record_manual_payment
 
 
@@ -125,6 +125,40 @@ class GatewayChargeTests(RecurringBillingTests.__base__):
         self.assertEqual((self.invoice.status, self.invoice.amount_paid, payment.status), (Invoice.Status.PAID, Decimal("99.80"), Payment.Status.SUCCEEDED))
         self.assertEqual(Payment.objects.filter(invoice=self.invoice, status=Payment.Status.SUCCEEDED).count(), 1)
 
+    @patch("apps.billing.gateways.asaas.AsaasGateway.payment_options")
+    @patch("apps.billing.gateways.asaas.AsaasGateway.create_charge")
+    def test_invoice_choice_ignores_legacy_preference_and_reuses_charge(self, create_charge, options):
+        self.subscription.preferred_payment_method = "boleto"
+        self.subscription.save(update_fields=["preferred_payment_method"])
+        create_charge.return_value = GatewayResult(external_id="pay_choice", status="pending")
+        options.return_value = {"method": "credit_card"}
+        payment_options(self.invoice, "credit_card")
+        self.assertEqual(create_charge.call_args.args[0].payment_method, "credit_card")
+        options.return_value = {"method": "pix", "pix_copy_paste": "123"}
+        self.assertEqual(payment_options(self.invoice, "pix")["pix_copy_paste"], "123")
+        create_charge.assert_called_once()
+        self.assertEqual(options.call_args.args, ("pay_choice", "pix"))
+
+        webhook = reverse("billing-gateway-webhook", args=["asaas"])
+        response = self.client.post(webhook, {
+            "event": "PAYMENT_RECEIVED",
+            "payment": {"id": "pay_choice", "status": "RECEIVED", "billingType": "PIX"},
+        }, format="json", HTTP_ASAAS_ACCESS_TOKEN="tok")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Payment.objects.get(invoice=self.invoice).payment_method, "pix")
+
+    @patch("apps.billing.gateways.asaas.AsaasGateway._urlopen")
+    def test_switch_to_card_updates_only_the_existing_charge(self, urlopen):
+        from .gateways.registry import gateway_registry
+
+        urlopen.side_effect = [
+            {"id": "pay_choice", "billingType": "PIX", "dueDate": "2027-01-01"},
+            {"id": "pay_choice", "billingType": "CREDIT_CARD", "invoiceUrl": "https://example.com/invoice"},
+        ]
+        result = gateway_registry.create(self.configuration).payment_options("pay_choice", "credit_card")
+        self.assertEqual(urlopen.call_args.args, ("POST", "/payments/pay_choice", {"billingType": "CREDIT_CARD"}))
+        self.assertEqual(result["payment_url"], "https://example.com/invoice")
+
     @patch("apps.billing.gateways.asaas.AsaasGateway.create_charge", side_effect=PaymentGatewayError("fora do ar"))
     def test_gateway_failure_keeps_invoice_open_for_retry(self, create_charge):
         self.assertIsNone(charge_invoice(self.invoice))
@@ -156,6 +190,13 @@ class CustomerInvoicesTests(APITestCase):
         self.client.force_authenticate(admin)
         row = self.client.get(url).data["results"][0]
         self.assertEqual((row["number"], row["payment_url"], row["overdue"], row["balance"]), (invoice.number, "https://asaas/i/pay_c", True, "50.00"))
+
+        self.assertIsNone(row["payment_method"])
+        Payment.objects.filter(invoice=invoice).update(status=Payment.Status.SUCCEEDED, payment_method="pix")
+        Invoice.objects.filter(pk=invoice.pk).update(status=Invoice.Status.PAID, amount_paid=invoice.total, paid_at=timezone.now())
+        paid = self.client.get(url).data["results"][0]
+        self.assertEqual(paid["payment_method"], "pix")
+        self.assertIsNotNone(paid["paid_at"])
 
 
 class SuspendedSubscriptionTests(APITestCase):

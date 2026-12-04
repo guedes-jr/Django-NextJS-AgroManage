@@ -545,10 +545,10 @@ def subscription_subscribe_view(request):
     org, error = _admin_subscription(request, "Somente o administrador confirma a assinatura.")
     if error:
         return error
-    subscription, invoice = subscribe(org, payment_method=str(request.data.get("payment_method") or ""))
+    subscription, invoice = subscribe(org)
     record_client_action(
         request=request, action=AuditLog.Action.UPDATE, model_name="Subscription", object_id=subscription.pk,
-        description=f"Assinatura confirmada após o período gratuito ({subscription.preferred_payment_method})",
+        description="Assinatura confirmada após o período gratuito",
     )
     org.refresh_from_db()
     return Response({
@@ -572,6 +572,8 @@ def my_invoices_view(request):
     today = timezone.localdate()
     for invoice in invoices:
         pending = next((row for row in invoice.payments.all() if row.status == Payment.Status.PENDING and row.provider != "manual"), None)
+        settled_methods = {row.payment_method for row in invoice.payments.all() if row.status == Payment.Status.SUCCEEDED}
+        settled_method = next(iter(settled_methods)) if len(settled_methods) == 1 else None
         meta = pending.metadata if pending else {}
         open_balance = invoice.total - invoice.amount_paid
         rows.append({
@@ -579,6 +581,8 @@ def my_invoices_view(request):
             "total": str(invoice.total), "amount_paid": str(invoice.amount_paid), "balance": str(max(open_balance, Decimal("0.00"))),
             "overdue": invoice.status in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} and open_balance > 0 and invoice.due_date < today,
             "paid_at": invoice.paid_at, "notes": invoice.notes,
+            "card_payment_pending": bool(meta.get("saved_card_pending")),
+            "payment_method": settled_method if invoice.status == Invoice.Status.PAID and settled_method in {"pix", "boleto", "credit_card"} else None,
             "payment_url": meta.get("payment_url", ""), "pix_copy_paste": meta.get("pix_copy_paste", ""),
         })
     subscription = getattr(org, "subscription", None)

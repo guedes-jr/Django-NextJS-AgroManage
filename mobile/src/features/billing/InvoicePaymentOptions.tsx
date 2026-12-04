@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {Image,Linking,Share,StyleSheet,Text,View} from 'react-native';
 import {useAuth} from '../auth/AuthProvider';
 import {AgendaButton} from '../agenda/ui';
@@ -11,7 +11,7 @@ import {HomeIcon,type HomeIconName} from '../home/HomeIcon';
 
 const icons:Record<PaymentMethod,HomeIconName>={pix:'qr',boleto:'barcode',credit_card:'card'};
 
-export function InvoicePaymentOptions({invoiceId,offered}:{invoiceId:string;offered:PaymentMethod[]}){
+export function InvoicePaymentOptions({invoiceId,offered,singleMethod}:{invoiceId:string;offered:PaymentMethod[];singleMethod?:PaymentMethod}){
  const {controller,language}=useAuth();
  const t=billingMessages[language];
  const [selected,setSelected]=useState<PaymentMethod|null>(null);
@@ -30,7 +30,7 @@ export function InvoicePaymentOptions({invoiceId,offered}:{invoiceId:string;offe
  const share=async(value:string)=>{
   try{setNotice('');await Share.share({message:value});}catch{setNotice(t.shareFailed);}
  };
- const choose=async(method:PaymentMethod)=>{
+ const choose=useCallback(async(method:PaymentMethod)=>{
   setSelected(method);setOption(null);setError('');setNotice('');setBusy(true);
   try{
    const data=await controller.invoicePayment(invoiceId,method);
@@ -42,17 +42,23 @@ export function InvoicePaymentOptions({invoiceId,offered}:{invoiceId:string;offe
   }catch(error){
    setError(firstApiMessage((error as {response?:{data?:unknown}})?.response?.data)??t.optionError);
   }finally{setBusy(false);}
- };
+ },[controller,invoiceId,t.optionError]);
+ const opened=useRef(false);
+ useEffect(()=>{
+  if(!singleMethod||opened.current)return;
+  opened.current=true;
+  void choose(singleMethod);
+ },[choose,singleMethod]);
 
  return <>
-     {!offered.length&&<Notice tone="neutral" text={t.noMethods}/>}
-     {!!offered.length&&<SectionLabel title={t.choose}/>}
-     {offered.map(method=><ListRow key={method} title={label[method]} selected={selected===method} disabled={busy}
+     {!singleMethod&&!offered.length&&<Notice tone="neutral" text={t.noMethods}/>}
+     {!singleMethod&&!!offered.length&&<SectionLabel title={t.choose}/>}
+     {!singleMethod&&offered.map(method=><ListRow key={method} title={label[method]} selected={selected===method} disabled={busy}
       leading={<IconTile tone="brand"><HomeIcon name={icons[method]} size={17} color={colors.primary}/></IconTile>}
       style={styles.method} onPress={()=>void choose(method)}/>)}
      {selected&&<View style={styles.details} accessibilityLiveRegion="polite">
       {busy&&<Text style={type.meta}>{t.loading}</Text>}
-      {!!error&&<Notice tone="danger" text={error}/>}
+      {!!error&&<><Notice tone="danger" text={error}/>{singleMethod&&<AgendaButton label={t.retry} onPress={()=>void choose(singleMethod)}/>}</>}
       {option?.method==='boleto'&&<>
        {!!option.due_date&&<Text style={type.meta}>{t.newDue}: {date(option.due_date)}</Text>}
        {!!option.digitable_line&&<><Text style={type.meta}>{t.line}</Text><Text selectable style={[type.body,type.numeric]}>{option.digitable_line}</Text><AgendaButton label={t.share} onPress={()=>void share(option.digitable_line)}/></>}

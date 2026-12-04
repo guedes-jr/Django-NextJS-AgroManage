@@ -1,3 +1,4 @@
+import {SettingsBanner} from '../workspace/SettingsBanner';
 import {useState} from 'react';
 import {ScrollView,Switch,Text,View} from 'react-native';
 import {useRouter} from 'expo-router';
@@ -29,6 +30,7 @@ export function BackupScreen(){
  const d=q.data;
  const weekdays=Array.from({length:7},(_,index)=>new Date(2024,0,1+index).toLocaleDateString(language,{weekday:'short'}));
  return <AgendaShell title={t.title} backLabel={w.back} onBack={back}><ScrollView contentContainerStyle={s.content}>
+  <SettingsBanner title={t.title} icon="box"/>
   {q.isPending&&<Busy label={t.loading}/>}
   {q.isError&&!d&&<View style={{gap:8}}><Text style={s.error} accessibilityRole="alert">{offline(q.error)?t.offline:t.failed}</Text><AgendaButton label={t.retry} onPress={()=>void q.refetch()}/></View>}
   {d&&<>

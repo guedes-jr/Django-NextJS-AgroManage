@@ -4334,6 +4334,40 @@ da organização.
 Payment gateways remain available at `/platform/payment-gateways/`; since billing
 migration 0018 `PaymentGatewayConfiguration` is a proxy over the shared table.
 
+## Choosing a plan invoice payment method
+
+`POST /organizations/me/subscription/subscribe/` confirms the subscription with
+an empty body. On each open invoice, the member selects an enabled method via
+`GET /organizations/me/invoices/<id>/payment/?method=...`. The Asaas gateway
+switches the existing charge when a different method is requested. Automatic
+charge creation can use the platform fallback. Legacy subscription payment
+preferences remain readable for older clients. The invoice list exposes `paid_at` and
+`payment_method` for history. The method can be null when no single supported
+method was recorded.
+
+## Saved cards for plan invoices
+
+- `GET /organizations/me/subscription/cards/` returns `{available, cards}` for the
+  organization’s active card gateway. The API returns only the card identifier,
+  brand, final four digits, default status and last successful use.
+- `POST /organizations/me/subscription/cards/` tokenizes a card without charging
+  it. Administrators can register cards and use
+  `PUT /organizations/me/subscription/cards/<id>/default/` to choose the default.
+  `DELETE /organizations/me/subscription/cards/<id>/` removes a saved card
+  from the organization. An unfinished payment using the card blocks removal.
+  The provider token is encrypted. Card number and security code are forwarded
+  to Asaas during registration and are never persisted.
+- `POST /organizations/me/invoices/<id>/saved-card/` with `{card_id, expected_amount}`
+  explicitly pays that invoice using a card in the same organization and
+  provider customer. Admins and managers can pay. A pending result returns
+  `202`; the existing invoice reconciliation and webhooks confirm the outcome.
+  An uncertain attempt blocks a second charge request for that invoice.
+- The form is available for Asaas Sandbox with card enabled. In production,
+  deploy migration `billing.0023` and enable
+  `BILLING_ASAAS_CARD_REGISTRATION_ENABLED` after validating account
+  tokenization, HTTPS and the operational controls for direct card collection.
+  The hosted payment page remains available when direct registration is off.
+
 ## Agenda reminders by channel
 
 `Task.whatsapp_remind_at` (legacy column name, also exposed as `remind_at`) is the reminder

@@ -1,3 +1,4 @@
+import type {CardRegistration} from '../billing/savedCardContracts';
 import type {PushRegistration} from '../notifications/pushContracts';
 import type {MilkClosingAction} from '../milk/closingContracts';
 import type {DairySaleCommand} from '../cattle/dairySales';
@@ -327,6 +328,26 @@ export class SessionController {
     try{const session=await this.validate(tokens);if(epoch===this.epoch&&this.state.status==='signedIn')this.set({status:'signedIn',session});}
     catch(error){if(authError(error).key==='expired'&&epoch===this.epoch)await this.signOut();}
   }
+  savedCards(signal?:AbortSignal){
+   if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.savedCards(tokens,this.language,signal));
+  }
+  registerSavedCard(input:CardRegistration){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.registerSavedCard(tokens,this.language,input));
+  }
+  makeDefaultCard(id:string){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.makeDefaultCard(tokens,this.language,id));
+  }
+  removeSavedCard(id:string){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.removeSavedCard(tokens,this.language,id));
+  }
+  payWithSavedCard(invoice:string,cardId:string,expectedAmount:string){
+   if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.payWithSavedCard(tokens,this.language,invoice,cardId,expectedAmount));
+  }
   invoicePayment(invoice:string,method:PaymentMethod){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.invoicePayment(tokens,this.language,invoice,method));}
   saveProfileContacts(contacts: UserContact[]) {
     return this.workspaceRead(tokens => this.api.saveProfileContacts(tokens, this.language, contacts));
@@ -491,7 +512,7 @@ export class SessionController {
   /** Accept the terms; the refreshed access opens the app (and the welcome tour). */
   async onboardingComplete(segments:SegmentSelection[],cycle:BillingCycle,coupon:string,termsVersion:string){await this.workspaceRead(tokens=>this.api.onboardingComplete(tokens,this.language,segments,cycle,coupon,termsVersion));await this.refreshAccess();}
   savePaymentMethod(method:PaymentMethod){return this.workspaceRead(tokens=>this.api.savePaymentMethod(tokens,this.language,method));}
-  async confirmSubscription(method:PaymentMethod){const result=await this.workspaceRead(tokens=>this.api.confirmSubscription(tokens,this.language,method));await this.refreshAccess();return result;}
+  async confirmSubscription(){const result=await this.workspaceRead(tokens=>this.api.confirmSubscription(tokens,this.language));await this.refreshAccess();return result;}
   async finishWelcomeTour(){try{await this.workspaceRead(tokens=>this.api.finishWelcomeTour(tokens,this.language));}finally{await this.refreshAccess();}}
   myOrganization(signal?:AbortSignal){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.myOrganization(tokens,this.language,signal));}
   /** Promo code on the subscription: organization admin only (re-read before sending). */

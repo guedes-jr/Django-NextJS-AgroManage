@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, ExternalLink } from "lucide-react";
 import { useOrganizationLocale } from "@/lib/locale";
 import { apiMessage, type PaymentMethod } from "@/services/onboarding";
 import { getInvoicePayment, safePaymentUrl, type InvoicePayment } from "@/services/subscriptionBilling";
 import { usePaymentMethods } from "./paymentMethods";
 
-export function InvoicePaymentOptions({ invoiceId, enabled }: { invoiceId: string; enabled?: PaymentMethod[] }) {
+export function InvoicePaymentOptions({ invoiceId, enabled, singleMethod }: { invoiceId: string; enabled?: PaymentMethod[]; singleMethod?: PaymentMethod }) {
   const { t, language } = useOrganizationLocale();
   const methods = usePaymentMethods(enabled);
   const [selected, setSelected] = useState<PaymentMethod | null>(null);
@@ -17,7 +17,7 @@ export function InvoicePaymentOptions({ invoiceId, enabled }: { invoiceId: strin
   const [feedback, setFeedback] = useState("");
   const date = (value: string) => new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleString(language, value.length === 10 ? { dateStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
 
-  const choose = async (method: PaymentMethod) => {
+  const choose = useCallback(async (method: PaymentMethod) => {
     setSelected(method);
     setOptions(null);
     setFeedback("");
@@ -34,7 +34,14 @@ export function InvoicePaymentOptions({ invoiceId, enabled }: { invoiceId: strin
       setOptionError(apiMessage(error) || t("payment.optionError"));
       setOptionState("error");
     }
-  };
+  }, [invoiceId, t]);
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!singleMethod || opened.current) return;
+    opened.current = true;
+    void choose(singleMethod);
+  }, [singleMethod, choose]);
 
   const copy = async (value: string) => {
     try { await navigator.clipboard.writeText(value); setFeedback(t("payment.copied")); }
@@ -42,8 +49,8 @@ export function InvoicePaymentOptions({ invoiceId, enabled }: { invoiceId: strin
   };
 
   return <>
-    {!methods.length && <p className="settings-note mb-0">{t("payment.noMethods")}</p>}
-    {!!methods.length && <><p className="small fw-semibold mb-2">{t("payment.choose")}</p>
+    {!singleMethod && !methods.length && <p className="settings-note mb-0">{t("payment.noMethods")}</p>}
+    {!singleMethod && !!methods.length && <><p className="small fw-semibold mb-2">{t("payment.choose")}</p>
     <div className="billing-methods" role="group" aria-label={t("payment.choose")}>
       {methods.map(({ code, action, Icon }) => {
         const active = selected === code;
@@ -57,7 +64,7 @@ export function InvoicePaymentOptions({ invoiceId, enabled }: { invoiceId: strin
 
     {selected && <div className="billing-payment-details" aria-live="polite">
       {optionState === "loading" && <p className="settings-note mb-0" role="status">{t("payment.loadingOption")}</p>}
-      {optionState === "error" && <div className="alert alert-danger py-2 small mb-0" role="alert">{optionError}</div>}
+      {optionState === "error" && <div className="alert alert-danger py-2 small mb-0" role="alert">{optionError}{singleMethod && <button type="button" className="btn btn-outline-secondary btn-sm ms-2" onClick={() => void choose(singleMethod)}>{t("payment.retry")}</button>}</div>}
       {options?.method === "boleto" && <div>
         {options.due_date && <p className="small mb-2">{t("payment.boletoDue", { date: date(options.due_date) })}</p>}
         {options.digitable_line && <><label className="form-label small fw-semibold" htmlFor={`line-${invoiceId}`}>{t("payment.line")}</label>

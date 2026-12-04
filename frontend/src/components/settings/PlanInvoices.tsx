@@ -1,23 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ExternalLink, ReceiptText, RefreshCcw } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { CreditCard, History, Printer, QrCode, ReceiptText, RefreshCcw, Wallet } from "lucide-react";
 
 import { useOrganizationLocale } from "@/lib/locale";
-import { getPlanInvoices, safePaymentUrl, type PlanInvoice, type PlanInvoicesResponse } from "@/services/subscriptionBilling";
+import { getPlanInvoices, type PlanInvoice, type PlanInvoicesResponse } from "@/services/subscriptionBilling";
 import type { PaymentMethod } from "@/services/onboarding";
+import { SavedCardPayment } from "@/components/billing/SavedCardPayment";
 import { InvoicePaymentOptions } from "@/components/billing/InvoicePaymentOptions";
 import { ACCESS_CHANGED_EVENT } from "@/services/organizationAccess";
 
 const stateKeys = { open: "subscription.invoices.state.open", overdue: "subscription.invoices.state.overdue", paid: "subscription.invoices.state.paid", void: "subscription.invoices.state.void" } as const;
+const historyLimit = 3;
 const payable = (row: PlanInvoice) => Number(row.balance) > 0 && (row.status === "open" || row.status === "overdue");
 
 /** Plan invoices with the gateway payment link (admin and manager; hidden for other roles). */
-export function PlanInvoices({ methods }: { methods?: PaymentMethod[] }) {
+export function PlanInvoices({ methods, canManage, upcoming }: { methods?: PaymentMethod[]; canManage: boolean; upcoming?: ReactNode }) {
   const { t, language } = useOrganizationLocale();
+  const actions = ([
+    { method: "pix", Icon: QrCode },
+    { method: "boleto", Icon: Printer },
+    { method: "credit_card", Icon: CreditCard },
+  ] as const).filter(({ method }) => methods?.includes(method));
   const [data, setData] = useState<PlanInvoicesResponse | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error" | "forbidden">("loading");
   const [attempt, setAttempt] = useState(0);
+  const [choice, setChoice] = useState<{ id: string; method?: PaymentMethod } | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const paymentPanel = useRef<HTMLElement>(null);
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState<{ text: string; ok: boolean }>();
 
@@ -40,70 +51,114 @@ export function PlanInvoices({ methods }: { methods?: PaymentMethod[] }) {
   useEffect(() => {
     let active = true;
     getPlanInvoices()
-      .then((body) => { if (active) { setData(body); setState("ready"); } })
+      .then(body => {
+        if (!active) return;
+        const invoice = new URLSearchParams(window.location.search).get("cardInvoice");
+        if (invoice) setChoice({ id: invoice, method: "credit_card" });
+        setData(body);
+        setState("ready");
+      })
       .catch(error => { if (active) setState(error?.response?.status === 403 ? "forbidden" : "error"); });
     return () => { active = false; };
   }, [attempt]);
   if (state === "forbidden") return null;
   const money = (value: string) => Number(value).toLocaleString(language, { style: "currency", currency: "BRL" });
   const date = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(language);
-  const openInvoices = data?.results.filter(payable) ?? [];
+  const openInvoices = data?.results.filter(payable).sort((a, b) => a.due_date.localeCompare(b.due_date)) ?? [];
   const history = data?.results.filter(row => !payable(row)) ?? [];
+  const invoice = openInvoices.find(row => row.id === choice?.id) ?? openInvoices[0];
+  const selected = invoice && invoice.id === choice?.id && choice.method && methods?.includes(choice.method) ? choice.method : null;
   const blocked = data?.subscription_status === "past_due" || data?.subscription_status === "suspended";
-  return <section className="settings-section" aria-labelledby="plan-invoices-title">
-    <header className="settings-section-header"><div><h2 id="plan-invoices-title">{t("subscription.invoices.title")}</h2></div>
-      {state === "ready" && openInvoices.length > 0 && <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2" disabled={checking} onClick={() => void checkPayment()}><RefreshCcw size={15} aria-hidden="true"/>{t(checking ? "payment.checking" : "payment.check")}</button>}
-    </header>
-    {checkMessage && <p className={checkMessage.ok ? "text-success-emphasis mb-0" : "settings-note mb-0"} role="status">{checkMessage.text}</p>}
-    {blocked && <div className={`alert ${data?.subscription_status === "suspended" ? "alert-danger" : "alert-warning"} py-2 small`} role="status">
-      {t(data?.subscription_status === "suspended" ? "subscription.invoices.suspended" : "subscription.invoices.pastDue")}
-    </div>}
-    {state === "loading" && <p className="settings-note mb-0" role="status">{t("subscription.invoices.loading")}</p>}
-    {state === "error" && <div className="alert alert-danger py-2 small d-flex flex-wrap align-items-center gap-2" role="alert">
-      {t("subscription.invoices.error")}<button type="button" className="btn btn-outline-secondary btn-sm" onClick={load}>{t("subscription.invoices.retry")}</button>
-    </div>}
-    {state === "ready" && !data?.results.length && <p className="settings-note mb-0">{t("subscription.invoices.empty")}</p>}
-    {state === "ready" && openInvoices.map(row => {
-      const overdue = row.overdue || row.status === "overdue";
-      const paymentUrl = safePaymentUrl(row.payment_url);
-      return <article key={row.id} className="billing-invoice">
-        <div className="billing-invoice-header">
-          <div className="billing-invoice-identity">
-            <span className="billing-method-icon"><ReceiptText size={18} aria-hidden="true"/></span>
-            <div><h3 className="h6 mb-0">{t("payment.invoice", { number: row.number })}</h3>
-              <small className="text-muted">{t("payment.due", { date: date(row.due_date) })}</small></div>
-          </div>
-          <div className="billing-invoice-balance">
-            <span className={`badge rounded-pill ${overdue ? "text-bg-danger" : "text-bg-warning"}`}>{t(stateKeys[overdue ? "overdue" : "open"])}</span>
+  const month = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString(language, { month: "short", year: "numeric" });
+  const methodLabels = { pix: t("payment.pix"), boleto: t("payment.methodBoleto"), credit_card: t("payment.card") };
+  const paymentMessage = invoice?.card_payment_pending ? t("cards.pending") : t("subscription.noOpenPayment");
+
+  const selectPayment = (id: string, method: PaymentMethod) => {
+    setChoice({ id, method });
+    paymentPanel.current?.focus({ preventScroll: true });
+    paymentPanel.current?.scrollIntoView({ block: "nearest" });
+  };
+
+  return <div className="subscription-dashboard-grid">
+    <section className="subscription-dashboard-card" aria-labelledby="plan-invoices-title">
+      <header className="subscription-dashboard-heading">
+        <ReceiptText size={22} aria-hidden="true"/>
+        <h2 id="plan-invoices-title">{t("subscription.dashboardInvoices")}</h2>
+      </header>
+      {upcoming}
+      {checkMessage && <p className={checkMessage.ok ? "text-success-emphasis mb-0" : "settings-note mb-0"} role="status">{checkMessage.text}</p>}
+      {blocked && <div className={`alert ${data?.subscription_status === "suspended" ? "alert-danger" : "alert-warning"} py-2 small mb-0`} role="status">
+        {t(data?.subscription_status === "suspended" ? "subscription.invoices.suspended" : "subscription.invoices.pastDue")}
+      </div>}
+      {state === "loading" && <p className="settings-note" role="status">{t("subscription.invoices.loading")}</p>}
+      {state === "error" && <div className="alert alert-danger py-2 small d-flex flex-wrap align-items-center gap-2 mb-0" role="alert">
+        {t("subscription.invoices.error")}<button type="button" className="btn btn-outline-secondary btn-sm" onClick={load}>{t("subscription.invoices.retry")}</button>
+      </div>}
+      {openInvoices.length > 0 && <div className="subscription-invoice-list" role="group" aria-label={t("subscription.openInvoices")}>
+        {openInvoices.map(row => <div key={row.id} className="subscription-invoice-with-actions">
+          <button type="button" className="subscription-invoice-row"
+            aria-pressed={invoice?.id === row.id} onClick={() => { if (invoice?.id !== row.id) setChoice({ id: row.id }); }}>
+            <time dateTime={row.due_date} className="subscription-date-chip">{month(row.due_date)}</time>
+            <span><strong>{t("payment.invoice", { number: row.number })}</strong><small>{t("payment.due", { date: date(row.due_date) })}</small></span>
             <strong className="tabular-nums">{money(row.balance)}</strong>
+            <span className={`badge rounded-pill ${row.overdue || row.status === "overdue" ? "text-bg-danger" : "text-bg-warning"}`}>{t(stateKeys[row.overdue || row.status === "overdue" ? "overdue" : "open"])}</span>
+          </button>
+          {!row.card_payment_pending && actions.length > 0 && <div className="subscription-row-actions" role="group" aria-label={t("payment.invoice", { number: row.number })}>
+            {actions.map(({ method, Icon }) => <button type="button" key={method} className="btn btn-outline-secondary subscription-row-pay"
+              title={methodLabels[method]} aria-label={`${methodLabels[method]} · ${row.number}`} aria-pressed={invoice?.id === row.id && selected === method}
+              aria-controls="subscription-payment-panel" onClick={() => selectPayment(row.id, method)}><Icon size={18} aria-hidden="true"/></button>)}
+          </div>}
+        </div>)}
+      </div>}
+      {state === "ready" && <>
+        <h3 className="subscription-dashboard-subheading"><History size={17} aria-hidden="true"/>{t("subscription.paymentHistory")}</h3>
+        {history.length ? <>
+          <ul className="subscription-invoice-list list-unstyled mb-0">
+            {(showHistory ? history : history.slice(0, historyLimit)).map(row => <li key={row.id} className="subscription-invoice-row">
+              <time dateTime={row.due_date} className="subscription-date-chip">{month(row.due_date)}</time>
+              <span><strong>{t("payment.invoice", { number: row.number })}</strong>
+                <small>{row.payment_method ? methodLabels[row.payment_method] : t("payment.due", { date: date(row.due_date) })}</small>{row.notes && <small>{row.notes}</small>}</span>
+              <strong className="tabular-nums">{money(row.total)}</strong>
+              <span className={`badge rounded-pill ${row.status === "paid" ? "text-bg-success" : "text-bg-secondary"}`}>
+                {row.status === "paid" && row.paid_at ? t("subscription.paidOn", { date: new Date(row.paid_at).toLocaleDateString(language) }) : t(stateKeys[row.status === "paid" ? "paid" : "void"])}
+              </span>
+            </li>)}
+          </ul>
+          {history.length > historyLimit && <button type="button" className="btn btn-outline-secondary btn-sm align-self-center"
+            aria-expanded={showHistory} onClick={() => setShowHistory(value => !value)}>{t(showHistory ? "subscription.hideHistory" : "subscription.showHistory")}</button>}
+        </> : <p className="settings-note">{t("subscription.emptyHistory")}</p>}
+      </>}
+    </section>
+
+    <section id="subscription-payment-panel" ref={paymentPanel} tabIndex={-1} className="subscription-dashboard-card subscription-payment-panel" aria-labelledby="subscription-pay-title">
+      <header className="subscription-payment-heading">
+        <Wallet size={22} aria-hidden="true"/>
+        <div><h2 id="subscription-pay-title">{t("subscription.payPanel")}</h2>
+          {invoice && <p>{t("payment.invoice", { number: invoice.number })} · {money(invoice.balance)}</p>}
+        </div>
+      </header>
+      <div className="subscription-payment-body">
+        {state === "ready" && (!invoice || invoice.card_payment_pending) && <p className="settings-note" role="status">{paymentMessage}</p>}
+        {state === "loading" && <p className="settings-note" role="status">{t("subscription.invoices.loading")}</p>}
+        {state === "error" && <p className="settings-note">{t("subscription.invoices.error")}</p>}
+        {invoice && !invoice.card_payment_pending && <>
+          <p className="settings-note">{t("payment.choose")}</p>
+          <div className="subscription-payment-methods" role="group" aria-label={t("payment.choose")}>
+            {actions.map(({ method, Icon }) => <button type="button" key={method} className="btn subscription-payment-method"
+              aria-pressed={selected === method} onClick={() => setChoice({ id: invoice.id, method: selected === method ? undefined : method })}>
+              <Icon size={27} aria-hidden="true"/><span>{methodLabels[method]}</span>
+            </button>)}
           </div>
+          {!actions.length && <p className="settings-note">{t("payment.noMethods")}</p>}
+          {selected === "credit_card" ?
+            <SavedCardPayment key={invoice.id} invoiceId={invoice.id} canManage={canManage} amount={money(invoice.balance)} expectedAmount={invoice.balance} onPaid={() => void checkPayment()}/> :
+            selected && <InvoicePaymentOptions key={`${invoice.id}:${selected}`} invoiceId={invoice.id} singleMethod={selected}/>}
+        </>}
+        <div className="d-flex flex-wrap gap-2">
+          {openInvoices.length > 0 && <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2" disabled={checking} onClick={() => void checkPayment()}><RefreshCcw size={15} aria-hidden="true"/>{t(checking ? "payment.checking" : "payment.check")}</button>}
+          {canManage && methods?.includes("credit_card") && <Link className="btn btn-outline-secondary btn-sm" href="/home/settings/cartoes">{t("cards.manage")}</Link>}
         </div>
-        <div className="billing-invoice-body">
-          <InvoicePaymentOptions invoiceId={row.id} enabled={methods}/>
-          {paymentUrl && <a className="billing-gateway-link" href={paymentUrl} target="_blank" rel="noopener noreferrer">{t("payment.openGatewayInvoice")} <ExternalLink size={13} aria-hidden="true"/></a>}
-        </div>
-      </article>;
-    })}
-    {state === "ready" && !!history.length && <div className="billing-history">
-      <h3 className="h6">{t("payment.invoiceHistory")}</h3>
-      <div className="table-responsive">
-      <table className="table settings-table mb-0">
-        <caption className="visually-hidden">{t("subscription.invoices.title")}</caption>
-        <thead><tr>
-          <th scope="col">{t("subscription.invoices.due")}</th><th scope="col">{t("subscription.invoices.number")}</th>
-          <th scope="col">{t("subscription.invoices.status")}</th><th scope="col" className="text-end">{t("subscription.invoices.amount")}</th>
-        </tr></thead>
-        <tbody>{history.map(row => {
-          const status = row.status === "paid" ? "paid" : row.overdue ? "overdue" : row.status === "void" || row.status === "uncollectible" ? "void" : "open";
-          return <tr key={row.id}>
-            <td className="tabular-nums">{date(row.due_date)}</td>
-            <td><span className="d-block">{row.number}</span>{row.notes && <small className="text-muted">{row.notes}</small>}</td>
-            <td><span className={`badge ${status === "paid" ? "text-bg-success" : status === "overdue" ? "text-bg-danger" : status === "void" ? "text-bg-secondary" : "text-bg-warning"}`}>{t(stateKeys[status])}</span></td>
-            <td className="text-end tabular-nums">{money(row.total)}</td>
-          </tr>;
-        })}</tbody>
-      </table>
       </div>
-    </div>}
-  </section>;
+    </section>
+  </div>;
 }

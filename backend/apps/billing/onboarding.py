@@ -183,7 +183,7 @@ def set_payment_method(subscription, method):
 
 
 @transaction.atomic
-def subscribe(organization, *, payment_method=""):
+def subscribe(organization):
     """End the trial and start the paid subscription. Returns (subscription, invoice or None)."""
     from . import recurring
 
@@ -192,7 +192,6 @@ def subscribe(organization, *, payment_method=""):
         raise ValidationError({"detail": "Conclua o primeiro acesso antes de assinar."})
     if subscription.status != Subscription.Status.TRIALING:
         raise ValidationError({"detail": "Esta assinatura não está em período de teste."})
-    set_payment_method(subscription, payment_method or subscription.preferred_payment_method)
     now = timezone.now()
     subscription.status = Subscription.Status.ACTIVE
     subscription.trial_ends_at = min(subscription.trial_ends_at or now, now)

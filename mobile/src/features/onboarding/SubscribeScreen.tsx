@@ -10,30 +10,29 @@ import {AgendaShell} from '../workspace/AppShell';
 import {ErrorState,Notice,SkeletonList,mobileStyles as ms} from '../../components/mobile';
 import {firstApiMessage} from '../../services/authApi';
 import {colors,radius,space,type} from '../../theme/tokens';
-import {enabledPaymentMethods,type PaymentMethod} from '../organization/contracts';
 import {fill,onboardingMessages} from './messages';
 
-/** Free trial over (only screen of the app) or, from Início during the trial, payment method and early subscription. */
+/** Confirm the paid subscription during or after the trial. */
 export function SubscribeScreen(){
  const {state,controller,language}=useAuth();const t=onboardingMessages[language];const router=useRouter();
  const user=state.status==='signedIn'?state.session.user:null;
  const expired=!!user&&isTrialExpired(user);const isAdmin=user?.access.role==='admin';
  const org=useQuery({queryKey:['organization','subscribe'],enabled:isAdmin,queryFn:({signal})=>controller.myOrganization(signal)});
  const subscription=org.data?.subscription;
- const offered=enabledPaymentMethods(subscription);const saved=offered.find(m=>m===subscription?.preferred_payment_method);
- const [picked,setPicked]=useState<PaymentMethod|null>(null);const method=picked??saved??null;
- const [busy,setBusy]=useState<''|'save'|'subscribe'>('');
- const [message,setMessage]=useState<{tone:'success'|'danger'|'info';text:string}|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [message,setMessage]=useState<{tone:'success'|'danger';text:string}|null>(null);
  const money=(v:string|number)=>new Intl.NumberFormat(language,{style:'currency',currency:'BRL'}).format(Number(v));
- const label:Record<PaymentMethod,string>={pix:t.pix,boleto:t.boleto,credit_card:t.card};
- const failure=(error:unknown)=>firstApiMessage((error as {response?:{data?:unknown}})?.response?.data)??t.subscribeError;
- const save=async()=>{if(!method){setMessage({tone:'danger',text:t.chooseMethod});return;}setBusy('save');setMessage(null);
-  try{await controller.savePaymentMethod(method);setMessage({tone:'success',text:t.methodSaved});}catch(error){setMessage({tone:'danger',text:failure(error)});}finally{setBusy('');}};
- const confirm=async()=>{if(!method){setMessage({tone:'danger',text:t.chooseMethod});return;}setBusy('subscribe');setMessage(null);
-  try{const {invoice}=await controller.confirmSubscription(method);setMessage({tone:'success',text:invoice?fill(t.invoiceReady,{number:invoice.number,amount:money(invoice.total)}):t.noInvoice});
+ const confirm=async()=>{
+  setBusy(true);setMessage(null);
+  try{
+   const {invoice}=await controller.confirmSubscription();
+   setMessage({tone:'success',text:invoice?fill(t.invoiceReady,{number:invoice.number,amount:money(invoice.total)}):t.noInvoice});
    if(invoice)router.replace('/organization');
-   else if(!expired)router.replace('/');}
-  catch(error){setMessage({tone:'danger',text:failure(error)});}finally{setBusy('');}};
+   else if(!expired)router.replace('/');
+  }catch(error){
+   setMessage({tone:'danger',text:firstApiMessage((error as {response?:{data?:unknown}})?.response?.data)??t.subscribeError});
+  }finally{setBusy(false);}
+ };
  const trialEnd=subscription?.trial_ends_at??user?.access.trial_ends_at;
  const price=subscription?.price;
  const body=<>
@@ -49,14 +48,11 @@ export function SubscribeScreen(){
     {subscription?.billing_cycle==='yearly'&&<View style={st.line}><Text style={[type.meta,{flex:1}]}>{t.cycleTotal}</Text><Text style={[type.body,type.numeric,{fontWeight:'700'}]}>{money(Number(price.total)*12)}</Text></View>}
     <Text style={type.caption}>{t.changeSegments}</Text>
    </View>}
-   <Text style={ui.label}>{t.method}</Text>
-   {offered.map(code=><AgendaButton key={code} label={label[code]} selected={method===code} variant={method===code?'primary':'secondary'} onPress={()=>{setPicked(code);setMessage(null);}}/>)}
    <Text style={type.meta}>{t.methodHint}</Text>
    {message&&<Notice tone={message.tone} text={message.text}/>}
-   <AgendaButton variant="primary" label={expired?t.subscribe:t.subscribeNow} busy={busy==='subscribe'} disabled={!!busy} onPress={()=>void confirm()}/>
-   {!expired&&<AgendaButton label={t.saveMethod} busy={busy==='save'} disabled={!!busy} onPress={()=>void save()}/>}
+   <AgendaButton variant="primary" label={expired?t.subscribe:t.subscribeNow} busy={busy} disabled={busy} onPress={()=>void confirm()}/>
   </>)}
-  {(expired||!isAdmin)&&<AgendaButton label={isAdmin?t.decline:t.logout} disabled={!!busy} onPress={()=>void controller.signOut()}/>}
+  {(expired||!isAdmin)&&<AgendaButton label={isAdmin?t.decline:t.logout} disabled={busy} onPress={()=>void controller.signOut()}/>}
  </>;
  if(!expired)return <AgendaShell title={t.subscribeTrialTitle} backLabel={t.close} onBack={()=>{if(router.canGoBack())router.back();else router.replace('/');}}><ScrollView contentContainerStyle={[ms.list,{width:'100%',maxWidth:720,alignSelf:'center'}]}>{body}</ScrollView></AgendaShell>;
  return <SafeAreaView style={{flex:1,backgroundColor:colors.background}} edges={['top','bottom','left','right']}>

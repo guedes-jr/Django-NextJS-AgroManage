@@ -1,4 +1,5 @@
 import type {PickedFile} from '../features/support/attachments';
+import {createSavedCardEndpoints} from "./savedCards";
 import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, planInvoicesSchema, invoicePaymentSchema, priceSchema, couponSchema, type PaymentMethod, type OrganizationUpdate } from '../features/organization/contracts';
 import { expirySchema, herdInventorySchema, lowStockSchema, dairyReportSchema, dairyReportQuerySchema, dairyCostsSchema, dairyReportTabs, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../features/reports/contracts';
 import { cattleSaleListSchema, salePayload, type CattleSaleInput } from '../features/cattle/saleContracts';
@@ -218,6 +219,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     ...createAssistantEndpoints(http,options),
     ...createTeamEndpoints(http,options),
     ...createOnboardingEndpoints(http,options),
+    ...createSavedCardEndpoints(http,options),
     ...createPlatformEndpoints(http,options),
     async invoicePayment(tokens:Tokens,language:Language,invoice:string,method:PaymentMethod){z.uuid().parse(invoice);return invoicePaymentSchema.parse((await http.get(`organizations/me/invoices/${invoice}/payment/`,{...options(language,tokens.access),params:{method}})).data);},
     async planInvoices(tokens:Tokens,language:Language,signal?:AbortSignal){return planInvoicesSchema.parse((await http.get('organizations/me/invoices/',{...options(language,tokens.access),signal})).data);},

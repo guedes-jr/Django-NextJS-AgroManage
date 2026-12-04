@@ -31,7 +31,7 @@ test('redeeming sends the upper-case code and validates the new price',async()=>
 });
 
 test('subscription texts exist in the four languages',()=>{
- for(const copy of Object.values(organizationMessages))for(const key of ['total','discounts','coupon','couponApply','couponInvalid','yearly'] as const)assert.ok(copy[key]?.trim(),key);
+ for(const copy of Object.values(organizationMessages))for(const key of ['total','discounts','coupon','couponApply','couponInvalid','yearly','nextMonthly','nextAnnual','showSegments','hideSegments','cycleTotal'] as const)assert.ok(copy[key]?.trim(),key);
 });
 
 test('subscription payment settings respect enabled methods and preserve the preference',()=>{
@@ -40,6 +40,7 @@ test('subscription payment settings respect enabled methods and preserve the pre
  }});
  assert.equal(org.subscription?.preferred_payment_method,'credit_card');
  assert.deepEqual(enabledPaymentMethods(org.subscription),['pix','credit_card']);
+ assert.deepEqual(enabledPaymentMethods({payment_methods:['boleto']}),['boleto']);
  assert.deepEqual(enabledPaymentMethods({payment_methods:[]}),[]);
 });
 
@@ -62,4 +63,47 @@ test('invoice actions request Pix, boleto, or the hosted card page for the selec
  assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'boleto')).digitable_line,'123456');
  assert.equal(safePaymentUrl((await api.invoicePayment(tokens,'pt-BR',id,'credit_card')).payment_url),'https://example.com/invoice');
  assert.equal(safePaymentUrl('http://example.com/invoice'),null);
+});
+
+test('saved card endpoints expose only masked metadata and submit the selected card id',async()=>{
+ const invoice='6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
+ const cardId='123e4567-e89b-42d3-a456-426614174000';
+ const card={id:cardId,last_four:'4242',brand:'VISA',is_default:true,last_used_at:null};
+ const adapter:AxiosAdapter=async config=>{
+  if(config.method==='get'){
+   assert.equal(config.url,'organizations/me/subscription/cards/');
+   return {config,data:{available:true,cards:[{...card,creditCardToken:'never-expose'}]},status:200,statusText:'OK',headers:{}};
+  }
+  assert.equal(config.url,`organizations/me/invoices/${invoice}/saved-card/`);
+  assert.deepEqual(JSON.parse(config.data),{card_id:cardId,expected_amount:"80.00"});
+  return {config,data:{status:'pending'},status:202,statusText:'Accepted',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ const tokens={access:'a',refresh:'r'};
+ assert.deepEqual(await api.savedCards(tokens,'pt-BR'),{available:true,cards:[card]});
+ assert.deepEqual(await api.payWithSavedCard(tokens,'pt-BR',invoice,cardId,'80.00'),{status:'pending'});
+});
+
+test('confirming a subscription leaves the payment method to the invoice',async()=>{
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'organizations/me/subscription/subscribe/');
+  assert.deepEqual(JSON.parse(config.data),{});
+  return {config,data:{invoice:null},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ assert.deepEqual(await api.confirmSubscription({access:'a'},'pt-BR'),{invoice:null});
+});
+
+test('editing the organization profile preserves the document field in the update',async()=>{
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,'organizations/me/');
+  assert.equal(config.method,'patch');
+  assert.deepEqual(JSON.parse(config.data),{name:'Fazenda Exemplo',email:'contato@example.test',phone:'85999999999',document:'12.345.678/0001-90'});
+  return {config,data:{id:'6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d',name:'Fazenda Exemplo',language:'pt-BR',document:'12.345.678/0001-90'},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ const result=await api.updateOrganization({access:'a',refresh:'r'},'pt-BR',{
+  name:'Fazenda Exemplo',email:'contato@example.test',phone:'85999999999',document:'12.345.678/0001-90',
+ });
+ assert.equal(result.document,'12.345.678/0001-90');
 });

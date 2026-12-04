@@ -497,3 +497,21 @@ class SegmentStatusEvent(BaseModel):
     class Meta(BaseModel.Meta):
         ordering = ("-occurred_at",)
         indexes = [models.Index(fields=["organization", "segment_code", "-occurred_at"], name="billing_segment_event_lookup")]
+
+
+class SavedPaymentCard(BaseModel):
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE)
+    gateway = models.ForeignKey("integrations.IntegrationConfiguration", on_delete=models.PROTECT)
+    customer_id = models.CharField(max_length=100, editable=False)
+    last_four = models.CharField(max_length=4)
+    brand = models.CharField(max_length=32, blank=True)
+    encrypted_token = models.TextField(editable=False)
+    token_fingerprint = models.CharField(max_length=64, editable=False)
+    is_default = models.BooleanField(default=False)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta(BaseModel.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=("organization", "gateway", "token_fingerprint"), name="unique_saved_card_token"),
+            models.UniqueConstraint(fields=("organization", "gateway"), condition=models.Q(is_default=True), name="unique_default_saved_card"),
+        ]

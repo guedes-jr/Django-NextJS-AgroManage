@@ -13,7 +13,7 @@ export function createOnboardingEndpoints(http:AxiosInstance,options:Options){
   async onboardingPreview(tokens:Tokens,language:Language,segments:SegmentSelection[],billing_cycle:BillingCycle,coupon:string,signal?:AbortSignal){return onboardingSummarySchema.parse((await http.post('organizations/me/onboarding/preview/',{segments,billing_cycle,coupon},{...options(language,tokens.access),signal})).data);},
   async onboardingComplete(tokens:Tokens,language:Language,segments:SegmentSelection[],billing_cycle:BillingCycle,coupon:string,terms_version:string){await http.post('organizations/me/onboarding/complete/',{segments,billing_cycle,coupon,accepted_terms:true,terms_version},options(language,tokens.access));},
   async savePaymentMethod(tokens:Tokens,language:Language,payment_method:PaymentMethod){await http.put('organizations/me/subscription/payment-method/',{payment_method},options(language,tokens.access));},
-  async confirmSubscription(tokens:Tokens,language:Language,payment_method:PaymentMethod){return subscribeResultSchema.parse((await http.post('organizations/me/subscription/subscribe/',{payment_method},options(language,tokens.access))).data);},
+  async confirmSubscription(tokens:Tokens,language:Language){return subscribeResultSchema.parse((await http.post('organizations/me/subscription/subscribe/',{},options(language,tokens.access))).data);},
   async finishWelcomeTour(tokens:Tokens,language:Language){await http.post('auth/welcome-tour/',{},options(language,tokens.access));},
  };
 }

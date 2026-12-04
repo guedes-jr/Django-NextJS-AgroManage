@@ -38,8 +38,9 @@ import {
   Contrast,
   Languages,
   ChevronDown,
-  SlidersHorizontal
+  SlidersHorizontal, ArrowRight, CalendarDays, CircleDollarSign, Headphones, MapPin, Pencil
 } from "lucide-react";
+import Link from "next/link";
 import { apiClient } from "@/services/api";
 import { isAxiosError } from "axios";
 import { Badge } from "@/components/ui/Badge";
@@ -58,6 +59,9 @@ interface OrganizationAddress {
   label: string;
   street: string;
   number: string;
+  postal_code?: string;
+  complement?: string;
+  neighborhood?: string;
   city: string;
   state: string;
   is_main: boolean;
@@ -69,6 +73,7 @@ interface OrganizationContact {
   contact_type: string;
   contact_type_display: string;
   value: string;
+  is_main?: boolean;
 }
 
 interface Organization {
@@ -78,6 +83,7 @@ interface Organization {
   document: string;
   plan: string;
   plan_display: string;
+  status_display?: string;
   logo: string | null;
   address: string;
   phone: string;
@@ -97,7 +103,6 @@ interface Organization {
     billing_total: string;
     items: Array<{ id: string; tier_id: string; segment_code: string; segment_name: string; segment_subtitle: string; tier_label: string; final_monthly_price: string | null }>;
     price?: PriceBreakdown;
-    preferred_payment_method?: PaymentMethod | "";
     payment_methods?: PaymentMethod[];
   } | null;
 }
@@ -198,6 +203,7 @@ export default function SettingsPage() {
   });
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(() => getStoredCurrentUser());
   const [org, setOrg] = useState<Organization | null>(null);
+  const [orgDraft, setOrgDraft] = useState<{ name: string; document: string; email: string; phone: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -443,14 +449,16 @@ export default function SettingsPage() {
     }
   };
 
-  const handleUpdateOrg = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!org) return;
+  const handleUpdateOrg = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!orgDraft || saving) return;
     setSaving(true);
     setSuccess(null);
+    setError(null);
     try {
-      const res = await apiClient.patch("/organizations/me/", org);
-      setOrg(res.data);
+      const res = await apiClient.patch<Organization>("/organizations/me/", orgDraft);
+      setOrg({ ...res.data, document: maskDocument(res.data.document || ""), phone: maskPhone(res.data.phone || "") });
+      setOrgDraft(null);
       setSuccess(t("settings.org.organizationSaved"));
     } catch {
       setError(t("settings.org.saveFailed"));
@@ -511,7 +519,7 @@ export default function SettingsPage() {
     }
   };
 
-  const openAddressModal = (mode: 'add' | 'edit' = 'add', address?: any) => {
+  const openAddressModal = (mode: 'add' | 'edit' = 'add', address?: OrganizationAddress) => {
     if (mode === 'edit' && address) {
       setAddressForm({
         id: address.id,
@@ -575,7 +583,7 @@ export default function SettingsPage() {
     }
   };
 
-  const openContactModal = (mode: 'add' | 'edit' = 'add', contact?: any) => {
+  const openContactModal = (mode: 'add' | 'edit' = 'add', contact?: OrganizationContact) => {
     if (mode === 'edit' && contact) {
       setContactForm({
         id: contact.id,
@@ -702,6 +710,7 @@ export default function SettingsPage() {
   ];
   const selectTab = (next: Tab) => {
     setActiveTab(next);
+    if (next !== "organization") setOrgDraft(null);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     window.history.replaceState(null, "", url);
@@ -717,6 +726,20 @@ export default function SettingsPage() {
     selectTab(tabs[index].id);
     document.getElementById(`settings-tab-${tabs[index].id}`)?.focus();
   };
+
+  const currentTab = tabs.find(tab => tab.id === activeTab);
+  const canEditOrganization = currentUser?.role === "admin";
+  const primaryAddress = org?.addresses?.find(item => item.is_main) ?? org?.addresses?.[0];
+  const addressText = primaryAddress
+    ? [primaryAddress.street, primaryAddress.number, [primaryAddress.city, primaryAddress.state].filter(Boolean).join("/")].filter(Boolean).join(", ")
+    : org?.address;
+  const plan = org?.subscription;
+  const annualPlan = plan?.billing_cycle === "yearly";
+  const amount = annualPlan ? plan.billing_total : plan?.monthly_total;
+  const planAmount = amount != null && Number.isFinite(Number(amount))
+    ? Number(amount).toLocaleString(language, { style: "currency", currency: plan?.price?.currency ?? "BRL" }) : "—";
+  const renewal = plan?.current_period_ends_at && ["active", "past_due"].includes(plan.status)
+    ? new Date(plan.current_period_ends_at).toLocaleDateString(language) : null;
 
   return (
     <div className="settings-container">
@@ -745,8 +768,15 @@ export default function SettingsPage() {
         ))}
       </div>
 
-      <div className="settings-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
-        {(() => { const current = tabs.find(tab => tab.id === activeTab); return current ? <div className="settings-panel-intro"><span className="settings-panel-icon"><current.icon size={19} aria-hidden="true"/></span><div><h2>{current.label}</h2><p>{t(current.description)}</p></div></div> : null; })()}
+      <div className="settings-tab-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`}>
+        {currentTab && <header className={`settings-tab-heading ${activeTab === "organization" ? "settings-tab-heading-rural" : ""}`}>
+          <span className="settings-tab-heading-icon"><currentTab.icon size={25} aria-hidden="true"/></span>
+          <div className="settings-tab-heading-copy">
+            <h2>{activeTab === "organization" && org?.name ? org.name : currentTab.label}</h2>
+            <p>{t(currentTab.description)}</p>
+          </div>
+        </header>}
+        <div className={`settings-panel ${activeTab === "subscription" || activeTab === "organization" ? "settings-panel-flush" : ""}`}>
             {loading ? (
               <div className="d-flex align-items-center justify-content-center py-5">
                 <Loader2 className="animate-spin text-primary" size={32} />
@@ -758,132 +788,116 @@ export default function SettingsPage() {
 
                 {/* --- Organization Tab --- */}
                 {activeTab === "organization" && org && (
-                  <div className="fade-in preferences-page">
-                    {/* Logo Upload Section */}
-                    <div className="mb-5">
-                      <div className="section-header mb-4">
-                        <h2 className="fw-bold h5 mb-1">{t("settings.org.logoTitle")}</h2>
-                        <p className="small text-muted-foreground">{t("settings.org.logoDescription")}</p>
-                      </div>
+                  <div className="organization-dashboard">
+                    <section className="subscription-overview" aria-label={t("settings.tabs.organization")}>
+                      <div className="subscription-overview-item"><Building2 size={22} aria-hidden="true"/><div>
+                        <span>{t("subscription.status")}</span><strong>{org.status_display || "—"}</strong>
+                      </div></div>
+                      {renewal && <div className="subscription-overview-item"><CalendarDays size={22} aria-hidden="true"/><div>
+                        <span>{t("subscription.renewal")}</span><strong>{renewal}</strong>
+                      </div></div>}
+                      {plan && <div className="subscription-overview-item"><CircleDollarSign size={22} aria-hidden="true"/><div>
+                        <span>{t(annualPlan ? "subscription.annualAmount" : "subscription.monthly")}</span><strong className="tabular-nums">{planAmount}</strong>
+                      </div></div>}
+                      <button type="button" className="btn btn-outline-secondary d-inline-flex align-items-center gap-2" onClick={() => selectTab("subscription")}>
+                        {t("settings.orgDashboard.manageSubscription")}<ArrowRight size={16} aria-hidden="true"/>
+                      </button>
+                    </section>
 
-                      <div className="d-flex align-items-center gap-4">
-                        <div className="logo-preview-container">
-                          {org.logo ? (
-                            <div className="position-relative">
-                              <img 
-                                src={org.logo} 
-                                alt={t("settings.org.logoTitle")}
-                                className="logo-preview rounded-3"
-                              />
-                              {uploadingLogo && (
-                                <div className="logo-loading-overlay">
-                                  <Loader2 className="animate-spin text-white" size={24} />
-                                </div>
-                              )}
+                    <div className="organization-dashboard-grid">
+                      <div className="organization-dashboard-main">
+                        <section className="subscription-dashboard-card organization-profile-card" aria-labelledby="organization-profile-title">
+                          <header className="settings-section-header">
+                            <div className="subscription-dashboard-heading"><Building2 size={22} aria-hidden="true"/>
+                              <h2 id="organization-profile-title">{t("settings.org.basicProfile")}</h2>
                             </div>
-                          ) : (
-                            <div className="logo-placeholder rounded-3 d-flex align-items-center justify-content-center">
-                              <Building2 size={32} className="text-muted-foreground" />
+                            {canEditOrganization && !orgDraft && <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
+                              onClick={() => setOrgDraft({ name: org.name, document: maskDocument(org.document || ""), email: org.email || "", phone: maskPhone(org.phone || "") })}>
+                              <Pencil size={15} aria-hidden="true"/>{t("settings.orgDashboard.editProfile")}
+                            </button>}
+                          </header>
+                          <div className="organization-profile-layout">
+                            <div className="organization-logo">
+                              {org.logo ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- organization-uploaded logo
+                                <img className="organization-logo-image" src={org.logo} alt={t("settings.org.logoTitle")}/>
+                              ) : <div className="organization-logo-image" aria-hidden="true"><Building2 size={32}/></div>}
+                              {canEditOrganization && <div className="organization-logo-actions">
+                                <label className="btn btn-outline-secondary btn-sm" htmlFor="organization-logo-file">
+                                  <Upload size={15} aria-hidden="true"/> {uploadingLogo ? t("settings.org.uploading") : t("settings.org.selectImage")}
+                                </label>
+                                <input id="organization-logo-file" type="file" accept="image/*" onChange={handleLogoUpload} disabled={uploadingLogo} className="visually-hidden"/>
+                                {org.logo && <button type="button" className="btn btn-link btn-sm" onClick={handleRemoveLogo} disabled={uploadingLogo}>{t("settings.org.remove")}</button>}
+                              </div>}
                             </div>
-                          )}
-                        </div>
-
-                        <div className="d-flex flex-column gap-2">
-                          <label className="btn-primary-elegant btn-sm px-3 py-2 d-flex align-items-center gap-2 cursor-pointer">
-                            <Upload size={16} />
-                            {uploadingLogo ? t("settings.org.uploading") : t("settings.org.selectImage")}
-                            <input 
-                              type="file" 
-                              accept="image/*"
-                              onChange={handleLogoUpload}
-                              disabled={uploadingLogo}
-                              className="d-none"
-                            />
-                          </label>
-                          {org.logo && (
-                            <button 
-                              type="button"
-                              onClick={handleRemoveLogo}
-                              disabled={uploadingLogo}
-                              className="btn-sm text-muted-foreground d-flex align-items-center gap-1"
-                              style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-                            >
-                              <X size={14} />
-                              <span className="extra-small">{t("settings.org.remove")}</span>
-                            </button>
-                          )}
-                          <p className="extra-small text-muted-foreground mb-0">
-                            {t("settings.org.logoHelp")}
-                          </p>
-                        </div>
+                            {orgDraft ? <form onSubmit={handleUpdateOrg} className="organization-form">
+                              <div className="organization-fields">
+                                <div className="organization-field"><label className="form-label" htmlFor="organization-name">{t("settings.org.companyName")}</label>
+                                  <input id="organization-name" className="form-control" autoComplete="organization" required maxLength={255} value={orgDraft.name}
+                                    onChange={event => setOrgDraft({ ...orgDraft, name: event.target.value })}/></div>
+                                <div className="organization-field"><label className="form-label" htmlFor="organization-document">{t("settings.org.document")}</label>
+                                  <input id="organization-document" className="form-control" inputMode="numeric" maxLength={18} value={orgDraft.document}
+                                    onChange={event => setOrgDraft({ ...orgDraft, document: maskDocument(event.target.value) })}/></div>
+                                <div className="organization-field"><label className="form-label" htmlFor="organization-email">{t("settings.org.email")}</label>
+                                  <input id="organization-email" className="form-control" type="email" autoComplete="email" maxLength={254} value={orgDraft.email}
+                                    onChange={event => setOrgDraft({ ...orgDraft, email: event.target.value })}/></div>
+                                <div className="organization-field"><label className="form-label" htmlFor="organization-phone">{t("settings.org.phone")}</label>
+                                  <input id="organization-phone" className="form-control" type="tel" autoComplete="tel" maxLength={30} value={orgDraft.phone}
+                                    onChange={event => setOrgDraft({ ...orgDraft, phone: maskPhone(event.target.value) })}/></div>
+                              </div>
+                              <div className="organization-form-actions">
+                                <button type="button" className="btn btn-outline-secondary" disabled={saving} onClick={() => setOrgDraft(null)}>{t("settings.org.cancel")}</button>
+                                <button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving}>{t("settings.org.save")}</button>
+                              </div>
+                            </form> : <dl className="organization-profile-data">
+                              <div><dt>{t("settings.org.companyName")}</dt><dd>{org.name}</dd></div>
+                              <div><dt>{t("settings.org.document")}</dt><dd>{maskDocument(org.document || "") || "—"}</dd></div>
+                              <div><dt>{t("settings.org.email")}</dt><dd>{org.email || "—"}</dd></div>
+                              <div><dt>{t("settings.org.phone")}</dt><dd>{maskPhone(org.phone || "") || "—"}</dd></div>
+                              {addressText && <div className="organization-profile-address"><dt>{t("settings.org.addresses")}</dt><dd>{addressText}</dd>
+                                <a className="btn btn-outline-secondary btn-sm" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressText)}`} target="_blank" rel="noopener noreferrer">
+                                  <MapPin size={15} aria-hidden="true"/> {t("settings.orgDashboard.map")}
+                                </a></div>}
+                            </dl>}
+                          </div>
+                        </section>
+                        {plan && <section className="subscription-dashboard-card">
+                          <header className="settings-section-header">
+                            <div className="subscription-dashboard-heading"><CreditCard size={22} aria-hidden="true"/><h2>{t("settings.orgDashboard.planPayments")}</h2></div>
+                            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => selectTab("subscription")}>{t("settings.orgDashboard.manageSubscription")}</button>
+                          </header>
+                          <div className="organization-plan-grid">
+                            <div><span>{t("settings.orgDashboard.currentPlan")}</span><strong>{plan.plan_name || org.plan_display}</strong></div>
+                            <div><span>{t(annualPlan ? "subscription.nextAnnual" : "subscription.nextMonthly")}</span><strong>{planAmount}</strong></div>
+                            <div><span>{t("payment.column")}</span><strong>{t("settings.orgDashboard.payPerInvoice")}</strong></div>
+                          </div>
+                        </section>}
                       </div>
+                      <aside className="organization-dashboard-main">
+                        <section className="subscription-dashboard-card subscription-payment-panel">
+                          <header className="subscription-payment-heading"><Settings size={22} aria-hidden="true"/><div><h2>{t("settings.orgDashboard.quickAccess")}</h2></div></header>
+                          <div className="organization-shortcuts">
+                            {tabs.filter(tab => ["members", "backup", "security", "preferences"].includes(tab.id)).map(({ id, label, icon: Icon }) =>
+                              <button key={id} type="button" className="btn subscription-payment-method" onClick={() => selectTab(id)}><Icon size={21} aria-hidden="true"/><span>{label}</span></button>
+                            )}
+                          </div>
+                        </section>
+                        <section className="subscription-dashboard-card organization-help">
+                          <div className="subscription-dashboard-heading"><Headphones size={22} aria-hidden="true"/><h2>{t("subscription.billingHelp")}</h2></div>
+                          <Link href="/home/suporte" className="btn btn-outline-secondary btn-sm align-self-start">{t("settings.orgDashboard.support")} <ArrowRight size={15} aria-hidden="true"/></Link>
+                        </section>
+                      </aside>
                     </div>
 
-                    <hr className="my-5" />
-
-                    <form onSubmit={handleUpdateOrg} className="mb-5 organization-profile-form">
-                      <div className="section-header mb-4">
-                        <h2 className="fw-bold h5 mb-1">{t("settings.org.basicProfile")}</h2>
-                        <p className="small text-muted-foreground">{t("settings.org.identificationDescription")}</p>
-                      </div>
-
-                      <div className="row g-4">
-                        <div className="col-12 col-md-6">
-                          <label className="form-label small fw-bold">{t("settings.org.companyName")}</label>
-                          <div className="organization-input-group">
-                            <Building2 size={18} className="organization-input-icon" />
-                            <input
-                              type="text"
-                              className="organization-input"
-                              value={org.name}
-                              onChange={(e) => setOrg({ ...org, name: e.target.value })}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="col-12 col-md-6">
-                          <label className="form-label small fw-bold">{t("settings.org.document")}</label>
-                          <div className="organization-input-group">
-                            <FileText size={18} className="organization-input-icon" />
-                            <input
-                              type="text"
-                              className="organization-input"
-                              value={org.document}
-                              onChange={(e) => setOrg({ ...org, document: maskDocument(e.target.value) })}
-                              placeholder="00.000.000/0001-00"
-                              maxLength={18}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 d-flex justify-content-end">
-                        <button 
-                          type="submit" 
-                          disabled={saving}
-                          className="btn-primary-elegant px-4 py-2 d-flex align-items-center gap-2"
-                        >
-                          {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-                          {t("settings.org.saveIdentification")}
-                        </button>
-                      </div>
-                    </form>
-
-                    <hr className="my-5" />
-
-                    {/* Endereços Section */}
-                    <div className="mb-5">
-                      <div className="d-flex justify-content-between align-items-center mb-4">
+                    <section className="subscription-dashboard-card">
+                      <div className="settings-section-header">
                         <div>
                           <h2 className="fw-bold h5 mb-1">{t("settings.org.addresses")}</h2>
                           <p className="small text-muted-foreground">{t("settings.org.addressDescription")}</p>
                         </div>
-                        <button 
-                          onClick={() => openAddressModal('add')}
-                          className="btn-secondary-elegant py-2 px-3 fw-bold small"
-                        >
+                        {canEditOrganization && <button type="button" onClick={() => openAddressModal("add")} className="btn btn-outline-secondary btn-sm">
                           {t("settings.org.addAddress")}
-                        </button>
+                        </button>}
                       </div>
                       
                       <div className="table-responsive">
@@ -898,7 +912,7 @@ export default function SettingsPage() {
                           </thead>
                           <tbody>
                             {org.addresses && org.addresses.length > 0 ? (
-                              org.addresses.map((addr: any) => (
+                              org.addresses.map((addr) => (
                                 <tr key={addr.id} className="border-bottom-dashed">
                                   <td className="py-3 px-3 fw-bold small">{addr.label}</td>
                                   <td className="py-3 small text-muted-foreground">
@@ -908,6 +922,7 @@ export default function SettingsPage() {
                                     {addr.is_main && <Badge className="bg-success/10 text-success border-0 extra-small fw-bold">{t("settings.org.yes")}</Badge>}
                                   </td>
                                   <td className="py-3 text-end">
+                                    {canEditOrganization && <>
                                     <button 
                                       onClick={() => openAddressModal('edit', addr)}
                                       className="btn-icon-muted me-2"
@@ -920,6 +935,7 @@ export default function SettingsPage() {
                                     >
                                       <Trash2 size={14} />
                                     </button>
+                                    </>}
                                   </td>
                                 </tr>
                               ))
@@ -931,23 +947,17 @@ export default function SettingsPage() {
                           </tbody>
                         </table>
                       </div>
-                    </div>
+                    </section>
 
-                    <hr className="my-5" />
-
-                    {/* Contatos Section */}
-                    <div className="mb-4">
-                      <div className="d-flex justify-content-between align-items-center mb-4">
+                    <section className="subscription-dashboard-card">
+                      <div className="settings-section-header">
                         <div>
                           <h2 className="fw-bold h5 mb-1">{t("settings.org.contacts")}</h2>
                           <p className="small text-muted-foreground">{t("settings.org.contactsDescription")}</p>
                         </div>
-                        <button 
-                          onClick={() => openContactModal('add')}
-                          className="btn-secondary-elegant py-2 px-3 fw-bold small"
-                        >
+                        {canEditOrganization && <button type="button" onClick={() => openContactModal("add")} className="btn btn-outline-secondary btn-sm">
                           {t("settings.org.addContact")}
-                        </button>
+                        </button>}
                       </div>
 
                       <div className="table-responsive">
@@ -962,7 +972,7 @@ export default function SettingsPage() {
                           </thead>
                           <tbody>
                             {org.contacts && org.contacts.length > 0 ? (
-                              org.contacts.map((contact: any) => (
+                              org.contacts.map((contact) => (
                                 <tr key={contact.id} className="border-bottom-dashed">
                                   <td className="py-3 px-3 fw-bold small">{contact.name}</td>
                                   <td className="py-3">
@@ -972,6 +982,7 @@ export default function SettingsPage() {
                                   </td>
                                   <td className="py-3 small text-muted-foreground">{contact.value}</td>
                                   <td className="py-3 text-end">
+                                    {canEditOrganization && <>
                                     <button 
                                       onClick={() => openContactModal('edit', contact)}
                                       className="btn-icon-muted me-2"
@@ -986,6 +997,7 @@ export default function SettingsPage() {
                                     >
                                       <Trash2 size={14} />
                                     </button>
+                                    </>}
                                   </td>
                                 </tr>
                               ))
@@ -997,10 +1009,9 @@ export default function SettingsPage() {
                           </tbody>
                         </table>
                       </div>
-                    </div>
+                    </section>
                   </div>
                 )}
-
 
                 {/* --- Members Tab --- */}
                 {activeTab === "members" && <MembersPanel embedded />}
@@ -1206,8 +1217,6 @@ export default function SettingsPage() {
                     price={org?.subscription?.price}
                     subscription={org?.subscription}
                     canPay={currentUser?.role === "admin" || currentUser?.role === "manager"}
-                    onPaymentMethodChange={method => setOrg(current => current?.subscription ? { ...current, subscription: { ...current.subscription, preferred_payment_method: method } } : current)}
-                    statusLabel={org?.subscription?.status === "active" ? t("settings.subscription.active") : org?.subscription?.status || "—"}
                     billingCycle={org?.subscription?.billing_cycle}
                     canManage={currentUser?.role === "admin"}
                     changing={planChangeLoading}
@@ -1263,100 +1272,92 @@ export default function SettingsPage() {
 
               </>
             )}
+        </div>
       </div>
 
 
       {/* Address Modal */}
-      {addressModalOpen && (
-        <div className="modal-overlay" onClick={() => setAddressModalOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <div className="modal-header d-flex justify-content-between align-items-center mb-4">
-              <div>
-                <h3 className="fw-bold h5 mb-1">{addressModalMode === 'edit' ? t("settings.org.editAddress") : t("settings.org.newAddress")}</h3>
-                <p className="small text-muted-foreground mb-0">{t("settings.org.organizationAddress")}</p>
-              </div>
-              <button onClick={() => setAddressModalOpen(false)} className="btn-icon-muted">
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveAddress}>
+      {addressModalOpen && <Modal isOpen onClose={() => { if (!savingAddress) setAddressModalOpen(false); }}
+        title={addressModalMode === "edit" ? t("settings.org.editAddress") : t("settings.org.newAddress")}
+        description={t("settings.org.organizationAddress")} maxWidth="organization-dialog">
+            <form onSubmit={handleSaveAddress} className="organization-modal-form">
               <div className="mb-3">
-                <label className="form-label small fw-bold">{t("settings.org.addressLabel")}</label>
-                <input
+                <label htmlFor="organization-address-addressLabel" className="form-label small fw-bold">{t("settings.org.addressLabel")}</label>
+                <input id="organization-address-addressLabel"
                   type="text"
-                  className="form-control-custom"
+                  className="form-control"
                   value={addressForm.label}
                   onChange={e => setAddressForm({...addressForm, label: e.target.value})}
                   placeholder={t("settings.org.addressLabelPlaceholder")}
                   required
                 />
               </div>
-              <div className="row g-3 mb-3">
-                <div className="col-4">
-                  <label className="form-label small fw-bold">{t("settings.org.postalCode")}</label>
-                  <input
-                    type="text"
-                    className="form-control-custom"
+              <div className="row g-2 mb-3">
+                <div className="col-12 col-sm-4">
+                  <label htmlFor="organization-address-postalCode" className="form-label small fw-bold">{t("settings.org.postalCode")}</label>
+                  <input id="organization-address-postalCode"
+                    type="text" inputMode="numeric" autoComplete="postal-code"
+                    className="form-control"
                     value={addressForm.postal_code}
                     onChange={e => setAddressForm({...addressForm, postal_code: e.target.value})}
                   />
                 </div>
-                <div className="col-8">
-                  <label className="form-label small fw-bold">{t("settings.org.street")}</label>
-                  <input
+                <div className="col-12 col-sm-8">
+                  <label htmlFor="organization-address-street" className="form-label small fw-bold">{t("settings.org.street")}</label>
+                  <input id="organization-address-street"
                     type="text"
-                    className="form-control-custom"
+                    className="form-control"
                     value={addressForm.street}
                     onChange={e => setAddressForm({...addressForm, street: e.target.value})}
                     required
                   />
                 </div>
               </div>
-              <div className="row g-3 mb-3">
-                <div className="col-3">
-                  <label className="form-label small fw-bold">{t("settings.org.number")}</label>
-                  <input
+              <div className="row g-2 mb-3">
+                <div className="col-12 col-sm-3">
+                  <label htmlFor="organization-address-number" className="form-label small fw-bold">{t("settings.org.number")}</label>
+                  <input id="organization-address-number"
                     type="text"
-                    className="form-control-custom"
+                    className="form-control"
                     value={addressForm.number}
                     onChange={e => setAddressForm({...addressForm, number: e.target.value})}
                   />
                 </div>
-                <div className="col-9">
-                  <label className="form-label small fw-bold">{t("settings.org.complement")}</label>
-                  <input
+                <div className="col-12 col-sm-9">
+                  <label htmlFor="organization-address-complement" className="form-label small fw-bold">{t("settings.org.complement")}</label>
+                  <input id="organization-address-complement"
                     type="text"
-                    className="form-control-custom"
+                    className="form-control"
                     value={addressForm.complement}
                     onChange={e => setAddressForm({...addressForm, complement: e.target.value})}
                   />
                 </div>
               </div>
               <div className="mb-3">
-                <label className="form-label small fw-bold">{t("settings.org.neighborhood")}</label>
-                <input
+                <label htmlFor="organization-address-neighborhood" className="form-label small fw-bold">{t("settings.org.neighborhood")}</label>
+                <input id="organization-address-neighborhood"
                   type="text"
-                  className="form-control-custom"
+                  className="form-control"
                   value={addressForm.neighborhood}
                   onChange={e => setAddressForm({...addressForm, neighborhood: e.target.value})}
                 />
               </div>
-              <div className="row g-3 mb-4">
-                <div className="col-8">
-                  <label className="form-label small fw-bold">{t("settings.org.city")}</label>
-                  <input
+              <div className="row g-2 mb-3">
+                <div className="col-12 col-sm-8">
+                  <label htmlFor="organization-address-city" className="form-label small fw-bold">{t("settings.org.city")}</label>
+                  <input id="organization-address-city"
                     type="text"
-                    className="form-control-custom"
+                    className="form-control"
                     value={addressForm.city}
                     onChange={e => setAddressForm({...addressForm, city: e.target.value})}
                     required
                   />
                 </div>
-                <div className="col-4">
-                  <label className="form-label small fw-bold">{t("settings.org.state")}</label>
-                  <input
+                <div className="col-12 col-sm-4">
+                  <label htmlFor="organization-address-state" className="form-label small fw-bold">{t("settings.org.state")}</label>
+                  <input id="organization-address-state"
                     type="text"
-                    className="form-control-custom"
+                    className="form-control"
                     value={addressForm.state}
                     onChange={e => setAddressForm({...addressForm, state: e.target.value.toUpperCase()})}
                     maxLength={2}
@@ -1376,39 +1377,28 @@ export default function SettingsPage() {
                   {t("settings.org.primaryAddress")}
                 </label>
               </div>
-              <div className="d-flex justify-content-end gap-3">
-                <button type="button" onClick={() => setAddressModalOpen(false)} className="btn-secondary-elegant px-4 py-2">
+              <div className="organization-form-actions">
+                <button type="button" onClick={() => setAddressModalOpen(false)} className="btn btn-outline-secondary">
                   {t("settings.org.cancel")}
                 </button>
-                <button type="submit" disabled={savingAddress} className="btn-primary-elegant px-4 py-2 d-flex align-items-center gap-2">
+                <button type="submit" disabled={savingAddress} className="btn btn-primary d-inline-flex align-items-center gap-2">
                   {savingAddress ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
                   {t("settings.org.save")}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>}
 
       {/* Contact Modal */}
-      {contactModalOpen && (
-        <div className="modal-overlay" onClick={() => setContactModalOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()}>
-            <div className="modal-header d-flex justify-content-between align-items-center mb-4">
-              <div>
-                <h3 className="fw-bold h5 mb-1">{contactModalMode === 'edit' ? t("settings.org.editContact") : t("settings.org.newContact")}</h3>
-                <p className="small text-muted-foreground mb-0">{t("settings.org.organizationContact")}</p>
-              </div>
-              <button onClick={() => setContactModalOpen(false)} className="btn-icon-muted">
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveContact}>
+      {contactModalOpen && <Modal isOpen onClose={() => { if (!savingContact) setContactModalOpen(false); }}
+        title={contactModalMode === "edit" ? t("settings.org.editContact") : t("settings.org.newContact")}
+        description={t("settings.org.organizationContact")} maxWidth="organization-dialog">
+            <form onSubmit={handleSaveContact} className="organization-modal-form">
               <div className="mb-3">
-                <label className="form-label small fw-bold">{t("settings.org.contactName")}</label>
-                <input
+                <label htmlFor="organization-contact-contactName" className="form-label small fw-bold">{t("settings.org.contactName")}</label>
+                <input id="organization-contact-contactName"
                   type="text"
-                  className="form-control-custom"
+                  className="form-control"
                   value={contactForm.name}
                   onChange={e => setContactForm({...contactForm, name: e.target.value})}
                   placeholder={t("settings.org.contactNamePlaceholder")}
@@ -1416,9 +1406,9 @@ export default function SettingsPage() {
                 />
               </div>
               <div className="mb-3">
-                <label className="form-label small fw-bold">{t("settings.org.type")}</label>
-                <select
-                  className="form-control-custom"
+                <label htmlFor="organization-contact-type" className="form-label small fw-bold">{t("settings.org.type")}</label>
+                <select id="organization-contact-type"
+                  className="form-select"
                   value={contactForm.contact_type}
                   onChange={e => setContactForm({...contactForm, contact_type: e.target.value})}
                 >
@@ -1430,10 +1420,10 @@ export default function SettingsPage() {
                 </select>
               </div>
               <div className="mb-4">
-                <label className="form-label small fw-bold">{t("settings.org.value")}</label>
-                <input
+                <label htmlFor="organization-contact-value" className="form-label small fw-bold">{t("settings.org.value")}</label>
+                <input id="organization-contact-value"
                   type="text"
-                  className="form-control-custom"
+                  className="form-control"
                   value={contactForm.value}
                   onChange={e => setContactForm({...contactForm, value: e.target.value})}
                   placeholder={contactForm.contact_type === 'email' ? t("settings.org.contactValuePlaceholder") : '(00) 00000-0000'}
@@ -1452,19 +1442,17 @@ export default function SettingsPage() {
                   {t("settings.org.primaryContact")}
                 </label>
               </div>
-              <div className="d-flex justify-content-end gap-3">
-                <button type="button" onClick={() => setContactModalOpen(false)} className="btn-secondary-elegant px-4 py-2">
+              <div className="organization-form-actions">
+                <button type="button" onClick={() => setContactModalOpen(false)} className="btn btn-outline-secondary">
                   {t("settings.org.cancel")}
                 </button>
-                <button type="submit" disabled={savingContact} className="btn-primary-elegant px-4 py-2 d-flex align-items-center gap-2">
+                <button type="submit" disabled={savingContact} className="btn btn-primary d-inline-flex align-items-center gap-2">
                   {savingContact ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
                   {t("settings.org.save")}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>}
 
 
 
@@ -1633,21 +1621,6 @@ export default function SettingsPage() {
         .input-group-custom {
           position: relative;
         }
-        .organization-profile-form { padding:1.3rem; border:1px solid var(--border); border-radius:14px; background:var(--card); }
-        .organization-profile-form .section-header { margin-bottom:1.25rem !important; }
-        .organization-input-group { position:relative; }
-        .organization-input {
-          width:100%; min-height:2.65rem; padding:.6rem .85rem .6rem 2.7rem;
-          border:1px solid color-mix(in srgb,var(--border),var(--primary) 9%); border-radius:10px;
-          background:var(--background); color:var(--foreground); font-size:.875rem; font-weight:600;
-          transition:border-color .2s,box-shadow .2s,background-color .2s;
-        }
-        .organization-input::placeholder { color:var(--muted-foreground); font-weight:500; }
-        .organization-input:hover { border-color:color-mix(in srgb,var(--primary),var(--border) 55%); }
-        .organization-input:focus { outline:0; border-color:var(--primary); box-shadow:0 0 0 3px color-mix(in srgb,var(--primary),transparent 88%); }
-        .organization-input-icon { position:absolute; z-index:1; left:.85rem; top:50%; width:1rem; height:1rem; transform:translateY(-50%); color:var(--muted-foreground); pointer-events:none; }
-        .organization-profile-form .btn-primary-elegant { min-height:2.65rem; border-radius:10px; }
-        @media(max-width:767px){.organization-profile-form{padding:1rem}.organization-profile-form .btn-primary-elegant{width:100%}}
         .settings-shell { overflow:visible; }
         .preferences-page { max-width:980px; }
         .preferences-page > .dashboard-card {
@@ -1739,32 +1712,6 @@ export default function SettingsPage() {
         }
         .btn-icon-success:hover {
           background: color-mix(in srgb, var(--success), transparent 88%);
-        }
-        .logo-preview-container {
-          width: 80px;
-          height: 80px;
-          flex-shrink: 0;
-        }
-        .logo-preview {
-          width: 80px;
-          height: 80px;
-          object-fit: cover;
-          border: 1px solid var(--border);
-        }
-        .logo-placeholder {
-          width: 80px;
-          height: 80px;
-          background: var(--muted);
-          border: 1px dashed var(--border);
-        }
-        .logo-loading-overlay {
-          position: absolute;
-          inset: 0;
-          background: rgba(0,0,0,0.5);
-          border-radius: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
         }
         .cursor-pointer { cursor: pointer; }
         .btn-sm {

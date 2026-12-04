@@ -1,6 +1,7 @@
 import { veterinaryMessages } from "./veterinaryMessages";
 import { cropSalesMessages } from "./cropSalesMessages";
 import { segmentFeatureMessages } from "./segmentFeatureMessages";
+import { savedCardMessages } from "./savedCardMessages";
 import { settingsMessages } from "./settingsMessages";
 import { onboardingMessages } from "./onboardingMessages";
 import { dairyReproductionMessages } from "./dairyReproductionMessages";
@@ -13,6 +14,7 @@ export const messages = {
     ...cropSalesMessages["pt-BR"],
     ...segmentFeatureMessages["pt-BR"],
     ...settingsMessages["pt-BR"],
+    ...savedCardMessages["pt-BR"],
     ...onboardingMessages["pt-BR"],
     ...dairyReproductionMessages["pt-BR"],
     ...dairyReportMessages["pt-BR"],
@@ -5056,6 +5058,7 @@ export const messages = {
     ...cropSalesMessages["en"],
     ...segmentFeatureMessages["en"],
     ...settingsMessages["en"],
+    ...savedCardMessages["en"],
     ...onboardingMessages["en"],
     ...dairyReproductionMessages["en"],
     ...dairyReportMessages["en"],
@@ -10052,6 +10055,7 @@ export const messages = {
     ...cropSalesMessages["es"],
     ...segmentFeatureMessages["es"],
     ...settingsMessages["es"],
+    ...savedCardMessages["es"],
     ...onboardingMessages["es"],
     ...dairyReproductionMessages["es"],
     ...dairyReportMessages["es"],
@@ -15042,6 +15046,7 @@ export const messages = {
     ...cropSalesMessages["pt-PT"],
     ...segmentFeatureMessages["pt-PT"],
     ...settingsMessages["pt-PT"],
+    ...savedCardMessages["pt-PT"],
     ...onboardingMessages["pt-PT"],
     ...dairyReproductionMessages["pt-PT"],
     ...dairyReportMessages["pt-PT"],
