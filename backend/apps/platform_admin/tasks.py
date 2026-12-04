@@ -61,3 +61,35 @@ def process_organization_recovery(job_id):
 def maintain_organization_recoveries():
     from .recovery.service import maintain_recoveries
     maintain_recoveries()
+
+
+@shared_task
+def purge_background_task_runs():
+    """Retention of the background task history: successes 14 days, failures/retries 90 days.
+
+    Runs that stayed queued/running for more than 7 days were lost by the broker or a restarted
+    worker and are removed too. Deletes in batches to keep locks short."""
+    from datetime import timedelta
+
+    from django.db.models import Q
+    from django.utils import timezone
+
+    from .models import BackgroundTaskRun
+    from .task_signals import routine_task_id, routine_tasks
+
+    now = timezone.now()
+    S = BackgroundTaskRun.Status
+    expired = (
+        Q(status=S.SUCCESS, created_at__lt=now - timedelta(days=14))
+        | Q(status__in=[S.FAILURE, S.RETRY], created_at__lt=now - timedelta(days=90))
+        | Q(status__in=[S.QUEUED, S.RUNNING], created_at__lt=now - timedelta(days=7))
+    )
+    keep = [routine_task_id(name) for name in routine_tasks()]
+    queryset = BackgroundTaskRun.objects.filter(expired).exclude(task_id__in=keep)
+    removed = 0
+    while True:
+        ids = list(queryset.values_list("pk", flat=True)[:5000])
+        if not ids:
+            break
+        removed += BackgroundTaskRun.objects.filter(pk__in=ids).delete()[0]
+    return {"removed": removed}

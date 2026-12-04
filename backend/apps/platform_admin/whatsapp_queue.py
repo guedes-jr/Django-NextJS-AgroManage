@@ -1,7 +1,7 @@
 """Administrative WhatsApp outbox inspection, editing and explicit resending."""
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
@@ -85,6 +85,8 @@ def queue_list(request):
         BackgroundTaskRun.objects.filter(
             task_name="apps.notifications.tasks.check_operational_notifications"
         )
+        # Routine runs refresh one row (task_signals): the latest run is the latest start, not the latest row.
+        .order_by(F("started_at").desc(nulls_last=True))
         .values("status", "started_at", "finished_at")
         .first()
     )

@@ -1,5 +1,7 @@
 from decimal import Decimal
+from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from django.contrib.auth import get_user_model
 from django.test import override_settings
@@ -10,6 +12,7 @@ from rest_framework.test import APITestCase
 from apps.organizations.models import Organization
 
 from .gateways.base import GatewayResult, PaymentGatewayError
+from .gateways.asaas import AsaasGateway, CardPaymentDeclined
 from .models import Invoice, Payment, PaymentGatewayConfiguration, SavedPaymentCard, Subscription
 from .recurring import apply_gateway_status
 from .services import create_manual_invoice
@@ -57,6 +60,18 @@ class SavedCardTests(APITestCase):
             if response.status_code == 201:
                 self.assertEqual(tokenize.call_args.args[2], "127.0.0.1")
             return response
+
+    def test_asaas_card_error_logs_codes_without_sensitive_response(self):
+        gateway = AsaasGateway(self.configuration)
+        error = HTTPError("https://example.invalid", 403, "Forbidden", {}, BytesIO(
+            b'{"errors":[{"code":"permission_denied","description":"4111111111111111"}]}'
+        ))
+        with patch.object(gateway, "_urlopen", side_effect=error), self.assertLogs("apps.billing.gateways.asaas", level="WARNING") as logs:
+            with self.assertRaises(CardPaymentDeclined):
+                gateway._card_request("/creditCard/tokenizeCreditCard", {"number": "4111111111111111"})
+        self.assertIn("status=403", logs.output[0])
+        self.assertIn("permission_denied", logs.output[0])
+        self.assertNotIn("4111111111111111", logs.output[0])
 
     def test_registration_exposes_only_masked_metadata_and_allows_one_default(self):
         first = self.register()

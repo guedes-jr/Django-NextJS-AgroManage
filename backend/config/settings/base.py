@@ -346,6 +346,7 @@ CELERY_BEAT_SCHEDULE = {
     "telegram-outbox": {"task": "apps.notifications.tasks.process_telegram_outbox", "schedule": 30.0},
     "push-receipts": {"task": "apps.notifications.tasks.collect_push_receipts", "schedule": 900.0},
     "push-devices-cleanup": {"task": "apps.notifications.tasks.cleanup_push_devices", "schedule": crontab(minute=45, hour=3)},
+    "background-task-runs-retention": {"task": "apps.platform_admin.tasks.purge_background_task_runs", "schedule": crontab(minute=30, hour=3)},
     "whatsapp-outbox": {"task": "apps.notifications.tasks.process_whatsapp_outbox", "schedule": 30.0},
     "notifications-cleanup": {"task": "apps.notifications.tasks.cleanup_old_notifications", "schedule": crontab(minute=30, hour=3, day_of_week="sunday")},
     "integration-credential-expiry": {"task": "apps.integrations.tasks.remind_expiring_credentials", "schedule": crontab(minute=10, hour=8)},

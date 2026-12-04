@@ -9,6 +9,7 @@ one. Webhooks are authenticated by the token configured in the Asaas panel, sent
 """
 import hmac
 import json
+import logging
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -20,6 +21,8 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from .base import BasePaymentGateway, GatewayChargeRequest, GatewayResult, PaymentGatewayError
+
+logger = logging.getLogger(__name__)
 
 
 class CardPaymentDeclined(PaymentGatewayError):
@@ -167,10 +170,23 @@ class AsaasGateway(BasePaymentGateway):
         try:
             return self._urlopen("POST", path, payload)
         except HTTPError as exc:
+            operation = "tokenize" if path == "/creditCard/tokenizeCreditCard" else "pay_with_card"
+            codes = []
+            try:
+                body = json.loads(exc.read(65536))
+                errors = body.get("errors", []) if isinstance(body, dict) else []
+                if isinstance(errors, list):
+                    codes = [item["code"] for item in errors[:20] if isinstance(item, dict)
+                             and isinstance(item.get("code"), str)
+                             and re.fullmatch(r"[A-Za-z_]{1,80}", item["code"])]
+            except (ValueError, OSError):
+                pass
+            logger.warning("Asaas card request failed: operation=%s status=%s codes=%s", operation, exc.code, codes or ["unavailable"])
             if exc.code in {400, 401, 403, 404, 422}:
                 raise CardPaymentDeclined("O Asaas recusou a operação. Confira os dados ou use outro cartão.") from None
             raise PaymentGatewayError("O Asaas não confirmou a operação.") from None
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, ValueError) as exc:
+            logger.warning("Asaas card request failed: operation=%s error_type=%s", "tokenize" if path == "/creditCard/tokenizeCreditCard" else "pay_with_card", type(exc).__name__)
             raise PaymentGatewayError("O Asaas não confirmou a operação.") from None
 
     @sensitive_variables("data")
