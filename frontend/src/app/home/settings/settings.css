@@ -109,3 +109,92 @@
   .member-side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   .role-cards, .member-scope-grid { grid-template-columns: 1fr; }
 }
+
+/* Subscription invoices and payment controls share the workspace palette. */
+.billing-invoice, .settings-section.billing-preference, .billing-history {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.billing-invoice { overflow: hidden; }
+.billing-invoice-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+}
+.billing-invoice-identity, .billing-invoice-balance {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.billing-invoice-balance strong {
+  color: var(--foreground);
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+.billing-invoice-body, .settings-section.billing-preference, .billing-history { padding: 12px 14px; }
+.billing-preference > .settings-section-header { margin-top: 0; }
+.billing-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 8px;
+}
+.billing-method.btn {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--foreground);
+  background: var(--card);
+  text-align: start;
+  font-weight: 600;
+}
+.billing-method:hover, .billing-method[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.billing-method:focus-visible, .billing-gateway-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.billing-method-icon {
+  display: grid;
+  flex: none;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--secondary);
+  color: var(--primary);
+}
+.billing-method-indicator { flex: none; margin-inline-start: auto; color: var(--primary); }
+.billing-payment-details {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px;
+  background: var(--muted);
+}
+.billing-pix-code { border-radius: 8px; background: white; padding: 6px; }
+.billing-gateway-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 4px;
+  font-size: 0.85rem;
+}
+@media (max-width: 991.98px) {
+  .billing-gateway-link { min-height: 44px; }
+}

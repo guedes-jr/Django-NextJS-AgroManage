@@ -5,6 +5,7 @@ import type {User} from '../auth/contracts';
 export function canReadOrganization(user:User){return !user.force_password_change&&!user.is_platform_staff&&!user.affiliate_portal_only&&['admin','manager'].includes(user.access.role);}
 export function canEditOrganization(user:User){return canReadOrganization(user)&&user.access.role==='admin'&&!user.access.read_only;}
 const s=z.string().nullable().optional();
+export const paymentMethods=['pix','boleto','credit_card'] as const;
 const money=z.union([z.string(),z.number()]).nullable().optional();
 /** Itemized monthly amount (apps/billing/pricing.py): segments minus discounts, never negative. */
 const discountLine=z.object({id:z.string(),description:z.string(),kind:z.string(),source:z.string(),amount:z.string()});
@@ -18,7 +19,7 @@ export const organizationSchema=z.object({
  id:z.uuid(),name:z.string(),document:s,plan_display:s,language:z.string(),status_display:s,email:s,phone:s,address:s,farms_count:z.number().nullable().optional(),storage_used:z.number().nullable().optional(),
  contacts:z.array(z.object({id:z.string(),label:s,tipo:s,kind:s,value:s,valor:s}).passthrough()).optional().default([]),
  addresses:z.array(z.object({id:z.string()}).passthrough()).optional().default([]),
- subscription:z.object({status:s,billing_cycle:s,items:z.array(z.object({id:z.string(),segment_code:s,segment_name:s,tier_label:s,final_monthly_price:money}).passthrough()).optional().default([]),price:priceSchema.nullable().optional()}).passthrough().nullable().optional(),
+ subscription:z.object({status:s,billing_cycle:s,preferred_payment_method:s,payment_methods:z.array(z.string()).optional(),trial_ends_at:s,items:z.array(z.object({id:z.string(),segment_code:s,segment_name:s,tier_label:s,final_monthly_price:money}).passthrough()).optional().default([]),price:priceSchema.nullable().optional()}).passthrough().nullable().optional(),
 });
 
 /** Coupon codes: letters, digits, hyphen and underscore (same rule as the platform). */
@@ -33,7 +34,6 @@ export const planInvoicesSchema=z.object({subscription_status:s,results:z.array(
  id:z.string(),number:z.string(),status:z.string(),due_date:z.string(),total:z.string(),balance:z.string(),overdue:z.boolean(),payment_url:z.string().optional().default(''),notes:z.string().optional().default(''),
 }).passthrough())});
 export type PlanInvoices=z.infer<typeof planInvoicesSchema>;
-export const paymentMethods=['pix','boleto','credit_card'] as const;
 /** Methods enabled in the organization's gateway (``subscription.payment_methods``); all when the API does not send them. */
 export function enabledPaymentMethods(subscription:unknown){
   const value=(subscription as {payment_methods?:unknown}|null|undefined)?.payment_methods;

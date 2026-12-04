@@ -19,7 +19,7 @@ export function SubscribeScreen(){
  const user=state.status==='signedIn'?state.session.user:null;
  const expired=!!user&&isTrialExpired(user);const isAdmin=user?.access.role==='admin';
  const org=useQuery({queryKey:['organization','subscribe'],enabled:isAdmin,queryFn:({signal})=>controller.myOrganization(signal)});
- const subscription=org.data?.subscription as (NonNullable<NonNullable<typeof org.data>['subscription']>&{preferred_payment_method?:string;trial_ends_at?:string|null})|null|undefined;
+ const subscription=org.data?.subscription;
  const offered=enabledPaymentMethods(subscription);const saved=offered.find(m=>m===subscription?.preferred_payment_method);
  const [picked,setPicked]=useState<PaymentMethod|null>(null);const method=picked??saved??null;
  const [busy,setBusy]=useState<''|'save'|'subscribe'>('');
@@ -31,8 +31,8 @@ export function SubscribeScreen(){
   try{await controller.savePaymentMethod(method);setMessage({tone:'success',text:t.methodSaved});}catch(error){setMessage({tone:'danger',text:failure(error)});}finally{setBusy('');}};
  const confirm=async()=>{if(!method){setMessage({tone:'danger',text:t.chooseMethod});return;}setBusy('subscribe');setMessage(null);
   try{const {invoice}=await controller.confirmSubscription(method);setMessage({tone:'success',text:invoice?fill(t.invoiceReady,{number:invoice.number,amount:money(invoice.total)}):t.noInvoice});
-   // Blocking stage: the refreshed access already opens the app. From the route, go back to Início.
-   if(!expired)router.replace('/');}
+   if(invoice)router.replace('/organization');
+   else if(!expired)router.replace('/');}
   catch(error){setMessage({tone:'danger',text:failure(error)});}finally{setBusy('');}};
  const trialEnd=subscription?.trial_ends_at??user?.access.trial_ends_at;
  const price=subscription?.price;

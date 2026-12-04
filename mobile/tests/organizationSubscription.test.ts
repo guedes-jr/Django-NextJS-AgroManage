@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {create,type AxiosAdapter} from 'axios';
 import {createAuthApi} from '../src/services/authApi';
-import {couponSchema,organizationSchema,priceDiscounts} from '../src/features/organization/contracts';
+import {couponSchema,enabledPaymentMethods,organizationSchema,priceDiscounts,safePaymentUrl} from '../src/features/organization/contracts';
 import {organizationMessages} from '../src/features/organization/messages';
 
 const price={currency:'BRL',gross:'150.00',subtotal:'140.00',discount_total:'24.00',total:'126.00',
@@ -32,4 +32,34 @@ test('redeeming sends the upper-case code and validates the new price',async()=>
 
 test('subscription texts exist in the four languages',()=>{
  for(const copy of Object.values(organizationMessages))for(const key of ['total','discounts','coupon','couponApply','couponInvalid','yearly'] as const)assert.ok(copy[key]?.trim(),key);
+});
+
+test('subscription payment settings respect enabled methods and preserve the preference',()=>{
+ const org=organizationSchema.parse({id:'6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d',name:'Org',language:'pt-BR',subscription:{
+  status:'active',preferred_payment_method:'credit_card',payment_methods:['credit_card','pix','unknown'],
+ }});
+ assert.equal(org.subscription?.preferred_payment_method,'credit_card');
+ assert.deepEqual(enabledPaymentMethods(org.subscription),['pix','credit_card']);
+ assert.deepEqual(enabledPaymentMethods({payment_methods:[]}),[]);
+});
+
+test('invoice actions request Pix, boleto, or the hosted card page for the selected invoice',async()=>{
+ const id='6a4b3d2c-1e0f-4a9b-8c7d-6e5f4a3b2c1d';
+ const responses={
+  pix:{pix_copy_paste:'000201',pix_qr_image:'base64',expires_at:'2026-12-04T20:00:00Z'},
+  boleto:{digitable_line:'123456',bank_slip_url:'https://example.com/boleto'},
+  credit_card:{payment_url:'https://example.com/invoice'},
+ };
+ const adapter:AxiosAdapter=async config=>{
+  assert.equal(config.url,`organizations/me/invoices/${id}/payment/`);
+  const method=config.params.method as keyof typeof responses;
+  assert.ok(responses[method]);
+  return {config,data:{method,amount:'126.00',...responses[method]},status:200,statusText:'OK',headers:{}};
+ };
+ const api=createAuthApi('https://example.com/api/v1/',create({adapter}));
+ const tokens={access:'a',refresh:'r'};
+ assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'pix')).pix_copy_paste,'000201');
+ assert.equal((await api.invoicePayment(tokens,'pt-BR',id,'boleto')).digitable_line,'123456');
+ assert.equal(safePaymentUrl((await api.invoicePayment(tokens,'pt-BR',id,'credit_card')).payment_url),'https://example.com/invoice');
+ assert.equal(safePaymentUrl('http://example.com/invoice'),null);
 });

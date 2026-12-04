@@ -1,5 +1,7 @@
 "use client";
 
+import type { PaymentMethod } from "@/services/onboarding";
+
 import WhatsAppContactOptions from "@/components/auth/WhatsAppContactOptions";
 import SegmentFeaturesPanel from "@/components/settings/SegmentFeaturesPanel";
 import { BackupPanel } from "@/components/settings/BackupPanel";
@@ -95,6 +97,8 @@ interface Organization {
     billing_total: string;
     items: Array<{ id: string; tier_id: string; segment_code: string; segment_name: string; segment_subtitle: string; tier_label: string; final_monthly_price: string | null }>;
     price?: PriceBreakdown;
+    preferred_payment_method?: PaymentMethod | "";
+    payment_methods?: PaymentMethod[];
   } | null;
 }
 
@@ -338,7 +342,8 @@ export default function SettingsPage() {
             storageLimit: limits.storage
           });
         } catch (subErr) {
-          console.error("Error fetching subscription data:", subErr);
+          setOrg(null);
+          throw subErr;
         }
       } else if (activeTab === "preferences") {
         const res = await apiClient.get<UserPreferences>("/auth/preferences/");
@@ -1199,6 +1204,9 @@ export default function SettingsPage() {
                 {activeTab === "subscription" && (
                   <SubscriptionPanel
                     price={org?.subscription?.price}
+                    subscription={org?.subscription}
+                    canPay={currentUser?.role === "admin" || currentUser?.role === "manager"}
+                    onPaymentMethodChange={method => setOrg(current => current?.subscription ? { ...current, subscription: { ...current.subscription, preferred_payment_method: method } } : current)}
                     statusLabel={org?.subscription?.status === "active" ? t("settings.subscription.active") : org?.subscription?.status || "—"}
                     billingCycle={org?.subscription?.billing_cycle}
                     canManage={currentUser?.role === "admin"}

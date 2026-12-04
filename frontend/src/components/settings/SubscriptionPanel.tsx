@@ -8,6 +8,8 @@ import { useToast } from "@/components/ui/Toast";
 import { type TranslationKey, useOrganizationLocale } from "@/lib/locale";
 import { apiClient } from "@/services/api";
 import { memberError } from "@/services/memberService";
+import { SubscriptionPaymentPreference } from "./SubscriptionPaymentPreference";
+import type { PaymentMethod } from "@/services/onboarding";
 import { PlanInvoices } from "@/components/settings/PlanInvoices";
 
 export type PriceDiscount = { id: string; description: string; kind: string; source: string; amount: string };
@@ -18,7 +20,10 @@ export type PriceBreakdown = {
 };
 type Usage = { label: string; used: string; limit: string; percent: number | null }[];
 
-export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage, usage, onChangeSegments, changing, onPriceChange }: {
+export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage, usage, onChangeSegments, changing, onPriceChange, subscription, canPay, onPaymentMethodChange }: {
+  subscription?: { status: string; preferred_payment_method?: PaymentMethod | ""; payment_methods?: PaymentMethod[] } | null;
+  canPay: boolean;
+  onPaymentMethodChange: (method: PaymentMethod) => void;
   price: PriceBreakdown | null | undefined;
   statusLabel: string;
   billingCycle: string | undefined;
@@ -50,6 +55,14 @@ export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage,
   };
 
   return <div className="d-flex flex-column gap-4">
+    {canPay && <PlanInvoices methods={subscription?.payment_methods}/>}
+    {canPay && subscription && <SubscriptionPaymentPreference
+      saved={subscription.preferred_payment_method}
+      enabled={subscription.payment_methods}
+      trial={subscription.status === "trialing"}
+      canManage={canManage}
+      onSave={onPaymentMethodChange}
+    />}
     <section className="settings-section">
       <header className="settings-section-header">
         <div><h2>{t("subscription.breakdown")}</h2></div>
@@ -94,7 +107,6 @@ export function SubscriptionPanel({ price, statusLabel, billingCycle, canManage,
       </form>
     </section>
 
-    <PlanInvoices/>
     <section className="settings-section">
       <header className="settings-section-header"><div><h2>{t("subscription.limits")}</h2></div></header>
       <div className="usage-grid">{usage.map(row => <div key={row.label}>
