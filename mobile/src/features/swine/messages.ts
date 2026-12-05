@@ -153,7 +153,7 @@ type Copy = {
 const pt: Copy = {
   title: 'Suinocultura',
   subtitle: 'Acompanhe os animais e lotes por fase produtiva.',
-  scopeHint: 'Dados de todas as fazendas autorizadas da organização; este serviço ainda não permite filtrar por fazenda.',
+  scopeHint: 'Todas as fazendas da organização.',
   open: 'Ver fase',
   openRecord: 'Ver ficha completa',
   total: 'registros',
@@ -333,7 +333,7 @@ const pt: Copy = {
 const en: Copy = {
   title: 'Swine',
   subtitle: 'Track animals and batches by production phase.',
-  scopeHint: 'Data covers all authorized farms in the organization; this service does not yet support filtering by farm.',
+  scopeHint: 'All farms in the organization.',
   open: 'View phase',
   openRecord: 'View full record',
   total: 'records',
@@ -513,7 +513,7 @@ const en: Copy = {
 const es: Copy = {
   title: 'Porcicultura',
   subtitle: 'Consulta animales y lotes por fase productiva.',
-  scopeHint: 'Datos de todas las granjas autorizadas de la organización; este servicio aún no permite filtrar por granja.',
+  scopeHint: 'Todas las granjas de la organización.',
   open: 'Ver fase',
   openRecord: 'Ver ficha completa',
   total: 'registros',
@@ -696,7 +696,7 @@ export const swineMessages: Record<Language, Copy> = {
     ...pt,
     title: 'Suinicultura',
     subtitle: 'Acompanhe os animais e lotes por fase produtiva.',
-    scopeHint: 'Dados de todas as explorações autorizadas da organização; este serviço ainda não permite filtrar por exploração.',
+    scopeHint: 'Todas as explorações da organização.',
     open: 'Ver fase',
     total: 'registos',
     previous: 'Anterior',

@@ -279,7 +279,7 @@ function Summary({today,onHerd,onRoutines,title}:{today:string;onHerd:()=>void;o
     {!qualityAlerts.isError&&qualityAlerts.data?.next&&<AgendaButton label={tankMessages[language].open} onPress={()=>router.push('/milk/tanks')}/>}
    </View>}
    {showAlert('health')&&(withdrawals.isError||!!withdrawals.data?.count)&&<View style={s.card}>
-    <Text accessibilityRole="header" style={v.shortcutTitle}>{cattle.milkWithdrawal}{!withdrawals.isError&&withdrawals.data?` (${number(withdrawals.data.count)})`:''}</Text>
+    <Text accessibilityRole="header" style={v.shortcutTitle}>{cattle.milkWithdrawalFilter}{!withdrawals.isError&&withdrawals.data?` (${number(withdrawals.data.count)})`:''}</Text>
     {withdrawals.isError?<><Text accessibilityRole="alert" style={s.error}>{w.error}</Text><AgendaButton label={w.retry} onPress={()=>void refetchWithdrawals()}/></>:
      withdrawals.data?.results.slice(0,5).map(row=>'milk_withdrawal_until' in row&&row.milk_withdrawal_until&&(
       <Pressable key={row.id} accessibilityRole="link" style={v.stockItem} onPress={()=>router.push({pathname:'/cattle/[production]/[id]',params:{production:'dairy',id:row.id,kind:'animals',farm:row.farm}})}>

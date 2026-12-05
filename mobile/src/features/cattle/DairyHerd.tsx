@@ -33,7 +33,7 @@ export function DairyHerd({initialMilkWithdrawal=false}:{initialMilkWithdrawal?:
    {writable&&<HeaderAction label={kind==='animals'?t.newAnimal:t.newBatch} onPress={()=>router.push(kind==='animals'?{pathname:'/cattle/[production]/form',params:{production:'dairy',mode:'create'}}:{pathname:'/cattle/[production]/batch-form',params:{production:'dairy'}})}/>}</View>
   <Segmented value={kind} onChange={value=>{setKind(value);setStatus('active');}} options={(['animals','batches'] as const).map(value=>({value,label:c[value]}))}/>
   <SearchBar value={search} onChange={setSearch} placeholder={t.search} language={language}/>
-  {kind==='animals'&&<AgendaButton label={c.milkWithdrawal} selected={milkWithdrawal} onPress={()=>setMilkWithdrawal(value=>!value)}/>}
+  {kind==='animals'&&<AgendaButton label={c.milkWithdrawalFilter} selected={milkWithdrawal} onPress={()=>setMilkWithdrawal(value=>!value)}/>}
   {kind==='animals'&&lotRows.length>0&&<FilterChips label={t.lot} value={batch??'all'} onChange={setLot} options={[{value:'all',label:t.allLots},...lotRows.map(row=>({value:row.id,label:row.batch_code}))]}/>}
   <FilterChips label={c.status} value={status} onChange={setStatus} options={(['active','all','sold',kind==='animals'?'dead':'finished'] as CattleQuery['status'][]).map(value=>({value,label:c[value]}))}/>
   {list.isError&&!!list.rows.length&&<ErrorState message={c.cachedError} language={language} onRetry={()=>void refetch()}/>}
