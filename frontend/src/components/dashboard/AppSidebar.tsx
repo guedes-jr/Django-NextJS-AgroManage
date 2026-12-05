@@ -20,6 +20,8 @@ import {
   Stethoscope,
   Warehouse,
   X,
+  ChevronLeft,
+  ChevronRight,
   type LucideProps,
 } from "lucide-react";
 import { barn, pigHead } from "@lucide/lab";
@@ -98,9 +100,12 @@ interface AppSidebarProps {
   access?: OrganizationAccess | null;
   isOpen?: boolean;
   onClose?: () => void;
+  /** Desktop only: icons-only rail; the drawer below 992px always shows labels. */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
-export function AppSidebar({ isOpen, onClose, access = null }: AppSidebarProps) {
+export function AppSidebar({ isOpen, onClose, access = null, collapsed = false, onToggleCollapsed }: AppSidebarProps) {
   const pathname = usePathname();
   const { t } = useOrganizationLocale();
   const [organization, setOrganization] = useState<SidebarOrganization | null>(null);
@@ -170,9 +175,22 @@ export function AppSidebar({ isOpen, onClose, access = null }: AppSidebarProps) 
   return (
     <aside
       id="dashboard-sidebar"
-      className={`dashboard-sidebar text-white ${isOpen ? "show" : ""}`}
+      className={`dashboard-sidebar text-white ${isOpen ? "show" : ""} ${collapsed ? "collapsed" : ""}`}
       aria-label={t("sidebar.aria")}
     >
+      {onToggleCollapsed && (
+        <button
+          type="button"
+          className="sidebar-collapse-toggle"
+          onClick={onToggleCollapsed}
+          aria-controls="dashboard-sidebar"
+          aria-expanded={!collapsed}
+          aria-label={t(collapsed ? "sidebar.expand" : "sidebar.collapse")}
+          title={t(collapsed ? "sidebar.expand" : "sidebar.collapse")}
+        >
+          {collapsed ? <ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" /> : <ChevronLeft size={14} strokeWidth={2.4} aria-hidden="true" />}
+        </button>
+      )}
       <header className="sidebar-brand">
         <div className="sidebar-brand-mark" aria-hidden="true">
           <Image
@@ -212,11 +230,12 @@ export function AppSidebar({ isOpen, onClose, access = null }: AppSidebarProps) 
                       className={`sidebar-link ${active ? "active" : ""}`}
                       onClick={onClose}
                       aria-current={active ? "page" : undefined}
+                      title={collapsed ? t(itemLabels[item.title]) : undefined}
                     >
                       <span className={`sidebar-link-icon tone-${item.iconTone}`} aria-hidden="true">
                         <item.icon size={19} strokeWidth={1.8} />
                       </span>
-                      <span>{t(itemLabels[item.title])}</span>
+                      <span className="sidebar-link-label">{t(itemLabels[item.title])}</span>
                       {item.underDevelopment && (
                         <span className="sidebar-link-badge">{t("sidebar.comingSoon")}</span>
                       )}
@@ -229,19 +248,20 @@ export function AppSidebar({ isOpen, onClose, access = null }: AppSidebarProps) 
           ))}
         </nav>
         <footer className="sidebar-footer">
-          <Link href="/home/suporte" className={`sidebar-link sidebar-settings-link ${isActive("/home/suporte") ? "active" : ""}`} onClick={onClose} aria-current={isActive("/home/suporte") ? "page" : undefined}>
-            <span className="sidebar-link-icon" aria-hidden="true"><Headphones size={19} /></span><span>{t("sidebar.support")}</span>
+          <Link href="/home/suporte" className={`sidebar-link sidebar-settings-link ${isActive("/home/suporte") ? "active" : ""}`} onClick={onClose} aria-current={isActive("/home/suporte") ? "page" : undefined} title={collapsed ? t("sidebar.support") : undefined}>
+            <span className="sidebar-link-icon" aria-hidden="true"><Headphones size={19} /></span><span className="sidebar-link-label">{t("sidebar.support")}</span>
           </Link>
           {access?.role !== "operator" && <Link
             href="/home/settings"
             className={`sidebar-link sidebar-settings-link ${isActive("/home/settings") ? "active" : ""}`}
             onClick={onClose}
             aria-current={isActive("/home/settings") ? "page" : undefined}
+            title={collapsed ? t("sidebar.settings") : undefined}
           >
             <span className="sidebar-link-icon" aria-hidden="true">
               <Settings size={19} strokeWidth={isActive("/home/settings") ? 2.3 : 2} />
             </span>
-            <span>{t("sidebar.settings")}</span>
+            <span className="sidebar-link-label">{t("sidebar.settings")}</span>
           </Link>}
         </footer>
       </div>

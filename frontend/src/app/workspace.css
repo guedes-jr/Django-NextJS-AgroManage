@@ -1,6 +1,7 @@
 /* Authenticated workspaces share spacing without changing public pages or login. */
 .app-workspace {
   --workspace-sidebar-width: 232px;
+  --workspace-sidebar-collapsed-width: 72px;
   --workspace-content-width: 1600px;
 }
 

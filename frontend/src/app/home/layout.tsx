@@ -6,7 +6,7 @@ import { TrialBanner } from "@/components/onboarding/TrialBanner";
 import { WelcomeTour } from "@/components/onboarding/WelcomeTour";
 import Link from "next/link";
 import { OrganizationAccessContext } from "@/components/auth/OrganizationAccessContext";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { AppSidebar } from "@/components/dashboard/AppSidebar";
 import { TopBar } from "@/components/dashboard/TopBar";
 import { SupportAccessBanner } from "@/components/platform/SupportAccessBanner";
@@ -16,6 +16,28 @@ import CampaignAlertBanner from "@/components/notifications/CampaignAlertBanner"
 import { OrganizationLocaleProvider, useOrganizationLocale } from "@/lib/locale";
 import { isAxiosError } from "axios";
 import { DairyOutboxStatus } from "@/components/pwa/DairyOutboxStatus";
+
+const SIDEBAR_COLLAPSED_KEY = "fm.sidebarCollapsed";
+const SIDEBAR_COLLAPSED_EVENT = "fm:sidebar-collapsed";
+
+function readSidebarCollapsed() {
+  try { return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1"; } catch { return false; }
+}
+
+function writeSidebarCollapsed(value: boolean) {
+  try { window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, value ? "1" : "0"); } catch { /* storage unavailable: preference not kept */ }
+  window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
+}
+
+function subscribeSidebarCollapsed(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => { if (event.key === SIDEBAR_COLLAPSED_KEY) onChange(); };
+  window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+}
 
 export default function HomeLayout({
   children,
@@ -72,6 +94,9 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
     if (access?.role === "veterinarian" && pathname === "/home" && !(access.segments || []).some(code => code !== "area-veterinario")) router.replace(VETERINARY_PATH);
   }, [access, pathname, router]);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Desktop preference kept in the browser so the rail survives navigation, new visits and other tabs.
+  const isSidebarCollapsed = useSyncExternalStore(subscribeSidebarCollapsed, readSidebarCollapsed, () => false);
+  const toggleSidebarCollapsed = useCallback(() => writeSidebarCollapsed(!readSidebarCollapsed()), []);
   const openSidebar = useCallback(() => setIsSidebarOpen(true), []);
   const closeSidebar = useCallback(() => setIsSidebarOpen(false), []);
 
@@ -98,7 +123,7 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
 
   return (
     <OrganizationAccessContext.Provider value={access}><NotificationProvider><div className="app-workspace d-flex" style={{ minHeight: "100vh" }}>
-      <AppSidebar access={access} isOpen={isSidebarOpen} onClose={closeSidebar} />
+      <AppSidebar access={access} isOpen={isSidebarOpen} onClose={closeSidebar} collapsed={isSidebarCollapsed} onToggleCollapsed={toggleSidebarCollapsed} />
       
       {/* Mobile Overlay */}
       {isSidebarOpen && (
