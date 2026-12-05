@@ -33,7 +33,7 @@ export function ScreenIntro({title,subtitle,badge,action}:{title:string;subtitle
 
 /** Compact primary button for headers (e.g. "+ Novo produto"). Full-width form actions keep `AgendaButton variant="primary"`. */
 export function HeaderAction({label,onPress,icon='plus'}:{label:string;onPress:()=>void;icon?:'plus'|'none'}){
- return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({pressed})=>[m.headerAction,pressed&&m.pressed]}>{icon==='plus'&&<Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={colors.surface} strokeWidth={2.4} strokeLinecap="round" aria-hidden={true}><Path d="M12 5v14M5 12h14"/></Svg>}<Text style={m.headerActionText} numberOfLines={1}>{label}</Text></Pressable>;
+ return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({pressed})=>[m.headerAction,pressed&&m.pressed]}>{icon==='plus'&&<Svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke={colors.surface} strokeWidth={2.4} strokeLinecap="round" aria-hidden={true}><Path d="M12 5v14M5 12h14"/></Svg>}<Text style={m.headerActionText} numberOfLines={2}>{label}</Text></Pressable>;
 }
 
 /** Search field with icon and clear button; reports the debounced value. */
@@ -60,13 +60,13 @@ export function SelectChip({label,value,active,onPress}:{label:string;value?:str
 
 /** Segmented control for 2–4 short exclusive views. */
 export function Segmented<T extends string>({options,value,onChange}:{options:{value:T;label:string}[];value:T;onChange:(value:T)=>void}){
- return <View accessibilityRole="tablist" style={m.segmented}>{options.map(option=>{const selected=option.value===value;return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>onChange(option.value)} style={[m.segment,selected&&m.segmentActive]}><Text style={[m.segmentText,selected&&m.segmentTextActive]} numberOfLines={1}>{option.label}</Text></Pressable>;})}</View>;
+ return <View accessibilityRole="tablist" style={m.segmented}>{options.map(option=>{const selected=option.value===value;return <Pressable key={option.value} accessibilityRole="tab" accessibilityState={{selected}} onPress={()=>onChange(option.value)} style={[m.segment,selected&&m.segmentActive]}><Text style={[m.segmentText,selected&&m.segmentTextActive]} numberOfLines={2}>{option.label}</Text></Pressable>;})}</View>;
 }
 
 export type Kpi={key:string;label:string;value:string;tone?:StatusTone;selected?:boolean;onPress?:()=>void;hint?:string};
 /** Short row of indicators; a pressable KPI applies the matching filter. */
 export function KpiStrip({items}:{items:Kpi[]}){
- return <View style={m.kpis}>{items.map(item=>{const tone=item.tone??'neutral';const body=<><Text style={m.kpiLabel} numberOfLines={2}>{item.label}</Text><Text style={[m.kpiValue,item.tone&&item.tone!=='neutral'&&{color:toneText[tone]}]} numberOfLines={1} adjustsFontSizeToFit>{item.value}</Text>{!!item.hint&&<Text style={m.kpiHint} numberOfLines={2}>{item.hint}</Text>}</>;
+ return <View style={m.kpis}>{items.map(item=>{const tone=item.tone??'neutral';const body=<><Text style={m.kpiLabel}>{item.label}</Text><Text style={[m.kpiValue,item.tone&&item.tone!=='neutral'&&{color:toneText[tone]}]} numberOfLines={1} adjustsFontSizeToFit>{item.value}</Text>{!!item.hint&&<Text style={m.kpiHint} numberOfLines={2}>{item.hint}</Text>}</>;
   return item.onPress?<Pressable key={item.key} accessibilityRole="button" accessibilityState={{selected:!!item.selected}} accessibilityLabel={`${item.label}: ${item.value}`} onPress={item.onPress} style={({pressed})=>[m.kpi,item.tone&&item.tone!=='neutral'&&{backgroundColor:toneSurface[tone],borderColor:toneSurface[tone]},item.selected&&m.kpiSelected,pressed&&m.pressed]}>{body}</Pressable>:<View key={item.key} style={m.kpi}>{body}</View>;})}</View>;
 }
 
@@ -129,7 +129,7 @@ export type Metric={label:string;value:string;unit?:string;tone?:StatusTone};
 /** Quantities with unit; wraps to 2 columns on narrow screens. */
 export function MetricGrid({items,columns=3}:{items:Metric[];columns?:2|3|4}){
  const basis=columns===4?'22%':columns===2?'45%':'30%';
- return <View style={m.metrics}>{items.map(item=><View key={item.label} style={[m.metric,{flexBasis:basis}]}><Text style={m.kpiLabel} numberOfLines={2}>{item.label}</Text><Text style={[m.metricValue,item.tone&&item.tone!=='neutral'&&{color:toneText[item.tone]}]}>{item.value}{!!item.unit&&<Text style={m.metricUnit}> {item.unit}</Text>}</Text></View>)}</View>;
+ return <View style={m.metrics}>{items.map(item=><View key={item.label} style={[m.metric,{flexBasis:basis}]}><Text style={m.kpiLabel}>{item.label}</Text><Text style={[m.metricValue,item.tone&&item.tone!=='neutral'&&{color:toneText[item.tone]}]}>{item.value}{!!item.unit&&<Text style={m.metricUnit}> {item.unit}</Text>}</Text></View>)}</View>;
 }
 /** Label/value pairs for complementary fields of a record. */
 export function InfoList({rows}:{rows:[string,string|null|undefined][]}){
@@ -196,7 +196,7 @@ const m=StyleSheet.create({
  introTitle:{...type.screenTitle},
  introSubtitle:{...type.meta},
  headerAction:{flexDirection:'row',alignItems:'center',gap:6,minHeight:touchTarget,paddingHorizontal:14,borderRadius:radius.pill,backgroundColor:colors.primary,maxWidth:200},
- headerActionText:{fontSize:14,fontWeight:'700',color:colors.surface,flexShrink:1},
+ headerActionText:{fontSize:14,lineHeight:18,fontWeight:'700',color:colors.surface,flexShrink:1},
  search:{flexDirection:'row',alignItems:'center',gap:space.sm,minHeight:48,paddingLeft:14,paddingRight:6,borderRadius:radius.md,borderWidth:1,borderColor:colors.inputBorder,backgroundColor:colors.surface},
  searchInput:{flex:1,minWidth:0,minHeight:46,fontSize:16,color:colors.text},
  searchClear:{width:touchTarget-8,height:touchTarget-8,alignItems:'center',justifyContent:'center',borderRadius:radius.pill,backgroundColor:colors.track},
@@ -210,7 +210,7 @@ const m=StyleSheet.create({
  segmented:{flexDirection:'row',backgroundColor:colors.track,borderRadius:radius.md,padding:3,gap:3},
  segment:{flex:1,minHeight:touchTarget-4,justifyContent:'center',alignItems:'center',paddingHorizontal:space.sm,borderRadius:9},
  segmentActive:{backgroundColor:colors.surface,boxShadow:'0 1px 3px rgba(22,63,44,0.12)'},
- segmentText:{fontSize:14,fontWeight:'600',color:colors.muted},
+ segmentText:{fontSize:14,lineHeight:18,fontWeight:'600',color:colors.muted,textAlign:'center'},
  segmentTextActive:{color:colors.forest,fontWeight:'700'},
  kpis:{flexDirection:'row',gap:space.sm},
  kpi:{flex:1,minWidth:0,gap:2,padding:space.md,borderRadius:radius.lg,borderWidth:1,borderColor:colors.borderSoft,backgroundColor:colors.surface},

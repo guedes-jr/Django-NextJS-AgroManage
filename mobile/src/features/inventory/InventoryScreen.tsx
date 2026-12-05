@@ -42,7 +42,7 @@ export function InventoryScreen(){
  const changeKind=(next:typeof kind)=>{setKind(next);setSearch('');setStatus('all');setCategory('');};
  const categoryLabel=category?t.categories[category]??choices.data?.categorias.find(c=>c.value===category)?.label??category:undefined;
  const header=<View style={ms.header}>
-  <ScreenIntro title={t.title} subtitle={t.scope} badge={readOnly?<View style={{marginTop:6}}><StatusPill label={t.readonly} tone="neutral"/></View>:undefined} action={writable&&kind!=='alerts'?<HeaderAction label={inventoryFormMessages[language][kind==='items'?'createProduct':'createSupplier']} onPress={()=>router.push({pathname:'/inventory/form',params:{kind}})}/>:undefined}/>
+  <ScreenIntro title={t.title} subtitle={t.scope} badge={readOnly?<View style={{marginTop:6}}><StatusPill label={t.readonly} tone="neutral"/></View>:undefined} action={writable&&kind!=='alerts'?<HeaderAction label={inventoryFormMessages[language][kind==='items'?'newProduct':'newSupplier']} onPress={()=>router.push({pathname:'/inventory/form',params:{kind}})}/>:undefined}/>
   {summary.isPending?<SkeletonList rows={1}/>:stats?<KpiStrip items={[
    {key:'total',label:t.total,value:num(stats.total_items),selected:kind==='items'&&status==='all',onPress:()=>{changeKind('items');}},
    {key:'low',label:t.low,value:num(stats.estoque_baixo),tone:stats.estoque_baixo>0?'warning':'neutral',selected:kind==='items'&&status==='baixo',hint:t.lowHint,onPress:()=>{setKind('items');setSearch('');setCategory('');setStatus(status==='baixo'?'all':'baixo');}},
