@@ -193,8 +193,17 @@ def state_feeds(state):
     )
 
 
-def serialize_row(animal, records, state):
+def operator_owns_worksheet_entry(user, records, state, owned_record_ids):
+    return bool(records or state) and (not state or state.recorded_by_id == user.pk) and all(
+        record.pk in owned_record_ids for record in records
+    )
+
+
+def serialize_row(animal, records, state, user, owned_record_ids=()):
     sessions = {row.session: row for row in records}
+    can_remove = user.role in {"admin", "manager"}
+    if not can_remove:
+        can_remove = operator_owns_worksheet_entry(user, records, state, owned_record_ids)
     return {
         **milk_cow_row(animal),
         "batch": str(animal.batch_id) if animal.batch_id else None,
@@ -212,6 +221,7 @@ def serialize_row(animal, records, state):
         "oxytocin_ml": str(state.oxytocin_ml) if state else "0.00",
         "feeds": state_feeds(state),
         "recorded": bool(records or state),
+        "can_remove": can_remove,
     }
 
 
@@ -247,13 +257,13 @@ def worksheet_rows(organization, day, farm):
     )
 
 
-def row_data(animal):
+def row_data(animal, user, owned_record_ids=()):
     records = animal.worksheet_milk
     animal.day_liters = sum((row.liters for row in records), ZERO) if records else None
     animal.has_milk = bool(records)
     animal.has_daily_total = False
     state = animal.worksheet_states[0] if animal.worksheet_states else None
-    return serialize_row(animal, records, state)
+    return serialize_row(animal, records, state, user, owned_record_ids)
 
 
 def _release_feed(request, animal, allocation):
@@ -408,7 +418,7 @@ def _save_row(request, animal, day, values, records, state):
                 "farm": animal.farm,
                 "oxytocin_ml": values["oxytocin_ml"],
                 "feed_allocations": allocations,
-                "recorded_by": request.user,
+                "recorded_by": state.recorded_by if state else request.user,
             },
         )
 
@@ -691,6 +701,18 @@ def save_worksheet(request, values):
         .filter(organization=user.organization, pk__in=items)
         .order_by("id")
     )
+    operator_owned_records = set()
+    if user.role == "operator":
+        from apps.accounts.models import OperatorRecordOwnership
+
+        operator_owned_records = set(
+            OperatorRecordOwnership.objects.filter(
+                user=user,
+                organization=user.organization,
+                model_label="livestock.cattlemilkrecord",
+                object_id__in=[record.pk for record in records],
+            ).values_list("object_id", flat=True)
+        )
     usable_before = ZERO
     for row in values["rows"]:
         animal = animals[row["animal"]]
@@ -715,37 +737,32 @@ def save_worksheet(request, values):
             )
         # Operators retain the same correction boundary as their existing records.
         if user.role == "operator":
-            from apps.accounts.models import OperatorRecordOwnership
-
-            owned = set(
-                OperatorRecordOwnership.objects.filter(
-                    user=user,
-                    organization=user.organization,
-                    model_label="livestock.cattlemilkrecord",
-                    object_id__in=[record.pk for record in existing],
-                ).values_list("object_id", flat=True)
-            )
-            if (
-                row["remove"]
-                or any(record.pk not in owned for record in existing)
+            owns_entry = operator_owns_worksheet_entry(user, existing, state, operator_owned_records)
+            if row["remove"] and not owns_entry:
+                raise PermissionDenied(
+                    "A remoção deste lançamento exige gerente, administrador ou o próprio responsável."
+                )
+            if not row["remove"] and (
+                any(record.pk not in operator_owned_records for record in existing)
                 or (state and state.recorded_by_id != user.pk)
             ):
                 raise PermissionDenied(
                     "A correção deste lançamento exige gerente ou administrador."
                 )
-            old_feeds = state_feeds(state)
-            old_quantities = {
-                (feed["slot"], feed["item"], Decimal(feed["quantity_kg"]))
-                for feed in old_feeds
-            }
-            new_quantities = {
-                (feed["slot"], str(feed["item"]), feed["quantity_kg"])
-                for feed in row["feeds"]
-            }
-            if old_quantities and old_quantities != new_quantities:
-                raise PermissionDenied(
-                    "Correções de alimentação e estoque exigem gerente ou administrador."
-                )
+            if not row["remove"]:
+                old_feeds = state_feeds(state)
+                old_quantities = {
+                    (feed["slot"], feed["item"], Decimal(feed["quantity_kg"]))
+                    for feed in old_feeds
+                }
+                new_quantities = {
+                    (feed["slot"], str(feed["item"]), feed["quantity_kg"])
+                    for feed in row["feeds"]
+                }
+                if old_quantities and old_quantities != new_quantities:
+                    raise PermissionDenied(
+                        "Correções de alimentação e estoque exigem gerente ou administrador."
+                    )
         usable_before += sum(
             (record.liters - record.discarded_liters for record in existing), ZERO
         )

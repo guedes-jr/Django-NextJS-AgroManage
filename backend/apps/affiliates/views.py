@@ -38,7 +38,7 @@ def track_referral(request):
     ).first()
     if not affiliate:
         return Response(
-            {"detail": "Código de afiliado inválido ou inativo."},
+            {"detail": "Código de parceiro inválido ou inativo."},
             status=status.HTTP_404_NOT_FOUND,
         )
 

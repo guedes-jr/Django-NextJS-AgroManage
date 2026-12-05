@@ -91,7 +91,7 @@ const sidebarSections: SidebarSection[] = [
   {
     label: "Administração",
     items: [
-      { title: "Área do afiliado", href: "/home/afiliados", icon: BadgePercent, iconTone: "cyan", requiresAffiliate: true },
+      { title: "Área do parceiro", href: "/home/afiliados", icon: BadgePercent, iconTone: "cyan", requiresAffiliate: true },
     ],
   },
 ];
@@ -137,7 +137,7 @@ export function AppSidebar({ isOpen, onClose, access = null, collapsed = false, 
     Financeiro: "sidebar.finance",
     "Estrutura da fazenda": "sidebar.farmStructure",
     "Assistente IA": "sidebar.aiAssistant",
-    "Área do afiliado": "sidebar.affiliate",
+    "Área do parceiro": "sidebar.affiliate",
   };
 
   useEffect(() => {

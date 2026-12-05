@@ -450,6 +450,10 @@ export const platformService = {
     const { data } = await platformApi.post<PlatformAffiliate>(`platform/affiliates/${id}/${action}/`);
     return data;
   },
+  async setAffiliatePassword(id:string, payload:{new_password:string;new_password_confirm:string;force_password_change:boolean;revoke_sessions:boolean}) {
+    const { data } = await platformApi.post<PlatformAffiliate>(`platform/affiliates/${id}/set-password/`, payload);
+    return data;
+  },
   async affiliateReferrals(params?:Record<string,string|number>) {
     const { data } = await platformApi.get<PlatformAffiliateReferralPage>("platform/affiliate-referrals/", {params});
     return data;

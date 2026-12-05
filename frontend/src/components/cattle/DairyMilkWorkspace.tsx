@@ -269,13 +269,16 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
       oxytocin_ml: staged.oxytocin_ml, discarded_liters: staged.discarded_liters, discard_reason: staged.discard_reason, tank: savedTank});
   }
   function removeSelected() {
-    if (!selected || !ready || busy.current) return;
+    if (!selected || !canRemoveRow(selected) || !ready || busy.current) return;
     if (!confirmRemove) { setConfirmRemove(true); return; }
     void execute({farm, date, tank: tank || null, request_key: crypto.randomUUID(), rows: [dairyCommandRow(selected, true)]});
   }
+  function canRemoveRow(row: DairyWorksheetRow) {
+    return row.recorded && (manager || row.can_remove);
+  }
   // Trash icon of "Lançamentos do dia": removes the cow's entry for the day after a confirmation.
   function removeRow(row: DairyWorksheetRow) {
-    if (!ready || busy.current || !row.recorded) return;
+    if (!ready || busy.current || !canRemoveRow(row)) return;
     if (!window.confirm(t('dairy.worksheet.removeRowConfirm', {name: row.name || row.identifier}))) return;
     void execute({farm, date, tank: tank || null, request_key: crypto.randomUUID(), rows: [dairyCommandRow(row, true)]});
   }
@@ -380,14 +383,14 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
           <div className={styles.entryActions}>
             <button type="submit" className={styles.saveMain} disabled={!ready || !selected || locked}><Save size={16}/>{saving ? t('workspace.loading') : selected?.recorded ? t('dairy.worksheet.saveChange') : t('dairy.worksheet.save')}</button>
             {rows.length > 1 && <button type="button" className={styles.saveNext} disabled={!ready || !selected || locked} onClick={() => void save(true, true)}>{t('dairy.worksheet.saveNext')}</button>}
-            {manager && selected?.recorded && <button type="button" className={styles.removeLink} disabled={!ready || locked} onClick={removeSelected}><Trash2 size={14}/>{confirmRemove ? t('dairy.worksheet.removeConfirm') : t('dairy.worksheet.removeCow')}</button>}
+            {selected && canRemoveRow(selected) && <button type="button" className={styles.removeLink} disabled={!ready || locked} onClick={removeSelected}><Trash2 size={14}/>{confirmRemove ? t('dairy.worksheet.removeConfirm') : t('dairy.worksheet.removeCow')}</button>}
           </div>
         </form>
         </Modal>
         <section className={styles.panel}><div className={styles.sectionTitle}><h2>{t('dairy.worksheet.dailyEntries')}</h2></div>
           {/* Review only: milk is launched in the form ("Por vaca"); the pencil opens the same form for a correction. */}
           <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={t('dairy.worksheet.dailyEntries')}><table className={styles.table}><thead><tr><th rowSpan={2}>{t('dairy.worksheet.animal')}</th><th rowSpan={2}>{t('reproduction.batch')}</th><th colSpan={tableSessions.length + 1}>{t('dairy.worksheet.total')} (L)</th><th colSpan={3}>{t('dairy.worksheet.feedForm')} (kg)</th><th rowSpan={2}>{t('dairy.worksheet.oxytocin')}</th><th rowSpan={2}>{t('dairy.worksheet.discard')}</th><th rowSpan={2}>{t('dairy.worksheet.notes')}</th><th rowSpan={2}>{t('lotReport.actions')}</th></tr><tr>{tableSessions.map(session => <th key={session}>{t(sessionKeys[session])}</th>)}<th>{t('dairy.worksheet.total')}</th>{dairyFeedSlots.map(slot => <th key={slot}>{t(slotKeys[slot])}</th>)}</tr></thead><tbody>
-            {rows.map(row => <tr key={row.id}><th scope="row"><strong>{row.identifier}</strong><small>{row.name || '—'}</small><small>{row.recorded ? t('dairy.worksheet.recorded') : t('dairy.worksheet.pending')}</small></th><td>{row.batch_code || '—'}</td>{tableSessions.map(session => <td key={session} className={styles.num}>{row.recorded ? fmt(row[session]) : '—'}</td>)}<td><strong className={styles.total}>{fmt(dairyLiters(row))}</strong></td>{dairyFeedSlots.map(slot => { const feed = row.feeds.find(feed => feed.slot === slot); return <td key={slot}><small>{feed?.name || data.products.find(product => product.id === feed?.item)?.name || '—'}</small><span>{feed ? fmt(feed.quantity_kg) : '—'}</span></td>; })}<td>{fmt(row.oxytocin_ml)}</td><td>{fmt(row.discarded_liters)}<small>{row.discard_reason}</small></td><td className={styles.notes}>{row.notes || '—'}</td><td><div className={styles.rowActions}><button type="button" className="btn btn-sm btn-outline-secondary" disabled={!ready} onClick={() => edit(row)} aria-label={`${t('dairy.worksheet.edit')} · ${row.identifier}`}><Pencil size={14}/></button>{manager && row.recorded && <button type="button" className="btn btn-sm btn-outline-danger" disabled={!ready} onClick={() => removeRow(row)} aria-label={`${t('dairy.worksheet.remove')} · ${row.identifier}`} title={t('dairy.worksheet.remove')}><Trash2 size={14}/></button>}</div></td></tr>)}
+            {rows.map(row => <tr key={row.id}><th scope="row"><strong>{row.identifier}</strong><small>{row.name || '—'}</small><small>{row.recorded ? t('dairy.worksheet.recorded') : t('dairy.worksheet.pending')}</small></th><td>{row.batch_code || '—'}</td>{tableSessions.map(session => <td key={session} className={styles.num}>{row.recorded ? fmt(row[session]) : '—'}</td>)}<td><strong className={styles.total}>{fmt(dairyLiters(row))}</strong></td>{dairyFeedSlots.map(slot => { const feed = row.feeds.find(feed => feed.slot === slot); return <td key={slot}><small>{feed?.name || data.products.find(product => product.id === feed?.item)?.name || '—'}</small><span>{feed ? fmt(feed.quantity_kg) : '—'}</span></td>; })}<td>{fmt(row.oxytocin_ml)}</td><td>{fmt(row.discarded_liters)}<small>{row.discard_reason}</small></td><td className={styles.notes}>{row.notes || '—'}</td><td><div className={styles.rowActions}><button type="button" className="btn btn-sm btn-light rounded-circle p-2 transition-colors border-0 text-muted-foreground hover-text-primary hover-bg-primary/10" disabled={!ready} onClick={() => edit(row)} aria-label={`${t('dairy.worksheet.edit')} · ${row.identifier}`} title={t('dairy.worksheet.edit')} style={{width: '36px', height: '36px'}}><Pencil size={16}/></button>{canRemoveRow(row) && <button type="button" className="btn btn-sm btn-light rounded-circle p-2 transition-colors border-0 text-danger hover-bg-danger/10" disabled={!ready} onClick={() => removeRow(row)} aria-label={`${t('dairy.worksheet.remove')} · ${row.identifier}`} title={t('dairy.worksheet.remove')} style={{width: '36px', height: '36px'}}><Trash2 size={16}/></button>}</div></td></tr>)}
             {!rows.length && <tr><td colSpan={10 + tableSessions.length}>{t('dairy.worksheet.empty')} <Link href={`${root}/cadastro`}>{t('swine.home.module.registry')}</Link></td></tr>}
           </tbody></table></div>
           <div className={styles.footer}><div><span>{t('dairy.worksheet.pageTotals')}</span><strong>{fmt(totalLiters)} L</strong></div>{dairyFeedSlots.map(slot => <div key={slot}><span>{t(slotKeys[slot])}</span><strong>{fmt(feedTotal(slot))} kg</strong></div>)}<div><span>{t('dairy.worksheet.oxytocin')}</span><strong>{fmt(visible.reduce((sum, row) => sum + Number(row.oxytocin_ml || 0), 0))} mL</strong></div></div>

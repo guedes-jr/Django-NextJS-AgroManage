@@ -131,6 +131,7 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         self.assertEqual(row["afternoon"], "8.00")
         self.assertEqual(row["discarded_liters"], "2.00")
         self.assertEqual(row["oxytocin_ml"], "1.25")
+        self.assertTrue(row["can_remove"])
         self.assertNotIn("consumption", str(row))
         self.assertNotIn("cost", str(row))
         self.assertEqual(DairyWorksheetCommand.objects.count(), 1)
@@ -297,7 +298,6 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         response = self.save()
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(self.save([self.row(morning="13")]).status_code, 200)
-        self.assertEqual(self.save([self.row(remove=True)]).status_code, 403)
         self.assertEqual(self.save([self.row(feeds=[])]).status_code, 403)
         self.user.operator_read_only = True
         self.user.save()
@@ -306,6 +306,95 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         self.user.role = "feeder"
         self.user.save()
         self.assertEqual(self.get().status_code, 403)
+        self.user.role = "operator"
+        self.user.save()
+        self.assertEqual(self.get().data["results"][0]["can_remove"], True)
+        self.assertEqual(self.save([self.row(remove=True)]).status_code, 200)
+
+    def test_only_author_or_manager_can_remove_a_worksheet_entry(self):
+        self.user.role = "operator"
+        self.user.save()
+        self.user.allowed_livestock.add(self.species)
+        self.assertEqual(self.save([self.row(feeds=[])]).status_code, 200)
+        own_row = next(
+            row
+            for row in self.get().data["results"]
+            if row["id"] == str(self.cow.pk)
+        )
+        self.assertTrue(own_row["can_remove"])
+
+        other_operator = get_user_model().objects.create_user(
+            email="other-operator@example.invalid",
+            password="test",
+            role="operator",
+            organization=self.org,
+        )
+        other_operator.allowed_livestock.add(self.species)
+        self.client.force_authenticate(other_operator)
+        other_row = next(
+            row
+            for row in self.get().data["results"]
+            if row["id"] == str(self.cow.pk)
+        )
+        self.assertFalse(other_row["can_remove"])
+        self.assertEqual(
+            self.save([self.row(remove=True, feeds=[])]).status_code, 403
+        )
+
+        self.client.force_authenticate(self.user)
+        self.assertEqual(
+            self.save([self.row(remove=True, feeds=[])]).status_code, 200
+        )
+        self.assertEqual(self.save([self.row(self.second, feeds=[])]).status_code, 200)
+
+        manager = get_user_model().objects.create_user(
+            email="manager@example.invalid",
+            password="test",
+            role="manager",
+            organization=self.org,
+        )
+        manager.allowed_livestock.add(self.species)
+        self.client.force_authenticate(manager)
+        manager_row = next(
+            row
+            for row in self.get().data["results"]
+            if row["id"] == str(self.second.pk)
+        )
+        self.assertTrue(manager_row["can_remove"])
+        self.assertEqual(
+            self.save([self.row(self.second, remove=True, feeds=[])]).status_code,
+            200,
+        )
+
+    def test_operator_cannot_remove_another_users_session_in_same_row(self):
+        self.user.role = "operator"
+        self.user.save()
+        self.user.allowed_livestock.add(self.species)
+        self.assertEqual(self.save([self.row(afternoon="0", feeds=[])]).status_code, 200)
+        CattleMilkRecord.objects.create(
+            animal=self.cow, date=self.day, session="afternoon", liters=5,
+        )
+        row = next(row for row in self.get().data["results"] if row["id"] == str(self.cow.pk))
+        self.assertFalse(row["can_remove"])
+        response = self.save([self.row(remove=True, feeds=[])])
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(CattleMilkRecord.objects.filter(animal=self.cow, date=self.day).count(), 2)
+
+    def test_manager_correction_preserves_operator_ownership(self):
+        self.user.role = "operator"
+        self.user.save()
+        self.user.allowed_livestock.add(self.species)
+        self.assertEqual(self.save([self.row(feeds=[])]).status_code, 200)
+        manager = get_user_model().objects.create_user(
+            email="correction-manager@example.invalid", password="test",
+            role="manager", organization=self.org,
+        )
+        self.client.force_authenticate(manager)
+        self.assertEqual(self.save([self.row(morning="13", feeds=[])]).status_code, 200)
+        self.client.force_authenticate(self.user)
+        row = next(row for row in self.get().data["results"] if row["id"] == str(self.cow.pk))
+        self.assertTrue(row["can_remove"])
+        self.assertEqual(self.save([self.row(remove=True, feeds=[])]).status_code, 200)
 
     def test_pagination_and_feed_only_history_survive_dry_off(self):
         self.assertEqual(self.get(page_size=1).data["count"], 2)

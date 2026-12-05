@@ -11,7 +11,7 @@ export type DairyWorksheetValues = {
 };
 export type DairyWorksheetRow = DairyWorksheetValues & {
   id: string; identifier: string; name: string; farm: string; farm_name: string;
-  batch: string | null; batch_code: string; recorded: boolean; expected_version: string;
+  batch: string | null; batch_code: string; recorded: boolean; can_remove: boolean; expected_version: string;
 };
 export type DairyWorksheetTotal = {
   id?: string | null; expected_version: string; period_start: string; liters: string;

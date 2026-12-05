@@ -1,4 +1,6 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -80,7 +82,7 @@ class PlatformAffiliateCreateSerializer(serializers.ModelSerializer):
 
     def validate_user_id(self, user):
         if AffiliateProfile.objects.filter(user=user).exists():
-            raise serializers.ValidationError("Este usuário já possui um perfil de afiliado.")
+            raise serializers.ValidationError("Este usuário já possui um perfil de parceiro.")
         return user
 
     def validate(self, attrs):
@@ -147,6 +149,22 @@ class PlatformAffiliateUpdateSerializer(serializers.ModelSerializer):
         instance.full_clean()
         instance.save(update_fields=[*validated_data.keys(), "updated_at"])
         return instance
+
+
+class PlatformAffiliatePasswordSerializer(serializers.Serializer):
+    new_password = serializers.CharField(write_only=True, min_length=8, trim_whitespace=False)
+    new_password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+    force_password_change = serializers.BooleanField(default=True)
+    revoke_sessions = serializers.BooleanField(default=True)
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["new_password_confirm"]:
+            raise serializers.ValidationError({"new_password_confirm": "As senhas não conferem."})
+        try:
+            validate_password(attrs["new_password"], user=self.context.get("user"))
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"new_password": list(error.messages)})
+        return attrs
 
 
 class PlatformReferralSerializer(serializers.ModelSerializer):

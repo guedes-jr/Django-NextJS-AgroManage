@@ -36,7 +36,7 @@ def deletion_blockers(organization):
     if Payment.objects.filter(organization=organization).exists():
         blockers.append("Há pagamentos registrados. Mantenha a organização arquivada para preservar o histórico financeiro.")
     if Commission.objects.filter(organization=organization).exists():
-        blockers.append("Há comissões de afiliado ligadas a esta organização.")
+        blockers.append("Há comissões de parceiro ligadas a esta organização.")
     if OrganizationRecovery.objects.filter(isolated_organization=organization).exists():
         blockers.append("Esta organização é um ensaio isolado de recuperação; descarte-o pela tela de recuperação.")
     return blockers

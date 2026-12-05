@@ -4001,8 +4001,9 @@ metadata creation. No milk movements or financial mutations in this increment.
 `GET livestock/cattle/dairy-worksheet/?farm=UUID&date=YYYY-MM-DD` returns a
 paginated cow worksheet, with optional `batch`, `search`, `recorded_only`, `page`
 and `page_size`. Each row includes existing morning/afternoon/evening volumes,
-discard/reason, notes, reported `oxytocin_ml`, feed slot/product/kg values and an
-`expected_version` derived from milk records and worksheet state. It also returns
+discard/reason, notes, reported `oxytocin_ml`, feed slot/product/kg values,
+`can_remove` and an `expected_version` derived from milk records and worksheet
+state. It also returns
 active dairy batches, eligible bovine kg products, active tanks and the aggregate
 entry whose final date is selected. Private consumption IDs, lot allocations and
 cost snapshots are never serialized. Feed-only worksheet history remains visible
@@ -4026,9 +4027,14 @@ movements, optional tank intake and durable receipt. Changing feeding first
 records compensating entries in the original stock lots, then consumes eligible
 lots again. The audit stores the previous allocation/cost snapshots; milk/feed
 reports use the current records. Unchanged feed allocations are not deducted
-again. Operators can create and correct their own milk entries, but cannot
-remove worksheet entries, edit aggregate entries, or replace existing feeding
-consumption. Read-only/scoped roles remain enforced server-side.
+again. Operators can create and correct their own milk entries and remove their
+own worksheet entries; managers and administrators may remove any entry. For an
+individual row containing multiple milk sessions, every existing session and its
+worksheet state must belong to the operator. A manager's correction does not
+transfer ownership of the worksheet state.
+Aggregate entries and existing feeding consumption retain their current
+correction restrictions. The API enforces ownership again on submission.
+Read-only/scoped roles remain enforced server-side.
 
 `CattleMilkDailyTotal.period_start` is nullable for backwards-compatible daily
 entries. A period aggregate is counted once on `date` (the final date), without
@@ -4269,6 +4275,14 @@ migrated and removed (`POST /platform/subscriptions/{id}/discount/` no longer ex
 `Coupon`: code, kind/value, segment, duration in months, validity window, usage limit,
 first-contract-only, cumulative. `AffiliateProfile.customer_discount_*` grants the referred
 customer a discount when the referral registers.
+
+Partner administration uses the existing `/platform/affiliates/` contract. Platform
+administrators may `POST /platform/affiliates/{id}/set-password/` with
+`new_password`, `new_password_confirm`, `force_password_change`, and
+`revoke_sessions`. Password validation and an audit entry apply; revocation also
+invalidates existing sessions. The partner portal prompts for a new password when
+the force-change flag is set. The mobile app has no partner management or partner
+portal flow; those flows remain available on the web.
 
 **Endpoints.**
 - `GET|POST /platform/organizations/{id}/segments/` — overview with price; contract/re-price

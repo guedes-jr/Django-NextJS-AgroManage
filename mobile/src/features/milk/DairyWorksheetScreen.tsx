@@ -83,8 +83,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  const lock=useRef(false);
  const online=state.status==='signedIn'&&!state.offline;
  const canWrite=state.status==='signedIn'&&canCreateCattle(state.session.user);
- // Removing an entry is reserved to admin/manager (the API refuses operators).
- const canRemove=state.status==='signedIn'&&['admin','manager'].includes(state.session.user.access.role);
+ const canRemoveAny=state.status==='signedIn'&&['admin','manager'].includes(state.session.user.access.role);
  const [removed,setRemoved]=useState(false);
  const disabled=busy||!!pending||saved||!online||!canWrite;
  // A cow without an entry today starts from the last entry saved on this device for the farm.
@@ -157,7 +156,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
   setPreview(submission.data);
  }
  function remove(){
-  if(!row?.recorded||!canRemove||disabled)return;
+  if(!row?.recorded||(!canRemoveAny&&!row.can_remove)||disabled)return;
   const command=worksheetCommandSchema.safeParse({
    mode:'individual',farm:route.farm,date:route.date,tank:tank?.id??null,request_key:randomUUID(),
    rows:[{morning:row.morning,afternoon:row.afternoon,evening:row.evening,discarded_liters:row.discarded_liters,oxytocin_ml:row.oxytocin_ml,
@@ -211,7 +210,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
      <MilkConcentrateField feeds={values.feeds} saved={row.feeds} products={sheet?.products??[]} disabled={disabled} language={language} onChange={feeds=>{setDirty(true);setValues(current=>({...current,feeds}));}}/>
      {!tank&&<Notice tone="warning" text={t.tankUnavailable}/>}
      <AgendaButton label={m.review} variant="primary" disabled={disabled||!tank} onPress={submit}/>
-     {canRemove&&row.recorded&&<ActionGroup><ActionRow tone="danger" label={t.remove} disabled={disabled} onPress={remove}/></ActionGroup>}
+     {(canRemoveAny||row.can_remove)&&row.recorded&&<ActionGroup><ActionRow tone="danger" label={t.remove} disabled={disabled} onPress={remove}/></ActionGroup>}
     </>}
     {!online&&<Notice text={t.online}/>}
     {!canWrite&&!saved&&!pending&&<Notice text={m.readonly}/>}

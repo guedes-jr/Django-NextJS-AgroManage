@@ -63,8 +63,30 @@ class DairyWorksheetView(APIView):
             rows = rows.filter(pk__in=pending.values("pk"))
         pager = StandardResultsPagination()
         page = pager.paginate_queryset(rows, request, view=self)
+        page_rows = list(page)
+        owned_record_ids = set()
+        if request.user.role not in {"admin", "manager"}:
+            record_ids = [
+                record.pk
+                for animal in page_rows
+                for record in animal.worksheet_milk
+            ]
+            if record_ids:
+                from apps.accounts.models import OperatorRecordOwnership
+
+                owned_record_ids = set(
+                    OperatorRecordOwnership.objects.filter(
+                        user=request.user,
+                        organization=request.user.organization,
+                        model_label="livestock.cattlemilkrecord",
+                        object_id__in=record_ids,
+                    ).values_list("object_id", flat=True)
+                )
         response = pager.get_paginated_response(
-            [service.row_data(animal) for animal in page]
+            [
+                service.row_data(animal, request.user, owned_record_ids)
+                for animal in page_rows
+            ]
         )
         products = service.feed_products(request.user.organization).annotate(
             stock=Sum(

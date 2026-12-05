@@ -88,7 +88,7 @@ export default function ReportsPage() {
     );
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `relatorio-afiliado-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `relatorio-parceiro-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   };

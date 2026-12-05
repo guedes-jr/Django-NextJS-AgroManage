@@ -2,12 +2,13 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, DecimalField, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, DecimalField, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError as DRFValidationError
 from rest_framework.response import Response
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from apps.platform_admin.services import record_platform_action
 from common.permissions import IsPlatformAdmin
@@ -22,6 +23,7 @@ from .models import (
 from .platform_serializers import (
     CommissionTransitionSerializer,
     PlatformAffiliateCreateSerializer,
+    PlatformAffiliatePasswordSerializer,
     PlatformAffiliateSerializer,
     PlatformAffiliateUpdateSerializer,
     PlatformCommissionSerializer,
@@ -74,7 +76,7 @@ class PlatformAffiliateViewSet(viewsets.ModelViewSet):
             organization=affiliate.user.organization,
             object_type="AffiliateProfile",
             object_id=affiliate.id,
-            description=f"Afiliado {affiliate.user.email} ativado.",
+            description=f"Parceiro {affiliate.user.email} ativado.",
             extra_data={
                 "commission_type": affiliate.commission_type,
                 "commission_value": str(affiliate.commission_value),
@@ -99,7 +101,7 @@ class PlatformAffiliateViewSet(viewsets.ModelViewSet):
             organization=affiliate.user.organization,
             object_type="AffiliateProfile",
             object_id=affiliate.id,
-            description=f"Comissão do afiliado {affiliate.user.email} atualizada.",
+            description=f"Comissão do parceiro {affiliate.user.email} atualizada.",
             extra_data={"before": before, "after": PlatformAffiliateUpdateSerializer(affiliate).data},
         )
         return Response(PlatformAffiliateSerializer(affiliate).data)
@@ -113,7 +115,7 @@ class PlatformAffiliateViewSet(viewsets.ModelViewSet):
             organization=affiliate.user.organization,
             object_type="AffiliateProfile",
             object_id=affiliate.id,
-            description=f"Status do afiliado {affiliate.user.email} alterado para {new_status}.",
+            description=f"Status do parceiro {affiliate.user.email} alterado para {new_status}.",
             extra_data={"previous_status": previous_status, "new_status": new_status},
         )
         return Response(PlatformAffiliateSerializer(affiliate).data)
@@ -125,6 +127,35 @@ class PlatformAffiliateViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def deactivate(self, request, pk=None):
         return self._change_status(request, self.get_object(), AffiliateProfile.Status.INACTIVE)
+
+    @action(detail=True, methods=["post"], url_path="set-password")
+    @transaction.atomic
+    def set_password(self, request, pk=None):
+        affiliate = self.get_object()
+        user = affiliate.user.__class__.objects.select_for_update().get(pk=affiliate.user_id)
+        serializer = PlatformAffiliatePasswordSerializer(data=request.data, context={"user": user})
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user.set_password(data["new_password"])
+        user.force_password_change = data["force_password_change"]
+        user.save(update_fields=["password", "force_password_change", "updated_at"])
+        if data["revoke_sessions"]:
+            for token in OutstandingToken.objects.filter(user=user):
+                BlacklistedToken.objects.get_or_create(token=token)
+            user.__class__.objects.filter(pk=user.pk).update(session_version=F("session_version") + 1)
+        record_platform_action(
+            request=request,
+            action="affiliate.password_reset",
+            organization=user.organization,
+            object_type="AffiliateProfile",
+            object_id=affiliate.id,
+            description="Senha do parceiro redefinida pela equipe da plataforma.",
+            extra_data={
+                "force_password_change": data["force_password_change"],
+                "sessions_revoked": data["revoke_sessions"],
+            },
+        )
+        return Response(PlatformAffiliateSerializer(affiliate).data)
 
     @action(detail=False, methods=["get"])
     def dashboard(self, request):

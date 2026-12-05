@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, FileChartColumn, Handshake, LayoutDashboard, LogOut, Menu, Moon, ReceiptText, Settings, Sun, Users, X } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { ForcePasswordModal } from "@/components/auth/ForcePasswordModal";
 import styles from "./portal.module.css";
 import { usePublicLocale } from "@/lib/publicLocale";
 
@@ -27,13 +28,17 @@ const navigation = [
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [name, setName] = useState("Afiliado");
+  const [name, setName] = useState("Parceiro");
+  const [forcePasswordChange, setForcePasswordChange] = useState(false);
 
   useEffect(() => {
     try {
       const stored = localStorage.getItem("affiliate_user") || localStorage.getItem("user");
-      if (stored) queueMicrotask(() => setName(JSON.parse(stored).full_name || "Afiliado"));
-    } catch { queueMicrotask(() => setName("Afiliado")); }
+      if (stored) {
+        const user = JSON.parse(stored);
+        queueMicrotask(() => { setName(user.full_name || "Parceiro"); setForcePasswordChange(user.force_password_change === true); });
+      }
+    } catch { queueMicrotask(() => setName("Parceiro")); }
   }, []);
 
   const logout = () => {
@@ -42,6 +47,13 @@ const navigation = [
   };
 
   return <div className={`app-workspace ${styles.shell}`}>
+    {forcePasswordChange && <ForcePasswordModal onSuccess={() => {
+      for (const key of ["user", "affiliate_user"]) {
+        const stored = localStorage.getItem(key);
+        if (stored) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(stored), force_password_change: false }));
+      }
+      setForcePasswordChange(false);
+    }} />}
     <aside className={`workspace-fixed-sidebar ${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ""}`}>
       <div className={styles.brand}><span className={styles.brandIcon}><Handshake size={23} /></span><div><strong>{t("workspace.affiliatePortal")}</strong><span>Fazenda Mais</span></div><button className={styles.closeMenu} onClick={() => setMenuOpen(false)} aria-label={t("workspace.closeMenu")}><X /></button></div>
       <nav className={styles.navigation} aria-label={t("workspace.portalNavigation")}><span className={styles.navLabel}>{t("swine.tabOverview")}</span>{navigation.map((item) => { const active = item.exact ? pathname === item.href : pathname.startsWith(item.href); return <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className={active ? styles.activeLink : ""}><item.icon size={19} /><span>{item.label}</span></Link>; })}</nav>

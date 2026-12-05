@@ -13,7 +13,7 @@ const values=z.object({
 });
 const row=values.extend({
  id:z.uuid(),farm:z.uuid(),identifier:z.string(),name:z.string(),farm_name:z.string(),
- recorded:z.boolean(),expected_version:revision,
+ recorded:z.boolean(),can_remove:z.boolean().default(false),expected_version:revision,
 });
 export const worksheetRoute=z.object({farm:z.uuid(),animal:z.uuid(),date:z.iso.date()});
 export type WorksheetRoute=z.infer<typeof worksheetRoute>;

@@ -33,7 +33,7 @@ const navigationGroups: { id: string; label: string; icon: LucideIcon; items: Na
     { href: "/platform/coupons", label: "Cupons", icon: BadgePercent },
     { href: "/platform/finance", label: "Financeiro SaaS", icon: WalletCards },
     { href: "/platform/payment-gateways", label: "Gateways", icon: CreditCard },
-    { href: "/platform/affiliates", label: "Afiliados", icon: Handshake, roles: administrators },
+    { href: "/platform/affiliates", label: "Parceiros", icon: Handshake, roles: administrators },
   ] },
   { id: "communication", label: "Comunicação", icon: MessageCircle, items: [
     { href: "/platform/marketing", label: "Comunicações", icon: Megaphone, roles: administrators },

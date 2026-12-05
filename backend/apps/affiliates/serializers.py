@@ -99,9 +99,9 @@ class AffiliatePortalLoginSerializer(serializers.Serializer):
         try:
             affiliate = user.affiliate_profile
         except AffiliateProfile.DoesNotExist as exc:
-            raise serializers.ValidationError("Conta não cadastrada como afiliado.") from exc
+            raise serializers.ValidationError("Conta não cadastrada como parceiro.") from exc
         if affiliate.status != AffiliateProfile.Status.ACTIVE:
-            raise serializers.ValidationError("Acesso do afiliado está inativo.")
+            raise serializers.ValidationError("Acesso do parceiro está inativo.")
         data["user"] = user
         from apps.accounts.security_models import AccountSecurity
 

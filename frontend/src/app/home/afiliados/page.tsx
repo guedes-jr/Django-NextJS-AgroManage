@@ -59,7 +59,7 @@ export default function AffiliatePage() {
         setCommissions(commissionPage.results);
       })
       .catch(() => {
-        if (active) setError("Não foi possível carregar sua área de afiliado.");
+        if (active) setError("Não foi possível carregar sua área de parceiro.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -80,9 +80,9 @@ export default function AffiliatePage() {
     window.setTimeout(() => setCopied(false), 2000);
   };
 
-  if (loading) return <div className={styles.loading}>Carregando área do afiliado…</div>;
+  if (loading) return <div className={styles.loading}>Carregando área do parceiro…</div>;
   if (error || !profile || !dashboard) {
-    return <div className="alert alert-danger">{error || "Perfil de afiliado indisponível."}</div>;
+    return <div className="alert alert-danger">{error || "Perfil de parceiro indisponível."}</div>;
   }
 
   const cards = [

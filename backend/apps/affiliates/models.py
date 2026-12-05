@@ -72,7 +72,7 @@ class AffiliateProfile(BaseModel):
     currency = models.CharField(max_length=3, default="BRL")
     portal_access_only = models.BooleanField(
         default=False,
-        help_text="Permite somente o acesso ao portal dedicado de afiliados.",
+        help_text="Permite somente o acesso ao portal dedicado de parceiros.",
     )
     activated_at = models.DateTimeField(null=True, blank=True)
     deactivated_at = models.DateTimeField(null=True, blank=True)
@@ -86,8 +86,8 @@ class AffiliateProfile(BaseModel):
 
     class Meta(BaseModel.Meta):
         ordering = ("user__full_name",)
-        verbose_name = "Perfil de afiliado"
-        verbose_name_plural = "Perfis de afiliados"
+        verbose_name = "Perfil de parceiro"
+        verbose_name_plural = "Perfis de parceiros"
 
     def clean(self):
         super().clean()

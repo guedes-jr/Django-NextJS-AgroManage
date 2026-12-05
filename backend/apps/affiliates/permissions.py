@@ -3,7 +3,7 @@ from rest_framework.permissions import BasePermission
 
 
 class IsActiveAffiliate(BasePermission):
-    message = "Acesso restrito a afiliados cadastrados."
+    message = "Acesso restrito a parceiros cadastrados."
 
     def has_permission(self, request, view):
         user = getattr(request, "user", None)

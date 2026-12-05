@@ -93,7 +93,7 @@ def set_affiliate_status(*, affiliate, status):
         affiliate.status = status
         affiliate.deactivated_at = now
     else:
-        raise ValidationError("Status de afiliado inválido.")
+        raise ValidationError("Status de parceiro inválido.")
     affiliate.save(
         update_fields=["status", "activated_at", "deactivated_at", "updated_at"]
     )
@@ -216,7 +216,7 @@ def create_commission_for_paid_invoice(*, invoice, payment=None):
 def record_first_touch(*, affiliate, visitor_id, occurred_at=None, **visit_data):
     affiliate = AffiliateProfile.objects.get(pk=affiliate.pk)
     if affiliate.status != AffiliateProfile.Status.ACTIVE:
-        raise ValidationError("O afiliado está inativo.")
+        raise ValidationError("O parceiro está inativo.")
 
     occurred_at = occurred_at or timezone.now()
     visit = ReferralVisit.objects.create(

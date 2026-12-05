@@ -121,6 +121,26 @@ class AffiliatePlatformAPITestCase(APITestCase):
         self.assertEqual(customer_directory.status_code, status.HTTP_200_OK)
         self.assertEqual(customer_directory.data["count"], 0)
 
+    def test_admin_resets_affiliate_password_and_records_audit(self):
+        affiliate = AffiliateProfile.objects.create(user=self.candidate)
+
+        response = self.client.post(
+            reverse("platform-affiliate-set-password", args=[affiliate.id]),
+            {
+                "new_password": "NewPartnerPassword123",
+                "new_password_confirm": "NewPartnerPassword123",
+                "force_password_change": True,
+                "revoke_sessions": True,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.candidate.refresh_from_db()
+        self.assertTrue(self.candidate.check_password("NewPartnerPassword123"))
+        self.assertTrue(self.candidate.force_password_change)
+        self.assertTrue(PlatformAuditLog.objects.filter(action="affiliate.password_reset").exists())
+
     def test_non_platform_admin_cannot_access_program(self):
         self.client.force_authenticate(self.regular_user)
         response = self.client.get(reverse("platform-affiliate-list"))
