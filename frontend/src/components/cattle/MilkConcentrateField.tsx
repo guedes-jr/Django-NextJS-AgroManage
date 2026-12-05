@@ -23,7 +23,7 @@ export function MilkConcentrateField({feeds, products, disabled, hint, onChange}
   const clear = () => { onChange(others); setOpen(false); };
 
   if (!open && !current) return <button type="button" className={styles.feedToggle} disabled={disabled} onClick={() => setOpen(true)}>
-    <Plus size={14} aria-hidden="true"/>{t('dairy.worksheet.feedAdd')}
+    <span className={styles.feedBadge}><Plus size={13} aria-hidden="true"/>{t('dairy.worksheet.feedAdd')}</span>
   </button>;
   const stock = products.find(product => product.id === current?.item)?.stock_kg;
   return <fieldset className={styles.feedInline}>

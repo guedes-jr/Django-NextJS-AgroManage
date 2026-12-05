@@ -25,7 +25,7 @@ export function MilkConcentrateField({feeds,products,disabled,language,onChange}
  const others=feeds.filter(feed=>feed.slot!=='concentrate');
  const set=(next:Partial<Feed>)=>onChange([...others,{slot:'concentrate',item:current?.item||products[0]?.id||'',quantity_kg:current?.quantity_kg||'0',...next}]);
  if(!open&&!current)return <Pressable accessibilityRole="button" disabled={disabled} onPress={()=>setOpen(true)} hitSlop={8} style={({pressed})=>[st.toggle,pressed&&{opacity:.7},disabled&&{opacity:.55}]}>
-  <Text style={st.toggleText}>{t.add}</Text>
+  <View style={st.badge}><Text style={st.toggleText}>{t.add}</Text></View>
  </Pressable>;
  const stock=products.find(product=>product.id===current?.item)?.stock_kg;
  return <View style={st.box}>
@@ -49,8 +49,10 @@ export function completeFeeds(feeds:Feed[]):Feed[]{
 }
 
 const st=StyleSheet.create({
- toggle:{alignSelf:'flex-start',minHeight:touchTarget,justifyContent:'center',paddingHorizontal:2},
- toggleText:{fontSize:15,fontWeight:'600',color:colors.primary},
+ // Badge-shaped trigger: compact pill inside a full-size touch area.
+ toggle:{alignSelf:'flex-start',minHeight:touchTarget,justifyContent:'center'},
+ badge:{paddingVertical:6,paddingHorizontal:space.md,borderRadius:999,borderWidth:1,borderColor:colors.primary,backgroundColor:colors.primarySoft},
+ toggleText:{fontSize:14,fontWeight:'700',color:colors.primary},
  box:{gap:space.sm,padding:space.md,borderWidth:1,borderColor:colors.borderSoft,borderRadius:radius.md,backgroundColor:colors.surface},
  head:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:space.sm,flexWrap:'wrap'},
  remove:{minHeight:touchTarget,justifyContent:'center',paddingHorizontal:space.sm},
