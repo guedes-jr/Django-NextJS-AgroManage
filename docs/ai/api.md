@@ -986,6 +986,16 @@ Owner: `apps/billing/segment_lifecycle.py`; row scope: `common/operator_access.p
   revenue, expense and kept records) and `requires_finance_confirmation`. `.../change/` answers 400 with
   `confirm_finance_removal` + `removed_segments` until the client sends `confirm_finance_removal: true`. Price
   decreases apply immediately; segments "sob consulta" are accepted with the price pending.
+- `GET organizations/me/subscription/plan-usage/` (`apps/billing/plan_usage.py`) lists each contracted livestock
+  segment whose tier has a ceiling (`PlanTier.maximum_quantity`) with `used` (swine: active "Matriz" females; dairy:
+  lactating cows; beef: active beef lot heads + beef animals outside a lot), `limit`, `exceeded` and, when exceeded,
+  `upgrade` (tier that fits; `available=false` when it is "sob consulta"); `can_upgrade` is true for the admin.
+  `POST` with `segment_code` returns the second-window simulation (`current_monthly_total`, `new_monthly_total`,
+  `prorated_amount` = monthly difference × months × days left ÷ period days, `current_period_total`, `period_end`;
+  zero during the trial or before billing starts). `POST` with `confirm: true`, `tier` and the `prorated_amount`
+  shown moves the segment (admin only), recalculates an issued next-cycle invoice and creates one invoice due today
+  for the prorated amount; different values answer 409 with `stale` and the new `preview`. Web: `PlanLimitAlert`
+  in the app shell; mobile: `PlanLimitCard` on Home.
 - Platform `POST platform/organizations/{id}/segments/` accepts `confirm_finance_removal`; the overview lists `events`
   (`SegmentStatusEvent`: who, when, archived launches and totals, invoice adjustment).
 - `python manage.py segment_scope_report [--organization slug]` lists, read-only, what each organization stops seeing.

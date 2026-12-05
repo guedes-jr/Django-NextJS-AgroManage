@@ -79,6 +79,7 @@ import { canReadAgenda, agendaQuerySchema, taskWriteAccess, taskInputSchema, typ
 import type { Language } from '../../i18n/messages';
 import { canManageMembers, canReadTeam } from '../team/contracts';
 import { canEditOrganization, canReadOrganization, type OrganizationUpdate, type PaymentMethod } from '../organization/contracts';
+import type { PlanUpgradePreview } from '../billing/planUsageContracts';
 import { canReadReport, canWriteDairyCosts, type ReportKind, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../reports/contracts';
 import { canReadCattleSales, canSellCattle, type CattleSaleInput } from '../cattle/saleContracts';
 import { canUseAssistant } from '../assistant/contracts';
@@ -347,6 +348,19 @@ export class SessionController {
   payWithSavedCard(invoice:string,cardId:string,expectedAmount:string){
    if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
    return this.workspaceRead(tokens=>this.api.payWithSavedCard(tokens,this.language,invoice,cardId,expectedAmount));
+  }
+  /** Herd above the contracted tier: any member reads it; only the admin moves the plan up. */
+  planUsage(signal?:AbortSignal){
+   if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.planUsage(tokens,this.language,signal));
+  }
+  planUpgradePreview(segment:string){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.planUpgradePreview(tokens,this.language,segment));
+  }
+  planUpgradeConfirm(values:PlanUpgradePreview){
+   if(this.state.status!=='signedIn'||!canEditOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));
+   return this.workspaceRead(tokens=>this.api.planUpgradeConfirm(tokens,this.language,values));
   }
   invoicePayment(invoice:string,method:PaymentMethod){if(this.state.status!=='signedIn'||!canReadOrganization(this.state.session.user))return Promise.reject(new AuthFailure('unsupported'));return this.workspaceRead(tokens=>this.api.invoicePayment(tokens,this.language,invoice,method));}
   saveProfileDocument(document: string) {

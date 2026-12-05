@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { getOrganizationAccess, canAccessOrganizationPath, stagePath, type OrganizationAccess, SUSPENDED_PATH, ONBOARDING_PATH, SETUP_PATH, VETERINARY_PATH, ACCESS_CHANGED_EVENT } from "@/services/organizationAccess";
+import { PlanLimitAlert } from "@/components/billing/PlanLimitAlert";
 import { TrialBanner } from "@/components/onboarding/TrialBanner";
 import { WelcomeTour } from "@/components/onboarding/WelcomeTour";
 import Link from "next/link";
@@ -141,6 +142,7 @@ function HomeLayoutContent({ children }: { children: React.ReactNode }) {
           {!accessLoading && !accessError && <DairyOutboxStatus />}
           {!accessLoading && !accessError && <CampaignAlertBanner />}
           {!accessLoading && !accessError && <TrialBanner access={access} />}
+          {!accessLoading && !accessError && !access?.access_stage && <PlanLimitAlert />}
           {accessLoading ? <p role="status">{t("layout.verifyingAccess")}</p> : accessError ? <div className="alert alert-danger" role="alert">{t("layout.permissionsError")}</div> : canAccessOrganizationPath(access,pathname) ? children : <div className="alert alert-info"><h1 className="h5">{t("layout.unauthorizedTitle")}</h1><p>{t("layout.unauthorizedDescription")}</p><Link href="/home" className="btn btn-success">{t("layout.backToDashboard")}</Link></div>}
         </main>
       </div>

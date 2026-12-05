@@ -1,0 +1,17 @@
+/* Herd above the contracted tier (PlanLimitAlert): warning surface with dark text, as the trial banner. */
+.plan-limit-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 12px; padding: 8px 12px; color: var(--warning-foreground); background: color-mix(in srgb, var(--warning) 22%, var(--card)); border: 1px solid color-mix(in srgb, var(--warning) 60%, var(--border)); border-radius: 10px; font-size: .85rem; }
+.plan-limit-banner span { flex: 1 1 260px; min-width: 0; }
+.plan-limit-banner button { min-height: 32px; padding: 0 12px; border: 1px solid var(--warning-foreground); border-radius: 999px; color: var(--warning-foreground); background: transparent; font-weight: 700; font-size: .8rem; }
+.plan-limit-dialog { max-width: 560px; }
+.plan-limit-body { display: grid; gap: 12px; padding: 16px 20px 18px; color: var(--foreground); font-size: .92rem; line-height: 1.5; }
+.plan-limit-values { display: grid; gap: 10px; margin: 0; }
+.plan-limit-values > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.plan-limit-values dt { color: var(--muted-foreground); font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+.plan-limit-values dd { display: grid; gap: 2px; margin: 0; font-size: 1.1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.plan-limit-values small { color: var(--muted-foreground); font-size: .8rem; font-weight: 500; }
+.plan-limit-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (hover: hover) { .plan-limit-banner button:hover { color: var(--card); background: var(--warning-foreground); } }
+@media (max-width: 991.98px) {
+  .plan-limit-banner button, .plan-limit-actions .btn { min-height: 44px; }
+  .plan-limit-actions .btn { flex: 1 1 160px; }
+}

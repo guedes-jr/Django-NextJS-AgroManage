@@ -19,6 +19,7 @@ import { quickActions, quickActionMessages } from '../workspace/quickActions';
 import { colors } from '../../theme/tokens';
 import { WelcomeTour } from '../onboarding/WelcomeTour';
 import { TrialNotice } from '../onboarding/TrialNotice';
+import { PlanLimitCard } from '../billing/PlanLimitCard';
 import { GettingStartedCard } from '../onboarding/GettingStartedCard';
 import { weeklySummaryMessages } from '../reports/weeklySummaryMessages';
 export function HomeScreen({ session }: { session: Session }) {
@@ -60,6 +61,7 @@ export function HomeScreen({ session }: { session: Session }) {
         <View style={s.intro}><Text accessibilityRole="header" style={s.greeting}>{t.hello} <Text style={s.green}>{session.user.full_name.split(' ')[0] || session.organization.name}!</Text></Text></View>
         {session.user.access.read_only && <Text style={s.notice}>{t.readonly}</Text>}
         <TrialNotice user={session.user} onOpen={() => router.push('/subscribe')} />
+        <PlanLimitCard />
         <GettingStartedCard />
         {['admin','manager'].includes(session.user.access.role) && <AgendaButton label={weeklySummaryMessages[language].open} onPress={() => router.push('/weekly-summary')} />}
         {sections.map(section => {

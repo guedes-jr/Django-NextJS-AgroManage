@@ -1,5 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from apps.billing.plan_usage import PlanUsageView
+
 from . import card_views, views
 
 router = DefaultRouter()
@@ -12,6 +14,7 @@ urlpatterns = [
     path("segment-features/", views.segment_features_view, name="segment-features"),
     path("me/subscription/change-preview/", views.subscription_change_preview_view, name="subscription-change-preview"),
     path("me/subscription/change/", views.subscription_change_confirm_view, name="subscription-change-confirm"),
+    path("me/subscription/plan-usage/", PlanUsageView.as_view(), name="subscription-plan-usage"),
     path("me/subscription/cards/", card_views.subscription_cards, name="subscription-cards"),
     path("me/subscription/cards/<uuid:card_id>/", card_views.subscription_remove_card, name="subscription-remove-card"),
     path("me/subscription/cards/<uuid:card_id>/default/", card_views.subscription_default_card, name="subscription-default-card"),

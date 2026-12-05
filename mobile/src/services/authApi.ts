@@ -1,6 +1,7 @@
 import {accountSecuritySchema} from '../features/security/accountSecurityContracts';
 import type {PickedFile} from '../features/support/attachments';
 import {createSavedCardEndpoints} from "./savedCards";
+import {createPlanUsageEndpoints} from "./planUsage";
 import { organizationSchema as orgSettingsSchema, organizationUpdateSchema, planInvoicesSchema, invoicePaymentSchema, priceSchema, couponSchema, type PaymentMethod, type OrganizationUpdate } from '../features/organization/contracts';
 import { expirySchema, herdInventorySchema, lowStockSchema, dairyReportSchema, dairyReportQuerySchema, dairyCostsSchema, dairyReportTabs, type DairyReportTab, type DairyReportQuery, type DairyCosts } from '../features/reports/contracts';
 import { cattleSaleListSchema, salePayload, type CattleSaleInput } from '../features/cattle/saleContracts';
@@ -229,6 +230,7 @@ export function createAuthApi(baseURL: string | null, client?: AxiosInstance) {
     ...createTeamEndpoints(http,options),
     ...createOnboardingEndpoints(http,options),
     ...createSavedCardEndpoints(http,options),
+    ...createPlanUsageEndpoints(http,options),
     ...createPlatformEndpoints(http,options),
     async invoicePayment(tokens:Tokens,language:Language,invoice:string,method:PaymentMethod){z.uuid().parse(invoice);return invoicePaymentSchema.parse((await http.get(`organizations/me/invoices/${invoice}/payment/`,{...options(language,tokens.access),params:{method}})).data);},
     async generateAdvanceInvoice(tokens:Tokens,language:Language){return z.object({id:z.string(),number:z.string(),total:z.string(),due_date:z.string()}).parse((await http.post('organizations/me/invoices/advance/',{},options(language,tokens.access))).data);},
