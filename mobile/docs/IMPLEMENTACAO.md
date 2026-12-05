@@ -163,6 +163,8 @@ O desenvolvimento mantém **18 partes, de P00 a P17**, como mapa de escopo e dep
 
 ## Ordem atual de execução
 
+> **Desde 04/12/2026 a ordem ativa é a do [plano de atualização de dezembro](ATUALIZACAO-2026-12.md)**: correções vistas nos prints, telas que faltam, manejo, desempenho e homologação. A tabela abaixo fica como histórico.
+
 | Passo | Trabalho | Partes e entrega verificável | Condição para avançar |
 | --- | --- | --- | --- |
 | 1 — Conferir a base e os contratos | Validar ambiente, sessão, idioma, fazenda, perfis e compatibilidade API/app | P00/P01–P03 e P07.16: confirmar escopo/aparelhos do piloto, comandos reproduzíveis e contratos atuais | Entrar, restaurar e sair com isolamento; identificar lacunas localizadas sem recriar a fundação |

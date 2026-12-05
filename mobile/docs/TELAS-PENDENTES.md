@@ -1,5 +1,7 @@
 # Inventário de telas e plano de implementação mobile
 
+> Inventário de 07/11/2026, mantido como histórico. A cobertura atualizada e a ordem de execução estão no [plano de atualização de dezembro](ATUALIZACAO-2026-12.md).
+
 Levantamento local em **7 de novembro de 2026**. Fonte de verdade: rotas `frontend/src/app/**/page.tsx`, entradas `mobile/app/`, telas em `mobile/src/features/`, contratos e serviços citados abaixo. Este é o inventário de cobertura de telas; o [plano principal](IMPLEMENTACAO.md) e suas partes continuam sendo a referência técnica de execução. Não substitui auditoria de cada endpoint antes da integração.
 
 ## Incremento iniciado em 7 de novembro de 2026
