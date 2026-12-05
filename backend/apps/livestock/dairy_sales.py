@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.db.models.functions import Cast
 from django.db.models import DecimalField
+from django.db.models.fields.json import KT
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -147,7 +148,8 @@ def history(user, params, request, view):
                                | Q(metadata__buyer__icontains=search) | Q(metadata__category__icontains=search) | Q(matriz__category__icontains=search))
     events = events.order_by("-data_evento", "-created_at", "-id")
     money = DecimalField(max_digits=14, decimal_places=2)
-    amount = Cast("metadata__amount", money)
+    # The amount is stored as a JSON string: extract it as text, then cast (PostgreSQL cannot cast a jsonb string to numeric).
+    amount = Cast(KT("metadata__amount"), money)
     today = timezone.localdate()
     all_events = sale_events(user.organization).filter(matriz__farm_id=params["farm"]) if params.get("farm") else sale_events(user.organization)
     total = all_events.aggregate(value=Sum(amount))["value"] or Decimal("0")
