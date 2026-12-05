@@ -24,6 +24,7 @@ from apps.livestock.models import (
     Species,
 )
 from apps.organizations.models import Organization
+from apps.billing.models import Plan, PlanSegment, PlanTier, Subscription, SubscriptionItem
 
 
 class DairyWorksheetFixture:
@@ -32,6 +33,15 @@ class DairyWorksheetFixture:
     def setUp(self):
         self.day = timezone.localdate()
         self.org = Organization.objects.create(name="Leite", slug="dairy-sheet")
+        plan, _ = Plan.objects.get_or_create(code="free", defaults={"name": "Free"})
+        plan.is_active = False
+        plan.save(update_fields=["is_active"])
+        subscription, _ = Subscription.objects.get_or_create(organization=self.org, defaults={"plan": plan, "started_at": timezone.now()})
+        subscription.status = Subscription.Status.ACTIVE
+        subscription.save()
+        segment, _ = PlanSegment.objects.get_or_create(code="pecuaria-leiteira", defaults={"name": "Pecuária leiteira"})
+        tier = PlanTier.objects.create(segment=segment, label="Teste leite", monthly_price=0)
+        SubscriptionItem.objects.create(subscription=subscription, tier=tier, segment_code=segment.code, segment_name=segment.name, segment_subtitle="", tier_label=tier.label, monthly_price=0, final_monthly_price=0)
         self.farm = Farm.objects.create(organization=self.org, name="Leiteira")
         self.user = get_user_model().objects.create_user(
             email="sheet@example.invalid",
@@ -261,8 +271,48 @@ class DairyWorksheetTests(DairyWorksheetFixture, APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(MilkTankMovement.objects.get().liters, 18)
         response = self.save([self.row(remove=True)])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(CattleMilkRecord.objects.count(), 0)
+        movement = MilkTankMovement.objects.get()
+        self.assertIsNotNone(movement.cancelled_at)
+        summary = self.client.get(self.base_summary(), {"farm": str(self.farm.pk), "date": str(self.day)})
+        self.assertEqual(Decimal(str(summary.data["produced_liters"])), 0)
+        self.assertEqual(summary.data["milked_cows"], 0)
+
+    def base_summary(self):
+        return "/api/v1/livestock/cattle/milk/day-summary/"
+
+    def test_removal_reverses_only_its_share_of_a_combined_receipt(self):
+        tank = MilkTank.objects.create(farm=self.farm, name="T1", capacity_liters=100)
+        response = self.save([self.row(feeds=[]), self.row(self.second, feeds=[])], tank=str(tank.pk))
+        self.assertEqual(response.status_code, 200, response.data)
+        response = self.save([self.row(remove=True, feeds=[])])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(MilkTankMovement.objects.get(cancelled_at__isnull=True).liters, 18)
+        summary = self.client.get(self.base_summary(), {"farm": str(self.farm.pk), "date": str(self.day)})
+        self.assertEqual(Decimal(str(summary.data["produced_liters"])), 20)
+        self.assertEqual(summary.data["milked_cows"], 1)
+
+    def test_removal_does_not_reverse_milk_already_collected(self):
+        tank = MilkTank.objects.create(farm=self.farm, name="T1", capacity_liters=100)
+        self.assertEqual(self.save([self.row(feeds=[])], tank=str(tank.pk)).status_code, 200)
+        MilkTankMovement.objects.create(tank=tank, kind="collection", date=self.day, liters=10, request_key=uuid4(), created_by=self.user)
+        response = self.save([self.row(remove=True, feeds=[])])
         self.assertEqual(response.status_code, 400)
         self.assertEqual(CattleMilkRecord.objects.count(), 2)
+        self.assertEqual(MilkTankMovement.objects.filter(cancelled_at__isnull=True).count(), 2)
+
+    def test_total_removal_reverses_automatic_tank_intake(self):
+        tank = MilkTank.objects.create(farm=self.farm, name="T1", capacity_liters=1000)
+        payload = self.total_command()
+        payload["tank"] = str(tank.pk)
+        response = self.client.post(self.url, payload, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        total = self.get().data["total"]
+        response = self.client.post(self.url, self.total_command(**{**total, "remove": True}), format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(CattleMilkDailyTotal.objects.exists())
+        self.assertFalse(MilkTankMovement.objects.filter(cancelled_at__isnull=True).exists())
 
     def test_individual_submission_credits_the_tank_from_the_worksheet_once(self):
         sheet = self.get().data

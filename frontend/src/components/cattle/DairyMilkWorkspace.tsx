@@ -207,7 +207,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
     setPending(null); setDrafts({}); setConfirmRemove(false);
     if (next) { setSelectedId(next.row.id); setPicked(next.row); setForm(next.values); setFormDirty(true); setPrefilled(true); }
     else { setSelectedId(''); setPicked(null); setForm(emptyDairyValues()); setFormDirty(false); setPrefilled(false); setEntryOpen(false); }
-    if (!queued) setData(null);
+    if (!queued) { setData(null); setSummary(null); }
     setTotalOpen(false); setTotalDirty(false);
     setMessage(queued ? t('dairy.worksheet.queueSaved') : `${t('dairy.worksheet.saveSuccess')}${Number(received) > 0 ? ` ${t('dairy.worksheet.received', {liters: fmt(received)})}` : ''}`);
     setError('');

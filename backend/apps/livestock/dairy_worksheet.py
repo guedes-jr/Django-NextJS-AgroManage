@@ -453,7 +453,7 @@ def _save_total(request, farm, values):
     from types import SimpleNamespace
 
     from .cattle_serializers import CattleMilkDailyTotalSerializer
-    from .milk_tanks import delete_milk, move_milk
+    from .milk_tanks import move_milk, protect_production, reverse_worksheet_intake
     from .models import AnimalBatch, CattleMilkDailyTotal, MilkTank
 
     user, day, data = request.user, values["date"], values["total"]
@@ -518,7 +518,9 @@ def _save_total(request, farm, values):
             )
         for feed in previous.values():
             _release_feed(request, target, feed)
-        delete_milk(record, worksheet=True)
+        record.delete()
+        reverse_worksheet_intake(user, farm, day)
+        protect_production(farm, day)
         return before, ZERO
     serializer = CattleMilkDailyTotalSerializer(
         record,
@@ -793,8 +795,10 @@ def save_worksheet(request, values):
             [record for record in records if record.animal_id == animal.pk],
             states.get(animal.pk),
         )
-    from .milk_tanks import protect_production
+    from .milk_tanks import protect_production, reverse_worksheet_intake
 
+    if any(row["remove"] for row in values["rows"]):
+        reverse_worksheet_intake(user, farm, day)
     protect_production(farm, day)
     received = ZERO
     if values.get("tank"):

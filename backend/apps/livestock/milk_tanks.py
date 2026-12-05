@@ -68,6 +68,46 @@ def protect_production(farm, *days):
             raise ValidationError("Esta produção já foi recebida no tanque. Cancele primeiro a entrada correspondente; não reduza nem exclua o leite já armazenado.")
 
 
+def reverse_worksheet_intake(user, farm, day):
+    """Reverse only automatic worksheet receipts needed to reconcile a deletion.
+
+    Receipts can cover multiple cows. Cancel and replace the unaffected portion,
+    retaining ledger order and validating every subsequent movement atomically.
+    """
+    shortage = -production_available(farm, day)["available"]
+    if shortage <= ZERO:
+        return
+    notes = ["Recebimento automático · planilha leiteira", "Recebimento automático · total do período leiteiro"]
+    rows = list(MilkTankMovement.objects.select_for_update().filter(
+        tank__farm=farm, date=day, kind="production", cancelled_at__isnull=True, notes__in=notes
+    ).order_by("-created_at", "-id"))
+    if sum((row.liters for row in rows), ZERO) < shortage:
+        raise ValidationError("Parte do leite foi recebida manualmente no tanque. Consulte Tanque e movimentações para cancelar a entrada antes de remover a produção.")
+    affected = set()
+    for row in rows:
+        if shortage <= ZERO:
+            break
+        MilkTank.objects.select_for_update().get(pk=row.tank_id)
+        removed = min(shortage, row.liters)
+        row.cancelled_at = timezone.now()
+        row.cancelled_by = user
+        row.cancellation_reason = "Estorno automático por exclusão de produção leiteira"
+        row.save(update_fields=["cancelled_at", "cancelled_by", "cancellation_reason", "updated_at"])
+        if row.liters > removed:
+            replacement = MilkTankMovement.objects.create(
+                tank_id=row.tank_id, kind="production", date=row.date, liters=row.liters - removed,
+                request_key=uuid.uuid4(), created_by=user, notes=row.notes,
+            )
+            MilkTankMovement.objects.filter(pk=replacement.pk).update(created_at=row.created_at)
+        affected.add(row.tank_id)
+        shortage -= removed
+    for tank in MilkTank.objects.filter(pk__in=affected):
+        try:
+            validate_ledger(tank)
+        except ValidationError:
+            raise ValidationError("Não é possível excluir: o leite já foi coletado ou descartado. Revise as movimentações do tanque antes de remover a produção.")
+
+
 def validate_ledger(tank):
     balance = ZERO
     for row in tank.movements.filter(cancelled_at__isnull=True).order_by("date", "created_at", "id"):

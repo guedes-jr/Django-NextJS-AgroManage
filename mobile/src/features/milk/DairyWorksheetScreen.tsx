@@ -130,11 +130,13 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
    if(!sent.remove)void saveLastCowMilk(command.farm,{morning:sent.morning,afternoon:sent.afternoon,evening:sent.evening,oxytocin_ml:sent.oxytocin_ml,discarded_liters:sent.discarded_liters,discard_reason:sent.discard_reason});
    setSaved(true);
    setPending(null);
-   for(const key of ['milk-list','milk-summary','dairy-overview','cattle-history','milk-tanks','inventory','dairy-operations-stock'])void client.invalidateQueries({queryKey:[key]});
+   for(const key of ['dairy-worksheet','milk-list','milk-summary','dairy-overview','cattle-history','milk-tanks','milk-tank','milk-tank-movements','inventory','dairy-operations-stock'])void client.invalidateQueries({queryKey:[key]});
   }catch(reason){
    const status=isAxiosError(reason)?reason.response?.status:undefined;
    if(mode==='new'&&prepared&&status&&[400,403,404,409,422].includes(status)){
-    try{await clearStored();setPending(null);setPreview(undefined);setError(m.failed);}
+    try{await clearStored();setPending(null);setPreview(undefined);
+     const details=(value:unknown):string[]=>typeof value==='string'?[value]:Array.isArray(value)?value.flatMap(details):value&&typeof value==='object'?Object.values(value).flatMap(details):[];
+     setError(details(isAxiosError(reason)?reason.response?.data?.error?.detail??reason.response?.data:undefined).join(' ').slice(0,1000)||m.failed);}
     catch{setError(m.uncertain);}
    }else setError(prepared?m.uncertain:w.error);
   }finally{lock.current=false;setBusy(false);}
