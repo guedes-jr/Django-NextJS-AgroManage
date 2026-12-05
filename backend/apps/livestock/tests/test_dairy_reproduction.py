@@ -185,6 +185,7 @@ class DairyReproductionTests(APITestCase):
         context = self.get(f"context/{cow.pk}")
         self.assertEqual(context["next_step"]["step"], str(removal.pk))
         self.assertEqual(context["next_step"]["title"], "Retirada do dispositivo (D9)")
+        self.assertIn("protocol_step", context["actions"]["items"])
 
         new_day = self.today + timedelta(days=1)
         body = {"step": str(removal.pk), "expected_date": str(self.today), "outcome": "rescheduled",
@@ -211,6 +212,8 @@ class DairyReproductionTests(APITestCase):
         context = self.get(f"context/{cow.pk}")
         self.assertEqual(context["next_step"]["step"], str(insemination.pk))
         self.assertEqual(context["actions"]["primary"], "mating")
+        # The insemination stage is offered once, as "Inseminar / Monta" (no separate protocol stage tile).
+        self.assertNotIn("protocol_step", context["actions"]["items"])
         report = cattle_cost_report(self.org, start=self.today, end=self.today, purpose="dairy")
         self.assertEqual(report["totals"]["semen"], "20.50")
         self.assertFalse(Mating.objects.exists())

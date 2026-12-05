@@ -587,6 +587,10 @@ def actions(row, user):
     found += ["vaccination", "health", "weighing"]
     if manager:
         found += (["move_batch"] if animal.batch_id else []) + ["sale", "cull", "death"]
+    # One insemination only: the IATF insemination stage (D10/D11) is recorded through "Inseminar / Monta"
+    # (artificial or natural, semen, date); saving it closes the stage (dairy_protocol_stage.link_insemination).
+    if row.protocol and row.protocol["is_insemination"] and "mating" in found and "protocol_step" in found:
+        found.remove("protocol_step")
     primary = {"protocol_step": "protocol_step", "inseminate": "mating", "diagnosis": "diagnosis", "dry_off": "dry_off", "birth": "birth", "prepartum": "birth", "weaning": "weaning", "breed": "mating"}.get((row.next_step or {}).get("kind"))
     if row.protocol and row.protocol["is_insemination"] and "mating" in found:
         primary = "mating"
