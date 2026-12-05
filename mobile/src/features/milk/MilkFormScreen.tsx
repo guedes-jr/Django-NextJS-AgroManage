@@ -25,6 +25,8 @@ import { draftStore, useDraftScope, useLocalDraft } from '../drafts/useLocalDraf
 import { DraftNotice } from '../drafts/DraftScreens';
 import { textDraft } from '../drafts/contracts';
 import { useDairyFarm } from './useDairyFarm';
+import { MilkThenFeedSwitch } from './MilkConcentrateField';
+import { canWriteDairyFeeding } from './dairyFeedingContracts';
 const milkDraftSchema=textDraft({liters:z.string().max(20),discarded_liters:z.string().max(20),discard_reason:z.string().max(500),notes:z.string().max(5000),session:z.enum(['morning','afternoon','evening']).nullable()});
 const routeSchema=z.object({mode:z.enum(['individual','total']),id:z.uuid().optional(),date:z.iso.date(),animal:z.uuid().optional(),farm:z.uuid().optional(),session:z.enum(['morning','afternoon','evening']).optional()}).refine(v=>v.mode==='individual'?!!v.animal:!!v.farm);
 export function MilkFormScreen(){
@@ -62,7 +64,8 @@ function MilkEditor({command,initial,label}:{command:MilkCommand;initial:MilkVal
  const keepDraft=draft.enabled&&!['error','tooLarge'].includes(draft.status.state);
  usePreventRemove(!saved&&!discarding&&(((isDirty||sessionChanged)&&!keepDraft)||isSubmitting||uncertain),({repeat})=>{if(saving.current)return;const leave=()=>{setDiscarding(true);repeat();};if(Platform.OS==='web'){if(window.confirm(`${t.discardTitle}\n${t.discardBody}`))leave();}else Alert.alert(t.discardTitle,t.discardBody,[{text:t.stay,style:'cancel'},{text:t.discard,style:'destructive',onPress:leave}]);});
  const back=()=>{if(!saving.current){if(router.canGoBack())router.back();else router.replace('/milk');}};
- useEffect(()=>{if(saved){if(router.canGoBack())router.back();else router.replace('/milk');}},[saved,router]);
+ const feedAllowed=command.mode==='total'&&!command.id&&!offline&&state.status==='signedIn'&&canWriteDairyFeeding(state.session.user);const [thenFeed,setThenFeed]=useState(false);
+ useEffect(()=>{if(saved){if(thenFeed&&feedAllowed)router.replace({pathname:'/milk/group-feeding',params:{farm:command.farm}});else if(router.canGoBack())router.back();else router.replace('/milk');}},[saved,router,thenFeed,feedAllowed,command.farm]);
  const persist=async(values:MilkValues)=>{
   if(saving.current||uncertain||saved)return;saving.current=true;setMessage('');
   if(offline&&!command.id&&scope){try{await queueMilk(draftStore,scope,{key:randomUUID(),command:command.mode==='individual'?{...command,session}:command,values,label});await draft.discard();notifyDrafts();if(mounted.current)setSaved(true);}catch{setMessage(t.invalid);}finally{saving.current=false;}return;}
@@ -78,7 +81,7 @@ function MilkEditor({command,initial,label}:{command:MilkCommand;initial:MilkVal
   <View style={s.card}><Text style={s.title}>{label}</Text><Text style={s.body}>{new Intl.DateTimeFormat(language,{dateStyle:'long'}).format(new Date(`${command.date}T12:00:00`))}</Text></View><Text style={s.muted}>{t.modeHint}</Text>{command.id&&<Text style={s.muted}>{t.scope}</Text>}{draft.enabled&&<DraftNotice draft={draft} language={language} onDiscard={()=>{void draft.discard();reset();if(command.mode==='individual')setSession(command.session);}}/>}
   {command.mode==='individual'&&!command.id&&!isDirty&&!sessionChanged&&!offline&&<AgendaButton label={dairyWorksheetCopy[language].title} onPress={()=>router.push({pathname:'/milk/worksheet',params:{farm:command.farm,animal:command.animal,date:command.date}})}/>}
   {command.mode==='individual'&&<View style={{gap:6}}><Text style={s.label}>{t.session}</Text><View accessibilityRole="radiogroup" style={[s.viewTabs,{alignSelf:'stretch'}]}>{(['morning','afternoon','evening'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityState={{checked:session===value,disabled:disabled||!!command.id}} disabled={disabled||!!command.id} onPress={()=>setSession(value)} style={[s.viewTab,{flex:1},session===value&&s.viewTabActive]}><Text style={[s.viewTabText,session===value&&s.viewTabTextActive]}>{t[value]}</Text></Pressable>)}</View><Text style={s.muted}>{t.withdrawal}</Text></View>}
-  {input('liters',t.produced,false,'discarded_liters')}{input('discarded_liters',t.discarded,false,'discard_reason')}{input('discard_reason',t.reason,false,'notes')}{input('notes',t.notes,true)}{!!message&&<Text accessibilityRole="alert" style={s.error}>{message}</Text>}
+  {input('liters',t.produced,false,'discarded_liters')}{input('discarded_liters',t.discarded,false,'discard_reason')}{input('discard_reason',t.reason,false,'notes')}{input('notes',t.notes,true)}{feedAllowed&&<MilkThenFeedSwitch value={thenFeed} disabled={disabled} language={language} onChange={setThenFeed}/>}{!!message&&<Text accessibilityRole="alert" style={s.error}>{message}</Text>}
   <AgendaButton variant="primary" busy={isSubmitting} label={isSubmitting?t.saving:offline&&!command.id?outboxMessages[language].queue:t.save} disabled={disabled} onPress={()=>{void handleSubmit(persist,()=>setMessage(t.invalid))();}}/>{offline&&!command.id&&<Text style={s.muted}>{outboxMessages[language].offlineNote}</Text>}{uncertain&&<AgendaButton label={t.review} onPress={()=>router.push('/milk')}/>}
  </ScrollView></KeyboardAvoidingView></AgendaShell>;
 }

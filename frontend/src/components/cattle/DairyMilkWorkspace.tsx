@@ -10,13 +10,14 @@ import { cattleError, cattleService } from '@/services/cattleService';
 import { milkToday, milkProductionService, type MilkSummary } from '@/services/milkProductionService';
 import { dairyWorksheetService as service, dairySessions, dairyFeedSlots, dairyLiters, dairyCommandRow,
   emptyDairyValues, isDairyReceipt, type DairyWorksheet, type DairyWorksheetRow, type DairyWorksheetValues,
-  type DairyWorksheetCommand, type DairyWorksheetTotal, type DairyFeedSlot } from '@/services/dairyWorksheetService';
+  type DairyWorksheetCommand, type DairyWorksheetTotal, type DairyFeedSlot, type DairyFeed } from '@/services/dairyWorksheetService';
 import styles from './dairy-worksheet.module.css';
 import { Modal } from '@/components/ui/Modal';
 import { DairyTotalPanel } from './DairyTotalPanel';
 import { lastMilkEntry } from './lastMilkEntry';
 import { MilkStepper } from './MilkStepper';
 import { MilkCowPicker } from './MilkCowPicker';
+import { MilkConcentrateField, completeFeeds } from './MilkConcentrateField';
 import { useDairyOnline } from '@/components/pwa/DairyOutboxStatus';
 import { DAIRY_OUTBOX_EVENT, DAIRY_OUTBOX_SYNCED, queueDairy, removeDairy, sendDairyEntry } from '@/services/dairyOutbox';
 import { dairyOutboxScope } from '@/services/dairyOutboxScope';
@@ -142,6 +143,9 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   function setField(key: keyof Omit<DairyWorksheetValues, 'feeds'>, value: string) {
     setForm(current => ({...current, [key]: value})); setFormDirty(true);
   }
+  function setFeeds(feeds: DairyFeed[]) {
+    setForm(current => ({...current, feeds})); setFormDirty(true);
+  }
   function edit(row: DairyWorksheetRow) {
     if (formDirty && !window.confirm(t('dairy.worksheet.draftWarning'))) return;
     setSelectedId(row.id); setPicked(row); setForm({...row, feeds: row.feeds.map(feed => ({...feed}))}); setFormDirty(false); setPrefilled(false); setConfirmRemove(false);
@@ -156,7 +160,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
     setTank(farmTank);
     setEntryOpen(true);
   }
-  // Milk only: feeding is launched on its own page. A cow without an entry today starts from the last one saved here.
+  // A cow without an entry today starts from the last milk saved here; its feeding stays its own (concentrate varies per cow).
   function chooseAnimal(row: DairyWorksheetRow) {
     const last = lastMilkEntry.cow(farm);
     if (row.recorded || drafts[row.id] || !last) { edit(row); return; }
@@ -183,8 +187,8 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   function stage(): DairyWorksheetRow | null {
     if (!selected) { setError(t('dairy.worksheet.selectRequired')); return null; }
     try {
-      // Keeps the feeding already recorded for the cow unchanged (it is managed on the feeding page).
-      const row = {...selected, ...form, feeds: selected.feeds.map(feed => ({...feed}))};
+      // The optional concentrate goes with the milk; silage and mineral already recorded are kept.
+      const row = {...selected, ...form, feeds: completeFeeds(form.feeds)};
       setDrafts(current => ({...current, [row.id]: row}));
       setFormDirty(false); setError('');
       return row;
@@ -368,6 +372,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
             </select></label>}
             <label className={`${styles.field} ${styles.full}`}>{t('dairy.worksheet.notes')}<input className="form-control" maxLength={2000} value={form.notes} disabled={!ready || !selected} onChange={event => setField('notes', event.target.value)}/></label>
           </div>
+          {selected && <MilkConcentrateField key={selected.id} feeds={form.feeds} products={data.products} disabled={!ready} onChange={setFeeds}/>}
           {data.tanks.length > 0 && <p className={styles.muted}>{t('dairy.worksheet.farmTank')}</p>}
           <div className={styles.entryActions}>
             <button type="submit" className={styles.saveMain} disabled={!ready || !selected || locked}><Save size={16}/>{saving ? t('workspace.loading') : selected?.recorded ? t('dairy.worksheet.saveChange') : t('dairy.worksheet.save')}</button>
