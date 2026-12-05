@@ -83,13 +83,20 @@ const variantStyles: Record<string, { bg: string; text: string; border: string; 
   teal:  { bg: "oklch(0.95 0.05 185)", text: "oklch(0.35 0.12 185)", border: "oklch(0.85 0.1 185)", dot: "oklch(0.55 0.16 185)" },
 };
 
+const paginationCopy = {
+  "pt-BR": { perPage: "Itens por página", records: "registros", pages: "páginas" },
+  "pt-PT": { perPage: "Itens por página", records: "registos", pages: "páginas" },
+  en: { perPage: "Items per page", records: "records", pages: "pages" },
+  es: { perPage: "Elementos por página", records: "registros", pages: "páginas" },
+} as const;
+
 
 
 export function DataTable<T extends Record<string, unknown>>({
   columns,
   rows,
   pageSize: initialPageSize = 10,
-  pageSizeOptions = [5, 10, 20, 50],
+  pageSizeOptions,
   emptyIcon = "📋",
   emptyText = "Nenhum registro encontrado",
   searchQuery,
@@ -109,12 +116,14 @@ export function DataTable<T extends Record<string, unknown>>({
   pagination,
 }: DataTableProps<T>) {
   const locale = useOptionalOrganizationLocale();
+  const paginationText = paginationCopy[locale?.language ?? "pt-BR"];
   const tableText = (key: "table.selectRow" | "table.selectAll", values?: Record<string, string>) => locale ? locale.t(key, values) : translateMessage("pt-BR", key, values);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(0);
   const [localPageSize, setPageSize] = useState(initialPageSize);
   const pageSize = pagination?.pageSize ?? localPageSize;
+  const availablePageSizes = pageSizeOptions ?? (pagination ? [5, 10, 25, 50, 100] : [10, 25, 50, 100, 1000]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const lastSelectedRowsRef = useRef<T[]>([]);
@@ -313,6 +322,12 @@ export function DataTable<T extends Record<string, unknown>>({
                 ))}
               </select>
             ))}
+            <label className="d-flex align-items-center gap-2 small text-muted-foreground">
+              {paginationText.perPage}
+              <select className="form-select form-select-sm shadow-none" aria-label={paginationText.perPage} value={pageSize} onChange={(e) => changePageSize(Number(e.target.value))} style={{ width: "auto", minWidth: 76 }}>
+                {availablePageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
             <span className="badge px-3 py-2 rounded-pill fw-semibold small flex-shrink-0" style={{ background: "oklch(0.92 0.03 220)", color: "oklch(0.4 0.12 220)" }}>
               {totalItems} registro{totalItems !== 1 ? "s" : ""}
             </span>
@@ -361,9 +376,9 @@ export function DataTable<T extends Record<string, unknown>>({
       ) : (
         <>
           <div className="table-responsive">
-            <table className="table table-hover mb-0 align-middle text-nowrap" style={{ minWidth: "800px" }}>
+            <table className="table table-hover mb-0 align-middle text-nowrap workspace-data-table" style={{ minWidth: "800px" }}>
               <thead>
-                <tr style={{ background: "var(--muted)", borderBottom: "2px solid var(--border)" }}>
+                <tr>
                   {selectable && (
                     <th className="border-0 py-3 ps-4" style={{ width: "48px" }}>
                       <button
@@ -480,26 +495,9 @@ export function DataTable<T extends Record<string, unknown>>({
                 </span>
               ) : (
                 <span className="text-muted-foreground small">
-                  {startItem}–{endItem} de {totalItems}
+                  {startItem}–{endItem} / {totalItems} {paginationText.records} · {totalPages} {paginationText.pages}
                 </span>
               )}
-              <span className="text-muted-foreground small mx-1">|</span>
-              <select
-                className="form-select form-select-sm shadow-none"
-                value={pageSize}
-                onChange={(e) => changePageSize(Number(e.target.value))}
-                style={{
-                  width: "auto",
-                  borderRadius: "0.5rem",
-                  border: "1px solid var(--border)",
-                  fontSize: "0.75rem",
-                  padding: "0.2rem 1.5rem 0.2rem 0.5rem",
-                }}
-              >
-                {pageSizeOptions.map((size) => (
-                  <option key={size} value={size}>{size} / pág</option>
-                ))}
-              </select>
             </div>
 
             <div className="d-flex align-items-center gap-1">

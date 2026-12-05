@@ -124,6 +124,11 @@ Modal's reproduction variant so headers, overlay, controls and footer retain
 the same visual language. Preserve species-specific fields, validation and
 permissions rather than introducing another visual pattern per culture.
 
+Swine reports paginate the filtered female, male, batch and vaccination tables
+locally; exports and batch totals continue to use the full filtered data. The
+mobile app does not yet provide the swine report or its female/male indicators;
+its reports screen links to the web, so native parity remains to be implemented.
+
 ## Bovine operations center
 
 `CattleOperationsWorkspace` reuses DataTable, CattleForm/Modal, app-workspace

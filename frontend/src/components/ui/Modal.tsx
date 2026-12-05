@@ -72,7 +72,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, m
               <div role="dialog" aria-modal="true" aria-label={title || "Janela de diálogo"} className="dashboard-card overflow-hidden shadow-lg border border-border" style={{ maxHeight: "calc(100dvh - 2rem)", display: "flex", flexDirection: "column" }}>
                 
                 {(title || description) && (
-                  <div className="py-2 px-3 py-md-3 px-md-4 border-bottom border-border d-flex justify-content-between align-items-center" style={{ background: "var(--muted)" }}>
+                  <div className="py-2 px-3 py-md-3 px-md-4 border-bottom border-border d-flex justify-content-between align-items-center" style={{ background: "color-mix(in srgb, var(--primary) 10%, var(--card))" }}>
                     <div>
                       {title && <h2 className="fw-bold mb-1" style={{ fontSize: "1.25rem", color: "var(--foreground)" }}>{title}</h2>}
                       {description && <p className="text-muted-foreground small mb-0">{description}</p>}

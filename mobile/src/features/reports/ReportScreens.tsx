@@ -1,5 +1,5 @@
 import {useCallback,useState} from 'react';
-import {Linking,RefreshControl,ScrollView,View} from 'react-native';
+import {Linking,RefreshControl,ScrollView,Text,View} from 'react-native';
 import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {useQuery} from '@tanstack/react-query';
 import {useAuth} from '../auth/AuthProvider';
@@ -8,7 +8,8 @@ import {workspaceMessages} from '../workspace/messages';
 import {HomeIcon,type HomeIconName} from '../home/HomeIcon';
 import {parseApiUrl} from '../../config/environment';
 import {colors} from '../../theme/tokens';
-import {ActionGroup,ActionRow,EmptyState,ErrorState,FilterChips,InfoList,KpiStrip,ListRow,ScreenIntro,SectionLabel,Segmented,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
+import {ActionGroup,ActionRow,EmptyState,ErrorState,FilterChips,InfoList,KpiStrip,ListRow,ScreenIntro,SearchBar,SectionLabel,Segmented,SkeletonList,WebFallback,mobileStyles as ms} from '../../components/mobile';
+import {AgendaButton,styles as agendaStyles} from '../agenda/ui';
 import {canReadReport,canUseReports,reportKinds,type ReportKind} from './contracts';
 import {reportMessages} from './messages';
 import {dairyReportMessages} from './dairyReportMessages';
@@ -70,9 +71,12 @@ function Expiry(){
 }
 function Herd(){
  const {controller,language}=useAuth();const t=reportMessages[language],w=workspaceMessages[language];
+ const [search,setSearch]=useState('');const [page,setPage]=useState(0);const [pageSize,setPageSize]=useState('10');
  const q=useQuery({queryKey:['report-herd'],queryFn:({signal})=>controller.herdInventoryReport(signal)});const {refetch}=q;useFocusEffect(useCallback(()=>{void refetch();},[refetch]));
  const refresh=useRefresh(refetch);const d=q.data;
  const total=d?d.by_species.reduce((s,r)=>s+(r.total??0),0):0,batches=d?d.by_species.reduce((s,r)=>s+(r.batches??0),0):0;
+ const rows=(d?.items??[]).filter(r=>[r.batch_code,r.name,r.category,r.farm,r.species].some(value=>value?.toLocaleLowerCase(language).includes(search.trim().toLocaleLowerCase(language))));
+ const size=Number(pageSize);const pages=Math.max(1,Math.ceil(rows.length/size));const current=Math.min(page,pages-1);
  return <ScrollView contentContainerStyle={ms.list} refreshControl={refresh}><ScreenIntro title={t.herd} subtitle={t.herdHint}/>
   {q.isPending?<SkeletonList/>:q.isError||!d?<ErrorState message={w.error} language={language} onRetry={()=>void refetch()}/>:<>
    <KpiStrip items={[{key:'h',label:t.heads,value:n(total,language,0)},{key:'b',label:t.batches,value:n(batches,language,0)}]}/>
@@ -81,8 +85,12 @@ function Herd(){
    <SectionLabel title={t.byFarm}/>
    <InfoList rows={d.by_farm.map(r=>[r.farm,`${n(r.total,language,0)} ${t.heads.toLowerCase()} · ${n(r.batches,language,0)} ${t.batches.toLowerCase()}`] as [string,string])}/>
    <SectionLabel title={t.items}/>
-   {d.items.slice(0,100).map(r=><ListRow key={r.id} meta={`${r.species} · ${r.farm}`} title={r.batch_code} subtitle={[r.name,r.category,r.avg_weight?`${n(r.avg_weight,language,1)} kg`:null].filter(Boolean).join(' · ')||undefined} value={n(r.quantity,language,0)} valueCaption={t.heads}/>)}
-   {!d.items.length&&<EmptyState title={t.empty}/>}
+   <SearchBar value={search} onChange={value=>{setSearch(value);setPage(0);}} placeholder={w.query} language={language}/>
+   <FilterChips label={{'pt-BR':'Itens por página','pt-PT':'Itens por página',en:'Items per page',es:'Elementos por página'}[language]} value={pageSize} onChange={value=>{setPageSize(value);setPage(0);}} options={['10','25','50','100','1000'].map(value=>({value,label:n(Number(value),language,0)}))}/>
+   {rows.slice(current*size,(current+1)*size).map(r=><ListRow key={r.id} meta={`${r.species} · ${r.farm}`} title={r.batch_code} subtitle={[r.name,r.category,r.avg_weight?`${n(r.avg_weight,language,1)} kg`:null].filter(Boolean).join(' · ')||undefined} value={n(r.quantity,language,0)} valueCaption={t.heads}/>)}
+   {!rows.length&&<EmptyState title={t.empty}/>}
+   <Text style={agendaStyles.body}>{rows.length ? current*size+1 : 0}–{Math.min((current+1)*size,rows.length)} / {rows.length} · {w.page} {current+1} / {pages}</Text>
+   <View style={agendaStyles.row}><AgendaButton label="«" accessibilityLabel={`${w.page} 1`} disabled={current===0} onPress={()=>setPage(0)}/><AgendaButton label={w.previous} disabled={current===0} onPress={()=>setPage(current-1)}/><AgendaButton label={w.next} disabled={current>=pages-1} onPress={()=>setPage(current+1)}/><AgendaButton label="»" accessibilityLabel={`${w.page} ${pages}`} disabled={current>=pages-1} onPress={()=>setPage(pages-1)}/></View>
   </>}
  </ScrollView>;
 }

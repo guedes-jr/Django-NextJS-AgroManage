@@ -104,3 +104,9 @@
     min-height: 44px;
   }
 }
+/* Shared table heading accent follows the workspace modal's primary tone. */
+.app-workspace .workspace-data-table > thead > tr > th {
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border-bottom: 2px solid var(--primary) !important;
+  color: var(--foreground) !important;
+}

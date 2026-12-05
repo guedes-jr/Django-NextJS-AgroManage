@@ -3,6 +3,7 @@
 import { Dna, FileText } from "lucide-react";
 import styles from "./page.module.css";
 import { useOrganizationLocale } from "@/lib/locale";
+import { ReportPagination, ReportPageSize, useReportPage } from "./ReportPagination";
 
 /** Row of GET /livestock/reprodutores/?include_inactive=1 (Relatórios › Reprodutores). */
 export interface Male {
@@ -22,6 +23,7 @@ export const maleCostPerDose = (male: Male) => male.doses_produzidas ? Number(ma
 const formatDate = (language: string, value?: string | null) => value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString(language) : "—";
 
 export function MalesTable({ items, onOpen }: { items: Male[]; onOpen: (id: string) => void }) {
+  const page = useReportPage(items);
   const { language, t } = useOrganizationLocale();
   const num = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
   const money = new Intl.NumberFormat(language, { style: "currency", currency: "BRL" });
@@ -45,7 +47,7 @@ export function MalesTable({ items, onOpen }: { items: Male[]; onOpen: (id: stri
     <div className={styles.femaleHeading}><div><h2>{t("swine.malesTitle")}</h2><p>{t("swine.malesDescription")}</p></div><Dna size={28} /></div>
     <section className={styles.femaleKpis}>{cards.map(x => <article data-tone={x.tone} key={x.label}><span>{x.icon}</span><div><small>{x.label}</small><strong>{x.value}</strong><em>{x.meta}</em></div></article>)}</section>
     <section className={styles.tablePanel}>
-      <div className={styles.tableTitle}><div><span>{t("swine.maleList").toLocaleUpperCase(language)}</span><h2>{t("swine.registeredMales")}</h2></div><strong>{num.format(items.length)} {t("swine.animals")}</strong></div>
+      <div className={styles.tableTitle}><div><span>{t("swine.maleList").toLocaleUpperCase(language)}</span><h2>{t("swine.registeredMales")}</h2></div><ReportPageSize {...page} /></div>
       <div className={styles.tableScroll}><table className={styles.femaleTable}>
         <thead><tr>
           <th>{t("swine.male")}</th><th>{t("swine.category")}</th><th>{t("swine.situation")}</th>
@@ -54,7 +56,7 @@ export function MalesTable({ items, onOpen }: { items: Male[]; onOpen: (id: stri
           <th>{t("swine.maleCollections")}<small>{t("swine.maleLastCollectionShort")}</small></th><th>{t("swine.maleDosesProduced")}</th><th>{t("swine.maleDosesStock")}</th><th>{t("swine.maleCostPerDose")}</th>
           <th>{t("swine.actions")}</th>
         </tr></thead>
-        <tbody>{items.length ? items.map(x => {
+        <tbody>{page.rows.length ? page.rows.map(x => {
           const rate = malePregnancyRate(x), costPerDose = maleCostPerDose(x);
           return <tr key={x.id}>
             <td><b>{x.identifier}</b>{x.breed && <small className="d-block text-muted">{x.breed}</small>}</td>
@@ -73,7 +75,7 @@ export function MalesTable({ items, onOpen }: { items: Male[]; onOpen: (id: stri
           </tr>;
         }) : <tr><td colSpan={13} className={styles.empty}>{t("swine.noMales")}</td></tr>}</tbody>
       </table></div>
-      <div className={styles.tableFooter}><span>{t("swine.showingMales", { count: num.format(items.length) })}</span></div>
+      <ReportPagination {...page} />
     </section>
   </div>;
 }
