@@ -56,7 +56,7 @@ export const styles=StyleSheet.create({
  divider:{height:1,backgroundColor:colors.divider,marginVertical:space.xs},
  calendarCard:{padding:space.md,borderRadius:radius.lg,borderWidth:1,borderColor:colors.borderSoft,backgroundColor:colors.surface,gap:10},
  calendarHeader:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:space.sm,paddingBottom:space.xs},
- calendarPeriod:{minWidth:100,fontSize:16,fontWeight:'700',letterSpacing:-0.2,color:colors.forest,flex:1,textAlign:'center',textTransform:'capitalize'},
+ calendarPeriod:{minWidth:100,fontSize:16,fontWeight:'700',letterSpacing:-0.2,color:colors.forest,flex:1,textAlign:'center'},
  navButton:{width:touchTarget,height:touchTarget,borderRadius:touchTarget/2,backgroundColor:colors.primarySoft,alignItems:'center',justifyContent:'center'},
  navButtonText:{fontSize:18,fontWeight:'700',color:colors.primary},
  viewTabs:{flexDirection:'row',backgroundColor:colors.track,borderRadius:radius.md,padding:3,gap:3,alignSelf:'center'},

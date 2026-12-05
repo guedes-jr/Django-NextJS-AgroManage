@@ -16,6 +16,7 @@ import type { z } from 'zod';
 import { restoreAgendaSelection } from './selection';
 import { agendaActivityCount, agendaDayLabel, agendaStatusTone, agendaWeekLabel } from './presentation';
 import { taskFormMessages } from './formMessages';
+import { capitalizeFirst } from '../../i18n/format';
 
 type AgendaViewMode = 'month' | 'week' | 'list';
 const domainTone = (domain: string): StatusTone => domain === 'livestock' ? 'info' : domain === 'crops' ? 'success' : domain === 'holidays' ? 'warning' : 'neutral';
@@ -206,7 +207,7 @@ function AgendaContents({ timezone }: { timezone: string }) {
     if (viewMode === 'week') {
       return agendaWeekLabel(language, start, end);
     }
-    return new Intl.DateTimeFormat(language, { month: 'long', year: 'numeric' }).format(d);
+    return capitalizeFirst(new Intl.DateTimeFormat(language, { month: 'long', year: 'numeric' }).format(d), language);
   }, [currentDate, viewMode, start, end, language]);
 
   const formatDate = (day: string) => new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T12:00:00`));

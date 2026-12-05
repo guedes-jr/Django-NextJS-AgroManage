@@ -7,6 +7,7 @@ import {ActivityIndicator,FlatList,Modal,Pressable,ScrollView,StyleSheet,Text,Te
 import {SafeAreaView} from 'react-native-safe-area-context';
 import Svg,{Circle,Path} from 'react-native-svg';
 import type {Language} from '../../i18n/messages';
+import {capitalizeFirst} from '../../i18n/format';
 import {colors,radius,space,touchTarget,type} from '../../theme/tokens';
 import {StatusPill,type StatusTone} from '../../features/agenda/ui';
 
@@ -159,7 +160,7 @@ export function DateStepper({value,onChange,max,min,language,format}:{value:stri
  const canPrev=!min||prev>=min,canNext=!max||next<=max;
  const label=format?format(value):new Intl.DateTimeFormat(language,{weekday:'short',day:'2-digit',month:'long',timeZone:'UTC'}).format(new Date(`${value}T12:00:00Z`));
  const arrow=(dir:'prev'|'next',enabled:boolean,target:string)=><Pressable accessibilityRole="button" accessibilityLabel={`${dir==='prev'?'‹':'›'} ${target}`} accessibilityState={{disabled:!enabled}} disabled={!enabled} onPress={()=>onChange(target)} style={({pressed})=>[m.stepper,pressed&&m.pressed,!enabled&&{opacity:0.35}]}><Svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden={true}><Path d={dir==='prev'?'m15 18-6-6 6-6':'m9 5 7 7-7 7'}/></Svg></Pressable>;
- return <View style={m.dateRow}>{arrow('prev',canPrev,prev)}<View style={m.dateCenter}><Text style={m.dateLabel} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>{!!max&&value!==max&&<Pressable accessibilityRole="button" onPress={()=>onChange(max)} hitSlop={10}><Text style={m.dateToday}>{mobileUiMessages[language].today}</Text></Pressable>}</View>{arrow('next',canNext,next)}</View>;
+ return <View style={m.dateRow}>{arrow('prev',canPrev,prev)}<View style={m.dateCenter}><Text style={m.dateLabel} numberOfLines={1} adjustsFontSizeToFit>{capitalizeFirst(label,language)}</Text>{!!max&&value!==max&&<Pressable accessibilityRole="button" onPress={()=>onChange(max)} hitSlop={10}><Text style={m.dateToday}>{mobileUiMessages[language].today}</Text></Pressable>}</View>{arrow('next',canNext,next)}</View>;
 }
 
 type PickerList<T>={rows:T[];isPending:boolean;isError:boolean;refetch:()=>unknown;loadMore:()=>void;isFetchingNextPage:boolean;hasNextPage:boolean};
@@ -278,7 +279,7 @@ const m=StyleSheet.create({
  dateRow:{flexDirection:'row',alignItems:'center',gap:space.sm,padding:4,borderRadius:radius.lg,backgroundColor:colors.surface,borderWidth:1,borderColor:colors.borderSoft},
  stepper:{width:touchTarget,height:touchTarget,borderRadius:radius.md,alignItems:'center',justifyContent:'center',backgroundColor:colors.primarySoft},
  dateCenter:{flex:1,minWidth:0,alignItems:'center'},
- dateLabel:{fontSize:16,fontWeight:'700',color:colors.forest,textTransform:'capitalize',...type.numeric},
+ dateLabel:{fontSize:16,fontWeight:'700',color:colors.forest,...type.numeric},
  dateToday:{fontSize:13,fontWeight:'700',color:colors.primary,textDecorationLine:'underline'},
  pickerSafe:{flex:1,backgroundColor:colors.background},
  pickerBar:{flexDirection:'row',alignItems:'center',gap:space.xs,paddingHorizontal:space.xs,paddingVertical:space.xs,borderBottomWidth:1,borderColor:colors.borderSoft,backgroundColor:colors.surface},

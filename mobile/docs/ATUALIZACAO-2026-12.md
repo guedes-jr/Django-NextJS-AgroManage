@@ -5,8 +5,8 @@ Levantamento de **04/12/2026**. Objetivo: completar as telas que só existem na 
 ## Como foi levantado
 
 - **Cobertura de telas:** as 170 rotas `frontend/src/app/**/page.tsx` foram comparadas com as rotas `mobile/app/**`, e os endpoints que cada tela Web consome foram buscados em `mobile/src/services`. Também foram conferidos os commits desde 23/11 que alteraram só a Web.
-- **Revisão visual:** emulador Android 15 (API 35, 1080 × 2400, 420 dpi), Expo Go e API local, com a organização *Validação Mobile (sintético)* e dados fictícios: 45 animais, ordenhas de 14 dias, pastos, estoque, estruturas, máquinas e tarefas. Usuário de teste: `prints-admin@validacao-mobile.local` (só no banco local). Os prints ficam em [screenshots/revisao-2026-12](screenshots/revisao-2026-12/).
-- **Não verificado:** iOS, tablet, fonte ampliada, modo escuro, aparelho físico de entrada, rede ruim e as telas com cargos Operador e Veterinário. Expo Go não comprova o comportamento de um development build.
+- **Revisão visual:** emulador Android 15 (API 35, 1080 × 2400, 420 dpi, **fonte do sistema em 1,3**), Expo Go e API local, com a organização *Validação Mobile (sintético)* e dados fictícios: 45 animais, ordenhas de 14 dias, pastos, estoque, estruturas, máquinas e tarefas. Usuário de teste: `prints-admin@validacao-mobile.local` (só no banco local). Os prints ficam em [screenshots/revisao-2026-12](screenshots/revisao-2026-12/).
+- **Não verificado:** iOS, tablet, fonte padrão (1,0), modo escuro, aparelho físico de entrada, rede ruim e as telas com cargos Operador e Veterinário. Expo Go não comprova o comportamento de um development build.
 
 ## Paridade das mudanças recentes
 
@@ -25,8 +25,8 @@ Pequenas, sem contrato novo. Fazer primeiro, porque aparecem em quase todas as t
 
 | ID | Problema | Onde | Correção |
 | --- | --- | --- | --- |
-| R01 | Rótulos da barra inferior quebram no meio da palavra ("Financei/ro", "Módulo/s") | `WorkspaceShell` | Uma linha por rótulo, com `numberOfLines={1}` e fonte mínima de 11. Rótulo curto quando faltar largura ("Finanças"), nos 4 idiomas. |
-| R02 | Datas com preposição maiúscula: "Dezembro De 2026", "4 De Dezembro De 2026" | Agenda, Produção de leite | Capitalizar só a primeira letra, em um formatador único e com teste nos 4 idiomas. |
+| R01 ✅ | Rótulos da barra inferior quebram no meio da palavra ("Financei/ro", "Módulo/s") com fonte ampliada | `WorkspaceShell` | **Feito em 04/12:** uma linha por rótulo, com ajuste automático até 75% da fonte ampliada (nunca abaixo do mínimo de 11 na escala padrão). |
+| R02 ✅ | Datas com preposição maiúscula: "Dezembro De 2026", "4 De Dezembro De 2026" | Agenda, Produção de leite, cobrança do veterinário | **Feito em 04/12:** `capitalizeFirst` (`src/i18n/format.ts`) no lugar de `textTransform: 'capitalize'`, com teste nos 4 idiomas. |
 | R03 | Cartão "Área do veterinário" na Home diz que clientes e cobrança continuam na Web | `home/messages.ts` | O app já tem clientes e cobrança (VT01). Atualizar o texto e mostrar o cartão só para quem usa a Área. |
 | R04 | Botão "Carência de leite até" sem data | Leite → Rebanho | Mostrar a data ou esconder o botão quando não houver carência. |
 | R05 | Textos cortados: "Cadastrar produ…", "Fornecedo…", "Totais por …", "Peso médio dos i…" | Estoque, Produção de leite, Corte | Rótulos curtos e quebra de linha permitida nos cartões de KPI. Abas roláveis quando não couberem. |

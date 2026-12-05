@@ -36,7 +36,7 @@ export const homeStyles = StyleSheet.create({
   navFill:{backgroundColor:brand.deep,borderTopLeftRadius:20,borderTopRightRadius:20,overflow:'hidden'},
   nav:{flexDirection:'row',alignItems:'center',justifyContent:'space-around',backgroundColor:'transparent',borderTopLeftRadius:20,borderTopRightRadius:20,paddingHorizontal:space.sm,paddingTop:2,paddingBottom:6,gap:2,minHeight:58},
   tab:{flex:1,minHeight:48,alignItems:'center',justifyContent:'center'},
-  tabInner:{minHeight:touchTarget,minWidth:touchTarget,paddingHorizontal:6,paddingVertical:3,borderRadius:radius.md,alignItems:'center',justifyContent:'center',gap:2},
+  tabInner:{minHeight:touchTarget,minWidth:touchTarget,maxWidth:'100%',paddingHorizontal:4,paddingVertical:3,borderRadius:radius.md,alignItems:'center',justifyContent:'center',gap:2},
   tabSelected:{backgroundColor:'#337F00',borderWidth:1,borderColor:'#4E9905'},
   // 11 is the floor for tab labels; smaller sizes are unreadable under sunlight.
   tabText:{fontSize:11,fontWeight:'500',color:colors.surface,textAlign:'center'},activeTab:{fontSize:11,color:brand.limeText,fontWeight:'700',textAlign:'center'},

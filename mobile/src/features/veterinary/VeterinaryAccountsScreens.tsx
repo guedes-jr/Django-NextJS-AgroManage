@@ -14,6 +14,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { moneyText } from '../inventory/launchContracts';
 import { canUseVeterinary, vetClientCommand, vetHerdPurposes, vetSettlementTotal, veterinaryMonthSchema, type VetClient, type VetClientCommand, type VetSettlementCommand } from './contracts';
 import { veterinaryMessages } from './messages';
+import { capitalizeFirst } from '../../i18n/format';
 
 const pt = {
   linkedFarm: 'Fazenda vinculada', none: 'Sem vínculo', purpose: 'Finalidade do rebanho',
@@ -270,7 +271,7 @@ export function VeterinaryBillingScreen() {
     <ScreenIntro title={row ? row.name : copy.billing} subtitle={copy.month}/>
     {month ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.borderSoft, backgroundColor: colors.surface }}>
       <AgendaButton label="‹" accessibilityLabel={shiftMonth(month, -1)} disabled={!!payment} style={{ width: 44, paddingHorizontal: 0 }} onPress={() => setSelection(shiftMonth(month, -1))}/>
-      <Text style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: colors.forest, textTransform: 'capitalize' }}>{monthLabel(month)}</Text>
+      <Text style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: colors.forest }}>{capitalizeFirst(monthLabel(month), language)}</Text>
       <AgendaButton label="›" accessibilityLabel={shiftMonth(month, 1)} disabled={!!payment || (!!maxMonth && shiftMonth(month, 1) > maxMonth)} style={{ width: 44, paddingHorizontal: 0 }} onPress={() => setSelection(shiftMonth(month, 1))}/>
     </View> : null}
     {workspace.isPending || (!!month && billing.isPending) ? <SkeletonList rows={1}/> : null}
