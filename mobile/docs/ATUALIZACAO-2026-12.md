@@ -6,6 +6,7 @@ Levantamento de **04/12/2026**. Objetivo: completar as telas que só existem na 
 
 - **Cobertura de telas:** as 170 rotas `frontend/src/app/**/page.tsx` foram comparadas com as rotas `mobile/app/**`, e os endpoints que cada tela Web consome foram buscados em `mobile/src/services`. Também foram conferidos os commits desde 23/11 que alteraram só a Web.
 - **Revisão visual:** emulador Android 15 (API 35, 1080 × 2400, 420 dpi, **fonte do sistema em 1,3**), Expo Go e API local, com a organização *Validação Mobile (sintético)* e dados fictícios: 45 animais, ordenhas de 14 dias, pastos, estoque, estruturas, máquinas e tarefas. Usuário de teste: `prints-admin@validacao-mobile.local` (só no banco local). Os prints ficam em [screenshots/revisao-2026-12](screenshots/revisao-2026-12/).
+- **Massa de teste da pecuária leiteira (05/12):** `python manage.py seed_dairy_demo --organization <id> --user <e-mail admin>` cria, uma vez por organização, 80 vacas em todas as fases, 25 novilhas, bezerros, touros e 90 dias de ordenhas, carências, tanque com entregas e recebíveis, qualidade, reprodução, sanidade, pesagens, pastejos, venda e descarte. Os dias que já têm total diário da fazenda são pulados.
 - **Não verificado:** iOS, tablet, fonte padrão (1,0), modo escuro, aparelho físico de entrada, rede ruim e as telas com cargos Operador e Veterinário. Expo Go não comprova o comportamento de um development build.
 
 ## Paridade das mudanças recentes
