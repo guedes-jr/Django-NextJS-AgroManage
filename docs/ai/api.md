@@ -985,7 +985,17 @@ Owner: `apps/billing/segment_lifecycle.py`; row scope: `common/operator_access.p
 - `POST organizations/me/subscription/change-preview/` adds `added_segments`, `removed_segments` (finance count,
   revenue, expense and kept records) and `requires_finance_confirmation`. `.../change/` answers 400 with
   `confirm_finance_removal` + `removed_segments` until the client sends `confirm_finance_removal: true`. Price
-  decreases apply immediately; segments "sob consulta" are accepted with the price pending.
+  decreases apply immediately. Adding new segments on a monthly subscription creates a separate
+  prorated invoice and returns `pending_payment`, the invoice and the unchanged subscription;
+  `prorated_difference` from the preview must be confirmed to detect price changes. The shared
+  settlement path activates the addition only when that invoice is fully paid. Unpaid additions
+  do not suspend existing access. Repeated confirmation returns the same invoice; a changed or
+  expired contract at settlement becomes `review` for support instead of overwriting newer data.
+  Refunds hide the addition without deleting operational or financial records. Additions must be
+  separate from tier changes/removals and need a priced monthly period with positive remaining
+  amount; yearly, unpriced or zero-amount cases require support. Historic additions are not
+  retroactively associated with prior invoices. Aves is unavailable in the public catalog and
+  quote creation and is blocked in the workspace.
 - `GET organizations/me/subscription/plan-usage/` (`apps/billing/plan_usage.py`) lists each contracted livestock
   segment whose tier has a ceiling (`PlanTier.maximum_quantity`) with `used` (swine: active "Matriz" females; dairy:
   lactating cows; beef: active beef lot heads + beef animals outside a lot), `limit`, `exceeded` and, when exceeded,

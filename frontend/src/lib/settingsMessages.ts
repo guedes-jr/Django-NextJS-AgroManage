@@ -63,6 +63,7 @@ const pt = {
   "payment.column": "Pagamento",
   "payment.closeDetails": "Fechar detalhes do pagamento",
   "payment.confirmed": "Pagamento confirmado.",
+  "payment.segmentReview": "Pagamento confirmado, mas a alteração precisa de análise. Entre em contato com o suporte.",
   "payment.notConfirmed": "Nenhum novo pagamento confirmado até o momento.",
   "payment.noMethods": "Nenhuma forma de pagamento online disponível.",
   "payment.generatePix": "Gerar Pix",
@@ -216,7 +217,8 @@ const pt = {
   "segmentRemoval.kept": "Animais, lotes, plantações e manejos ficam guardados e voltam a aparecer se você reativar o segmento. Enquanto ele estiver removido, ninguém registra dados nele, e ele sai das dashboards e dos alertas.",
   "segmentRemoval.billing": "A cobrança do segmento para a partir de agora. O período já iniciado continua sendo cobrado.",
   "segmentRemoval.ack": "Entendo que os lançamentos financeiros desses segmentos serão removidos definitivamente.",
-  "segmentRemoval.added": "Segmentos novos começam do zero. Se você já usou o segmento antes, os dados guardados voltam, mas sem os lançamentos financeiros removidos.",
+  "segmentRemoval.added": "Novos segmentos serão liberados após a confirmação do pagamento. Dados anteriores voltam, exceto lançamentos financeiros removidos.",
+  "segmentRemoval.pendingAmount": "Valor a pagar para liberar os novos segmentos:",
   "segmentRemoval.ackRequired": "Confirme a remoção dos lançamentos financeiros para continuar.",
 };
 type SettingsMessages = Record<keyof typeof pt, string>;
@@ -286,6 +288,7 @@ const en: SettingsMessages = {
   "payment.column": "Payment",
   "payment.closeDetails": "Close payment details",
   "payment.confirmed": "Payment confirmed.",
+  "payment.segmentReview": "Payment confirmed, but the change needs review. Please contact support.",
   "payment.notConfirmed": "No new payments have been confirmed yet.",
   "payment.noMethods": "No online payment methods available.",
   "payment.generatePix": "Generate Pix",
@@ -395,7 +398,8 @@ const en: SettingsMessages = {
   "segmentRemoval.kept": "Animals, batches, plantings and handling records are kept and show up again if you reactivate the segment. While it is removed, nobody can record data in it, and it leaves dashboards and alerts.",
   "segmentRemoval.billing": "Billing for the segment stops now. The period already started is still charged.",
   "segmentRemoval.ack": "I understand that the financial entries of these segments will be removed permanently.",
-  "segmentRemoval.added": "New segments start from scratch. If you used the segment before, its saved data comes back, without the removed financial entries.",
+  "segmentRemoval.added": "New segments become available after payment is confirmed. Previous data returns, except removed financial entries.",
+  "segmentRemoval.pendingAmount": "Amount due to unlock the new segments:",
   "segmentRemoval.ackRequired": "Confirm the removal of the financial entries to continue.",
 };
 
@@ -464,6 +468,7 @@ const es: SettingsMessages = {
   "payment.column": "Pago",
   "payment.closeDetails": "Cerrar detalles del pago",
   "payment.confirmed": "Pago confirmado.",
+  "payment.segmentReview": "Pago confirmado, pero el cambio necesita revisión. Contacte con soporte.",
   "payment.notConfirmed": "Todavía no se ha confirmado ningún pago nuevo.",
   "payment.noMethods": "No hay formas de pago en línea disponibles.",
   "payment.generatePix": "Generar Pix",
@@ -573,7 +578,8 @@ const es: SettingsMessages = {
   "segmentRemoval.kept": "Animales, lotes, plantaciones y manejos se conservan y vuelven a aparecer si reactiva el segmento. Mientras esté quitado, nadie registra datos en él, y sale de los paneles y de las alertas.",
   "segmentRemoval.billing": "El cobro del segmento se detiene ahora. El período ya iniciado se sigue cobrando.",
   "segmentRemoval.ack": "Entiendo que los movimientos financieros de estos segmentos se eliminarán definitivamente.",
-  "segmentRemoval.added": "Los segmentos nuevos empiezan desde cero. Si ya usó el segmento, los datos guardados vuelven, sin los movimientos financieros eliminados.",
+  "segmentRemoval.added": "Los nuevos segmentos estarán disponibles después de confirmar el pago. Los datos anteriores vuelven, excepto los movimientos financieros eliminados.",
+  "segmentRemoval.pendingAmount": "Importe a pagar para habilitar los nuevos segmentos:",
   "segmentRemoval.ackRequired": "Confirme la eliminación de los movimientos financieros para continuar.",
 };
 
@@ -642,6 +648,7 @@ const ptPT: SettingsMessages = {
   "payment.column": "Pagamento",
   "payment.closeDetails": "Fechar detalhes do pagamento",
   "payment.confirmed": "Pagamento confirmado.",
+  "payment.segmentReview": "Pagamento confirmado, mas a alteração precisa de análise. Contacte o suporte.",
   "payment.notConfirmed": "Ainda não foi confirmado qualquer novo pagamento.",
   "payment.noMethods": "Nenhuma forma de pagamento online disponível.",
   "payment.generatePix": "Gerar Pix",
@@ -681,7 +688,8 @@ const ptPT: SettingsMessages = {
   "subscription.coupon.placeholder": "Introduza o código",
   "segmentRemoval.kept": "Animais, lotes, plantações e maneios ficam guardados e voltam a aparecer se reativar o segmento. Enquanto estiver removido, ninguém regista dados nele, e sai dos painéis e dos alertas.",
   "segmentRemoval.finance": "{segment}: {count} lançamento(s) financeiro(s) (receitas {revenue}; despesas {expense}) sairão das Finanças e não poderão ser recuperados, nem que reative o segmento.",
-  "segmentRemoval.added": "Os segmentos novos começam do zero. Se já utilizou o segmento, os dados guardados voltam, mas sem os lançamentos financeiros removidos.",
+  "segmentRemoval.added": "Os novos segmentos ficam disponíveis após a confirmação do pagamento. Os dados anteriores voltam, exceto os movimentos financeiros removidos.",
+  "segmentRemoval.pendingAmount": "Valor a pagar para disponibilizar os novos segmentos:",
 };
 
 export const settingsMessages = { "pt-BR": pt, en, es, "pt-PT": ptPT } as const;

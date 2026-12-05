@@ -8,7 +8,6 @@ import { usePathname } from "next/navigation";
 import {
   CalendarDays,
   Wheat,
-  Bird,
   Bot,
   CircleDollarSign,
   BadgePercent,
@@ -70,7 +69,6 @@ const sidebarSections: SidebarSection[] = [
       { title: "Tratos bovinos", href: "/home/seguimento/gado-de-corte/racao/tratos", icon: Wheat, iconTone: "amber" },
       { title: "Gado de corte", href: "/home/seguimento/gado-de-corte", icon: BullIcon, iconTone: "amber" },
       { title: "Pecuária leiteira", href: "/home/seguimento/pecuaria-leiteira", icon: LactationIcon, iconTone: "cyan" },
-      { title: "Aves", href: "/home/seguimento/aves", icon: Bird, iconTone: "sky", underDevelopment: true },
       { title: "Área do veterinário", href: "/home/veterinario", icon: Stethoscope, iconTone: "teal" },
     ],
   },

@@ -205,6 +205,10 @@ def request_allowed(user, request):
 
     role = getattr(user, "role", None)
     path = request.path.removeprefix("/api/v1/").strip("/")
+    if path.startswith(("livestock/", "reports/livestock/")):
+        params = getattr(request, "query_params", None) or getattr(request, "GET", {})
+        if any(str(params.get(key, "")).lower() in {"ave", "aves", "avicultura"} for key in ("species", "especie")):
+            return False
     if role in ("admin", "manager"):
         gated = path.startswith(("crops/", "livestock/", "veterinary/", "reports/crops/", "reports/livestock/")) or path == "veterinary"
         if not gated:
@@ -452,6 +456,10 @@ def _scope_rows(queryset, granted, hidden_codes):
     from apps.billing import segments as catalog
 
     name = queryset.model.__name__
+    if queryset.model._meta.app_label == "livestock":
+        for path in SPECIES_PATHS.get(name, ()):
+            field = f"{path}__code" if path else "code"
+            queryset = queryset.exclude(**{f"{field}__in": ("ave", "aves")})
     inventory = INVENTORY_SEGMENT_PATHS.get(name)
     if inventory:
         return queryset.exclude(**{f"{inventory}__in": hidden_codes}) if hidden_codes else queryset
@@ -485,8 +493,6 @@ def organization_scoped_queryset(queryset, organization):
     from apps.billing import segments as catalog
 
     inactive = catalog.inactive_segments(organization)
-    if not inactive:
-        return queryset
     return _scope_rows(queryset, set(catalog.ALL_SEGMENTS) - inactive, catalog.stored_codes(inactive))
 
 
@@ -748,6 +754,22 @@ def operator_scoped(cls):
     def guarded_initial(self, request, *args, **kwargs):
         initial(self, request, *args, **kwargs)
         enforce_request(request.user, request)
+        if self.__module__.endswith("livestock.views") and request.method not in SAFE_METHODS and isinstance(request.data, dict):
+            from uuid import UUID
+            from apps.livestock.models import Species
+
+            for key in ("species", "especie"):
+                value = request.data.get(key)
+                if not value:
+                    continue
+                if str(value).lower() in {"ave", "aves", "avicultura"}:
+                    raise PermissionDenied(translate_message("O segmento de aves está indisponível."))
+                try:
+                    species_id = UUID(str(value))
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if Species.objects.filter(pk=species_id, code__in=("ave", "aves")).exists():
+                    raise PermissionDenied(translate_message("O segmento de aves está indisponível."))
         requested_species = request.query_params.get("species")
         if requested_species and self.__module__.endswith("livestock.views") and requested_species not in species_codes(request.user):
             from apps.billing import segments as catalog

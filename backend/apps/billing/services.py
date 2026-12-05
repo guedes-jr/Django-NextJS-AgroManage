@@ -24,7 +24,7 @@ def create_subscription_quote(*, tier_ids, billing_cycle):
         is_active=True,
         segment__is_active=True,
         segment__is_public=True,
-    ))
+    ).exclude(segment__code__in=("aves", "avicultura")))
     if len(tiers) != len(set(tier_ids)):
         raise ValidationError({"tier_ids": translate_message("Uma ou mais faixas não estão disponíveis.")})
     segment_ids = [tier.segment_id for tier in tiers]
@@ -149,6 +149,10 @@ def refund_manual_payment(*, payment, actor=None, reason=""):
         invoice.status = Invoice.Status.OPEN
         invoice.paid_at = None
     invoice.save(update_fields=["amount_paid", "status", "paid_at", "updated_at"])
+
+    from .pending_segments import handle_refund
+
+    handle_refund(invoice)
 
     from apps.affiliates.models import Commission, CommissionAdjustment
     from apps.affiliates.services import transition_commission_status

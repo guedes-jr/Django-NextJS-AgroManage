@@ -183,7 +183,7 @@ def apply_delinquency(*, today=None):
     today = today or timezone.localdate()
     from .selectors import unpaid_invoices
 
-    overdue_invoices = lambda: unpaid_invoices().filter(due_date__lt=today)
+    overdue_invoices = lambda: unpaid_invoices().filter(due_date__lt=today).exclude(pending_segment_addition__status="pending")
     marked = overdue_invoices().filter(status=Invoice.Status.OPEN).update(status=Invoice.Status.OVERDUE, updated_at=timezone.now())
     changed = {"overdue_invoices": marked, "past_due": 0, "suspended": 0}
     limit = today - timedelta(days=suspend_after_days())
@@ -217,6 +217,9 @@ def settle_invoice(invoice, payment):
         invoice.paid_at = max(invoice.payments.filter(status=Payment.Status.SUCCEEDED).values_list("paid_at", flat=True))
     invoice.save(update_fields=["amount_paid", "status", "paid_at", "updated_at"])
     if invoice.status == Invoice.Status.PAID:
+        from .pending_segments import apply_paid_addition
+
+        apply_paid_addition(invoice)
         from apps.affiliates.services import create_commission_for_paid_invoice
 
         create_commission_for_paid_invoice(invoice=invoice, payment=payment)

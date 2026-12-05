@@ -63,6 +63,11 @@ precedence, while platform-only usage retains Portuguese.
 
 ## Performance
 
+New self-service subscription segments remain unavailable until their separate
+invoice is paid; web settings refreshes its invoice panel after the request.
+Mobile directs segment changes to web and refreshes access through the shared
+API. Aves is not available in either workspace.
+
 Avoid:
 - unnecessary client components,
 - repeated fetches,

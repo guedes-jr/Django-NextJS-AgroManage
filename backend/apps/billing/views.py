@@ -27,7 +27,7 @@ def public_plans(request):
 def public_plan_segments(request):
     """Return active public segments with their active pricing tiers."""
 
-    segments = PlanSegment.objects.filter(is_active=True, is_public=True).prefetch_related(
+    segments = PlanSegment.objects.filter(is_active=True, is_public=True).exclude(code__in=("aves", "avicultura")).prefetch_related(
         models.Prefetch("tiers", queryset=PlanTier.objects.filter(is_active=True))
     )
     return Response(PublicPlanSegmentSerializer(segments, many=True).data)

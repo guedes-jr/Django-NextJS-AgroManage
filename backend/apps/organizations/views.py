@@ -11,7 +11,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.db import transaction
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from rest_framework.throttling import ScopedRateThrottle
 from .models import OrganizationAddress, OrganizationContact
 from .serializers import (
@@ -20,7 +20,7 @@ from .serializers import (
     OrganizationContactSerializer
 )
 from common.permissions import IsPlatformAdmin
-from apps.billing.models import Subscription, SubscriptionItem, SubscriptionQuote
+from apps.billing.models import Invoice, PendingSegmentAddition, Subscription, SubscriptionItem, SubscriptionQuote
 from apps.billing.serializers import SubscriptionQuoteInputSerializer, PublicSubscriptionQuoteSerializer
 from apps.billing.services import create_manual_invoice, create_subscription_quote
 
@@ -112,11 +112,37 @@ def _change_preview(subscription, quote):
         prorata = max(difference * Decimal(min(remaining_days, 30)) / Decimal("30"), Decimal("0.00")).quantize(Decimal("0.01"))
     chosen = {item.segment_code for item in quote.items.all()}
     active = set(subscription.items.filter(is_active=True).values_list("segment_code", flat=True))
+    # Existing negotiated prices are unchanged when only new segments are added.
+    # Charge only the added items, never the list-price difference on existing items.
+    existing = {item.segment_code: item for item in subscription.items.filter(is_active=True)}
+    quoted = {item.segment_code: item for item in quote.items.all()}
+    if chosen - active and not active - chosen and quote.billing_cycle == subscription.billing_cycle and all(
+        quoted[code].tier_id == item.tier_id for code, item in existing.items()
+    ):
+        from types import SimpleNamespace
+        from apps.billing.pricing import monthly_total
+
+        added_items = [SimpleNamespace(
+            is_active=True, segment_code=row.segment_code, segment_name=row.segment_name,
+            tier_label=row.tier_label, final_monthly_price=row.final_monthly_price,
+            monthly_price=row.monthly_price,
+        ) for code, row in quoted.items() if code in chosen - active]
+        simulated = SimpleNamespace(
+            billing_cycle=subscription.billing_cycle, plan=subscription.plan,
+            items=SimpleNamespace(all=lambda: [*existing.values(), *added_items]),
+            discounts=subscription.discounts,
+        )
+        new_monthly = monthly_total(simulated)
+        difference = new_monthly - current_monthly
+        if quote.billing_cycle == SubscriptionQuote.BillingCycle.MONTHLY:
+            prorata = (max(difference, Decimal("0.00")) * Decimal(min(remaining_days, 30)) / Decimal("30")).quantize(Decimal("0.01"))
+    else:
+        new_monthly = quote.monthly_total
     removed = [deactivation_impact(subscription.organization, code) for code in sorted(active - chosen)]
     return {
         "quote": PublicSubscriptionQuoteSerializer(quote).data,
         "current_monthly_total": current_monthly,
-        "new_monthly_total": quote.monthly_total,
+        "new_monthly_total": new_monthly,
         "monthly_difference": difference,
         "prorated_difference": prorata,
         "remaining_days": remaining_days,
@@ -148,6 +174,19 @@ def subscription_change_confirm_view(request):
     org = getattr(request.user, "organization", None)
     if not org or not hasattr(org, "subscription"):
         return Response({"detail": translate_message("Assinatura não encontrada.")}, status=status.HTTP_404_NOT_FOUND)
+    subscription = Subscription.objects.select_for_update().get(organization=org)
+    if PendingSegmentAddition.objects.filter(subscription=subscription, status=PendingSegmentAddition.Status.REVIEW).exists():
+        return Response({"detail": translate_message("Uma alteração paga precisa de análise. Fale com o suporte antes de alterar a assinatura.")}, status=status.HTTP_409_CONFLICT)
+    pending = PendingSegmentAddition.objects.filter(
+        subscription=subscription, status=PendingSegmentAddition.Status.PENDING,
+        invoice__status__in=(Invoice.Status.OPEN, Invoice.Status.OVERDUE),
+    ).select_related("invoice", "quote").first()
+    if pending:
+        if str(pending.quote.public_token) == str(request.data.get("quote_token")):
+            return Response({"detail": translate_message("Aguardando o pagamento da alteração de assinatura."), "pending_payment": True,
+                             "subscription": OrganizationSerializer(org).data["subscription"],
+                             "invoice": {"id": str(pending.invoice_id), "number": pending.invoice.number, "total": pending.invoice.total}})
+        return Response({"detail": translate_message("Já existe uma alteração de assinatura aguardando pagamento. Regularize a fatura ou procure o suporte.")}, status=status.HTTP_409_CONFLICT)
     try:
         quote = SubscriptionQuote.objects.prefetch_related("items__tier").get(public_token=request.data.get("quote_token"))
     except (SubscriptionQuote.DoesNotExist, ValueError, TypeError):
@@ -157,7 +196,6 @@ def subscription_change_confirm_view(request):
     # Segments "sob consulta" are contracted with the price pending (the commercial team sets it
     # before they are charged), as on the first access.
 
-    subscription = org.subscription
     preview = _change_preview(subscription, quote)
     if preview["effective_at"] == "next_renewal":
         return Response({"detail": translate_message("A troca do plano anual para mensal vale a partir da próxima renovação. Fale com o suporte para agendá-la.")}, status=status.HTTP_400_BAD_REQUEST)
@@ -166,6 +204,45 @@ def subscription_change_confirm_view(request):
             "confirm_finance_removal": translate_message("Confirme que os lançamentos financeiros dos segmentos removidos serão apagados do Financeiro e não poderão ser recuperados."),
             "removed_segments": preview["removed_segments"],
         }, status=status.HTTP_400_BAD_REQUEST)
+
+    if preview["added_segments"]:
+        from apps.billing.segments import ALL_SEGMENTS
+
+        if not set(preview["added_segments"]).issubset(ALL_SEGMENTS):
+            return Response({"detail": translate_message("Há segmentos indisponíveis para contratação.")}, status=status.HTTP_400_BAD_REQUEST)
+        active = {item.segment_code: item for item in subscription.items.filter(is_active=True)}
+        quoted = {item.segment_code: item for item in quote.items.all()}
+        if preview["removed_segments"] or quote.billing_cycle != subscription.billing_cycle or any(
+            code not in quoted or quoted[code].tier_id != item.tier_id for code, item in active.items()
+        ):
+            return Response({"detail": translate_message("Adicione os novos segmentos separadamente de outras alterações no plano.")}, status=status.HTTP_400_BAD_REQUEST)
+        if quote.billing_cycle != SubscriptionQuote.BillingCycle.MONTHLY or any(quoted[code].requires_quote for code in preview["added_segments"]) or preview["prorated_difference"] <= 0:
+            return Response({"detail": translate_message("Não foi possível calcular uma cobrança para os novos segmentos. Fale com o suporte.")}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            agreed_amount = Decimal(str(request.data.get("prorated_difference", "")))
+        except (InvalidOperation, ValueError):
+            agreed_amount = None
+        if agreed_amount != preview["prorated_difference"]:
+            return Response({"detail": translate_message("O valor da cobrança mudou. Calcule novamente antes de confirmar.")}, status=status.HTTP_409_CONFLICT)
+        from apps.billing.pending_segments import subscription_baseline
+
+        invoice = create_manual_invoice(
+            organization=org, due_date=timezone.localdate(),
+            description=f"Alteração de assinatura — orçamento {quote.public_token}",
+            amount=preview["prorated_difference"],
+        )
+        PendingSegmentAddition.objects.create(
+            subscription=subscription, quote=quote, invoice=invoice, requested_by=request.user,
+            segment_codes=preview["added_segments"], baseline=subscription_baseline(subscription),
+        )
+        quote.status = SubscriptionQuote.Status.CONVERTED
+        quote.save(update_fields=("status", "updated_at"))
+        return Response({
+            "detail": translate_message("Cobrança criada. Os novos segmentos serão liberados após a confirmação do pagamento."),
+            "pending_payment": True,
+            "subscription": OrganizationSerializer(org).data["subscription"],
+            "invoice": {"id": str(invoice.id), "number": invoice.number, "total": invoice.total},
+        })
 
     from apps.billing import segment_lifecycle as lifecycle
 
@@ -568,7 +645,7 @@ def my_invoices_view(request):
     if not org or user.role not in ("admin", "manager"):
         return Response({"detail": translate_message("Sem acesso às faturas do plano.")}, status=status.HTTP_403_FORBIDDEN)
     rows = []
-    invoices = Invoice.objects.filter(organization=org).exclude(status=Invoice.Status.DRAFT).prefetch_related("payments").order_by("-due_date")[:24]
+    invoices = Invoice.objects.filter(organization=org).exclude(status=Invoice.Status.DRAFT).select_related("pending_segment_addition").prefetch_related("payments").order_by("-due_date")[:24]
     today = timezone.localdate()
     for invoice in invoices:
         pending = next((row for row in invoice.payments.all() if row.status == Payment.Status.PENDING and row.provider != "manual"), None)
@@ -576,11 +653,13 @@ def my_invoices_view(request):
         settled_method = next(iter(settled_methods)) if len(settled_methods) == 1 else None
         meta = pending.metadata if pending else {}
         open_balance = invoice.total - invoice.amount_paid
+        segment_change_status = getattr(getattr(invoice, "pending_segment_addition", None), "status", None)
         rows.append({
             "id": str(invoice.pk), "number": invoice.number, "status": invoice.status, "due_date": invoice.due_date,
             "total": str(invoice.total), "amount_paid": str(invoice.amount_paid), "balance": str(max(open_balance, Decimal("0.00"))),
-            "overdue": invoice.status in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} and open_balance > 0 and invoice.due_date < today,
+            "overdue": segment_change_status != "pending" and invoice.status in {Invoice.Status.OPEN, Invoice.Status.OVERDUE} and open_balance > 0 and invoice.due_date < today,
             "paid_at": invoice.paid_at, "notes": invoice.notes,
+            "segment_change_status": segment_change_status,
             "card_payment_pending": bool(meta.get("saved_card_pending")),
             "payment_method": settled_method if invoice.status == Invoice.Status.PAID and settled_method in {"pix", "boleto", "credit_card"} else None,
             "payment_url": meta.get("payment_url", ""), "pix_copy_paste": meta.get("pix_copy_paste", ""),

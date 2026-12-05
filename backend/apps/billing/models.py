@@ -351,6 +351,24 @@ class InvoiceItem(BaseModel):
     period_end = models.DateField(null=True, blank=True)
 
 
+class PendingSegmentAddition(BaseModel):
+    """A quoted segment addition awaiting its own fully paid invoice."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Aguardando pagamento"
+        APPLIED = "applied", "Aplicada"
+        REVIEW = "review", "Requer análise"
+
+    subscription = models.ForeignKey(Subscription, on_delete=models.PROTECT, related_name="pending_segment_additions")
+    quote = models.OneToOneField(SubscriptionQuote, on_delete=models.PROTECT, related_name="pending_segment_addition")
+    invoice = models.OneToOneField(Invoice, on_delete=models.PROTECT, related_name="pending_segment_addition")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    segment_codes = models.JSONField(default=list)
+    baseline = models.JSONField(default=dict)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+
 class Payment(BaseModel):
     class Status(models.TextChoices):
         PENDING = "pending", "Pendente"

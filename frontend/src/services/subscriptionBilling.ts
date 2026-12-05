@@ -8,6 +8,7 @@ export type PlanInvoice = {
   paid_at?: string | null;
   payment_method?: PaymentMethod | null;
   card_payment_pending?: boolean;
+  segment_change_status?: "pending" | "applied" | "review" | null;
 };
 /** Next cycle the customer can generate now (no open invoice) to pay in advance. */
 export type AdvanceCycle = { total: string; period_start: string; period_end: string; unpriced: string[] };

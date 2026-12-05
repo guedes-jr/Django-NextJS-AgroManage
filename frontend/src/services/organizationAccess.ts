@@ -84,6 +84,7 @@ export function hasSegment(access: OrganizationAccess | null | undefined, code: 
 export function canAccessOrganizationPath(access: OrganizationAccess | null, path: string) {
   const required = pathSegments(path);
   path = cattleAccessPath(path);
+  if (path === "/home/seguimento/aves" || path.startsWith("/home/seguimento/aves/")) return false;
   if (!access) return path === "/home";
   // Blocking stages open only their page; those pages open only in their stage (the subscribe
   // page also opens to the admin during the free trial).

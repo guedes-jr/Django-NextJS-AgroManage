@@ -223,6 +223,7 @@ export default function SettingsPage() {
   const [changePreview, setChangePreview] = useState<ChangePreview | null>(null);
   const [financeAck, setFinanceAck] = useState(false);
   const [planChangeLoading, setPlanChangeLoading] = useState(false);
+  const [invoiceRevision, setInvoiceRevision] = useState(0);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [addressModalMode, setAddressModalMode] = useState<'add' | 'edit'>('add');
   const [addressForm, setAddressForm] = useState({
@@ -415,13 +416,15 @@ export default function SettingsPage() {
     setError(null);
     try {
       if (changePreview.requires_finance_confirmation && !financeAck) { setError(t("segmentRemoval.ackRequired")); return; }
-      const { data } = await apiClient.post("/organizations/me/subscription/change/", { quote_token: changePreview.quote.public_token, confirm_finance_removal: financeAck });
+      const { data } = await apiClient.post("/organizations/me/subscription/change/", { quote_token: changePreview.quote.public_token, confirm_finance_removal: financeAck, prorated_difference: changePreview.prorated_difference });
       setOrg(current => current ? { ...current, subscription: data.subscription } : current);
       setSuccess(data.detail || t("settings.planUpdated"));
+      if (data.pending_payment) setInvoiceRevision(value => value + 1);
       setPlanSelectorOpen(false);
       setChangePreview(null);
     } catch (requestError: unknown) {
       setError(isAxiosError(requestError) ? requestError.response?.data?.detail || t("settings.planConfirmError") : t("settings.planConfirmError"));
+      if (isAxiosError(requestError) && requestError.response?.status === 409) setChangePreview(null);
     } finally {
       setPlanChangeLoading(false);
     }
@@ -1201,6 +1204,7 @@ export default function SettingsPage() {
                 {/* --- Subscription Tab --- */}
                 {activeTab === "subscription" && (
                   <SubscriptionPanel
+                    key={invoiceRevision}
                     price={org?.subscription?.price}
                     subscription={org?.subscription}
                     canPay={currentUser?.role === "admin" || currentUser?.role === "manager"}
@@ -1418,6 +1422,7 @@ export default function SettingsPage() {
         </>}
       >
         <div className="p-3 p-md-4 plan-selector-content">
+          {error && <div className="alert alert-danger" role="alert">{error}</div>}
           <div className="billing-selector mb-4">
             <button className={selectedBilling === "monthly" ? "active" : ""} onClick={() => { setSelectedBilling("monthly"); setChangePreview(null); }}>{t("settings.plan.monthly")}</button>
             <button className={selectedBilling === "yearly" ? "active" : ""} onClick={() => { setSelectedBilling("yearly"); setChangePreview(null); }}>{t("settings.plan.annualDiscount")}</button>
@@ -1436,7 +1441,7 @@ export default function SettingsPage() {
             <div><span>{t("settings.plan.new")}</span><strong>{money(changePreview.new_monthly_total)}{t("settings.subscription.perMonth")}</strong></div>
             <div><span>{t("settings.plan.difference")}</span><strong>{Number(changePreview.monthly_difference) >= 0 ? "+" : ""}{money(changePreview.monthly_difference)}</strong></div>
             {selectedBilling === "yearly" && <div className="purchase-total"><span>{t("settings.plan.purchaseTotal")}</span><strong>{money(changePreview.quote.billing_total)}</strong></div>}
-            {changePreview.effective_at === "immediately" && Number(changePreview.prorated_difference) > 0 && <p>{t("settings.plan.applyNow")} <strong>{money(changePreview.prorated_difference)}</strong>.</p>}
+            {changePreview.effective_at === "immediately" && Number(changePreview.prorated_difference) > 0 && <p>{t(changePreview.added_segments?.length ? "segmentRemoval.pendingAmount" : "settings.plan.applyNow")} <strong>{money(changePreview.prorated_difference)}</strong>.</p>}
             {changePreview.effective_at === "next_renewal" && <p>{t("settings.plan.nextRenewal")}</p>}
             {!!changePreview.removed_segments?.length && <div className="segment-removal" role="region" aria-label={t("segmentRemoval.title")}>
               <h4>{t("segmentRemoval.title")}</h4>

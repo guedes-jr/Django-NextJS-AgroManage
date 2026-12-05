@@ -9,7 +9,9 @@ def unpaid_invoices():
 
 
 def overdue_invoices():
-    return unpaid_invoices().filter(due_date__lt=timezone.localdate())
+    return unpaid_invoices().filter(due_date__lt=timezone.localdate()).exclude(
+        pending_segment_addition__status="pending"
+    )
 
 
 def unpriced_segment_items():

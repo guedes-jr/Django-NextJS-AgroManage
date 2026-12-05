@@ -59,7 +59,8 @@ export function PlanInvoices({ methods, canManage, upcoming, support }: { method
       const result = await getPlanInvoices();
       const paid = result.results.some(row => row.status === "paid" && data?.results.some(previous => previous.id === row.id && payable(previous)));
       setData(result);
-      setCheckMessage({ text: t(paid ? "payment.confirmed" : "payment.notConfirmed"), ok: paid });
+      const review = result.results.some(row => row.segment_change_status === "review");
+      setCheckMessage({ text: t(review ? "payment.segmentReview" : paid ? "payment.confirmed" : "payment.notConfirmed"), ok: paid && !review });
       if (paid) window.dispatchEvent(new Event(ACCESS_CHANGED_EVENT));
     } catch {
       setCheckMessage({ text: t("subscription.invoices.error"), ok: false });
@@ -125,6 +126,7 @@ export function PlanInvoices({ methods, canManage, upcoming, support }: { method
         {blocked && <div className={`alert ${data?.subscription_status === "suspended" ? "alert-danger" : "alert-warning"} py-2 small mb-0`} role="status">
           {t(data?.subscription_status === "suspended" ? "subscription.invoices.suspended" : "subscription.invoices.pastDue")}
         </div>}
+        {data?.results.some(row => row.segment_change_status === "review") && <div className="alert alert-warning py-2 small mb-0" role="alert">{t("payment.segmentReview")}</div>}
         {state === "loading" && <p className="settings-note" role="status">{t("subscription.invoices.loading")}</p>}
         {state === "error" && <div className="alert alert-danger py-2 small d-flex flex-wrap align-items-center gap-2 mb-0" role="alert">
           {t("subscription.invoices.error")}<button type="button" className="btn btn-outline-secondary btn-sm" onClick={load}>{t("subscription.invoices.retry")}</button>

@@ -101,12 +101,18 @@ class SegmentRemovalTests(APITestCase):
 
     def test_reactivation_shows_animals_again_but_not_finance(self):
         self.remove_swine()
+        self.subscription.current_period_ends_at = timezone.now() + timedelta(days=20)
+        self.subscription.save(update_fields=["current_period_ends_at", "updated_at"])
         preview = self.client.post("/api/v1/organizations/me/subscription/change-preview/", {
             "tier_ids": [str(item.tier_id) for item in self.subscription.items.all()], "billing_cycle": "monthly",
         }, format="json")
         self.assertEqual(preview.data["added_segments"], ["suinocultura"])
-        response = self.client.post("/api/v1/organizations/me/subscription/change/", {"quote_token": preview.data["quote"]["public_token"]}, format="json")
+        response = self.client.post("/api/v1/organizations/me/subscription/change/", {"quote_token": preview.data["quote"]["public_token"], "prorated_difference": str(preview.data["prorated_difference"])}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(self.subscription.items.get(segment_code="suinocultura").is_active)
+        from apps.billing.services import record_manual_payment
+        invoice = Invoice.objects.get(pk=response.data["invoice"]["id"])
+        record_manual_payment(invoice=invoice, amount=invoice.total)
         self.assertTrue(self.subscription.items.get(segment_code="suinocultura").is_active)
         listed = self.client.get("/api/v1/livestock/batches/", {"species": "suinos"})
         self.assertEqual(listed.status_code, 200)
