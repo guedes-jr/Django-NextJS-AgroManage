@@ -19,7 +19,7 @@ import {worksheetCommandSchema,worksheetDecimal,worksheetRoute,worksheetSessions
  type Worksheet,type WorksheetCommand,type WorksheetRoute,type WorksheetValues} from './dairyWorksheetContracts';
 import {MilkStepper,MilkTotal} from './MilkStepper';
 import {readLastCowMilk,saveLastCowMilk} from './lastMilkEntry';
-import {MilkConcentrateField,completeFeeds,milkConcentrateMessages} from './MilkConcentrateField';
+import {MilkConcentrateField,completeFeeds,feedShortages,milkConcentrateMessages} from './MilkConcentrateField';
 
 // Milk plus an optional concentrate given during milking; group feeding stays on its own screen.
 const pt={title:'Lançar produção de leite',oxytocin:'Ocitocina',total:'Total',receipt:'Consultar recibo',resend:'Repetir o mesmo envio',saved:'Lançamento confirmado',online:'Este lançamento precisa de conexão.',lastEntry:'Preenchido com o último lançamento. Confira os valores antes de salvar.',tankUnavailable:'A fazenda precisa ter um único tanque ativo para receber o leite. Confira em Tanques.',remove:'Excluir lançamento',removeConfirm:'Excluir o lançamento desta vaca neste dia?',removed:'Lançamento excluído'};
@@ -142,6 +142,8 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
  }
  function submit(){
   if(!row||!tank||!expectedVersion||disabled)return;
+  // Stock the server would refuse (expired, inactive or received later) is reported before the review.
+  if(feedShortages(values.feeds,row.feeds,sheet?.products??[]).length){setError(milkConcentrateMessages[language].blocked);return;}
   const submission=worksheetCommandSchema.safeParse({
    mode:'individual',farm:route.farm,date:route.date,tank:tank.id,request_key:randomUUID(),
    rows:[{...values,animal:row.id,expected_version:expectedVersion,remove:false,
@@ -179,7 +181,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
   <Text style={ui.title}>{m.produced} · {number(liters)} L</Text>
   <Text style={ui.body}>{m.discarded} · {number(Number(command.rows[0].discarded_liters))} L{command.rows[0].discard_reason?` · ${command.rows[0].discard_reason}`:''}</Text>
   <Text style={ui.body}>{t.oxytocin} · {number(Number(command.rows[0].oxytocin_ml))} mL</Text>
-  {command.rows[0].feeds.filter(feed=>feed.slot==='concentrate').map(feed=><Text key={feed.slot} style={ui.body}>{milkConcentrateMessages[language].title} · {sheet?.products.find(product=>product.id===feed.item)?.name??''} · {number(Number(feed.quantity_kg))} kg</Text>)}
+  {command.rows[0].feeds.map(feed=><Text key={feed.slot} style={ui.body}>{milkConcentrateMessages[language].slots[feed.slot]} · {sheet?.products.find(product=>product.id===feed.item)?.name??''} · {number(Number(feed.quantity_kg))} kg</Text>)}
   {!!command.rows[0].notes&&<Text style={ui.muted}>{command.rows[0].notes}</Text>}
  </View>;
  return <AgendaFormShell title={t.title} backLabel={w.back} onBack={onBack}>
@@ -206,7 +208,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
      </View>
      {Number(worksheetDecimal(values.discarded_liters))>0&&input('discard_reason',m.reason)}
      {input('notes',m.notes)}
-     <MilkConcentrateField feeds={values.feeds} products={sheet?.products??[]} disabled={disabled} language={language} onChange={feeds=>{setDirty(true);setValues(current=>({...current,feeds}));}}/>
+     <MilkConcentrateField feeds={values.feeds} saved={row.feeds} products={sheet?.products??[]} disabled={disabled} language={language} onChange={feeds=>{setDirty(true);setValues(current=>({...current,feeds}));}}/>
      {!tank&&<Notice tone="warning" text={t.tankUnavailable}/>}
      <AgendaButton label={m.review} variant="primary" disabled={disabled||!tank} onPress={submit}/>
      {canRemove&&row.recorded&&<ActionGroup><ActionRow tone="danger" label={t.remove} disabled={disabled} onPress={remove}/></ActionGroup>}

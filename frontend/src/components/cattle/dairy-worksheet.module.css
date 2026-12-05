@@ -134,6 +134,14 @@
 .feedInlineFields { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 8px 12px; }
 .feedInline input { font-variant-numeric: tabular-nums; }
 .feedClear { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 0; border-radius: 6px; color: var(--muted-foreground); background: none; }
+.feedList { display: grid; gap: 8px; min-width: 0; }
+.feedInline[data-invalid] { border-color: color-mix(in srgb, #b42323 55%, var(--border)); }
+.feedTypes { display: flex; flex-wrap: wrap; gap: 6px; }
+.feedTypes button { min-height: 30px; padding: 3px 11px; border: 1px solid var(--input-border, var(--border)); border-radius: 999px; color: var(--foreground); background: var(--card); font-size: .76rem; font-weight: 650; }
+.feedTypes button[aria-pressed="true"] { border-color: var(--primary); color: #fff; background: var(--primary); }
+.feedTypes button:disabled:not([aria-pressed="true"]) { opacity: .45; }
+.feedWarn { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: #b42323; font-size: .78rem; font-weight: 600; line-height: 1.45; }
+.feedWarn svg { flex: none; margin-top: 2px; }
 .removeLink { display: flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; border: 0; color: #b42323; background: none; font-size: .8rem; }
 @media (hover: hover) { .stepper button:hover:not(:disabled) { color: var(--primary); } .feedToggle:hover:not(:disabled) .feedBadge { background: color-mix(in srgb, var(--primary) 18%, var(--card)); } .feedClear:hover:not(:disabled) { color: var(--foreground); background: var(--muted); } }
 @media (max-width: 991.98px) {
@@ -142,6 +150,7 @@
   .stepper input, .cowDialog :is(input, select) { font-size: 16px; }
   .saveMain, .saveNext, .removeLink, .feedToggle { min-height: 44px; }
   .feedClear { width: 44px; height: 44px; }
+  .feedTypes button { min-height: 44px; padding-inline: 14px; font-size: .86rem; }
   .feedInline input, .feedInline select { min-height: 44px; font-size: 16px; }
 }
 /* Total production dialog: one padded body so the inner card never touches the dialog edges. */

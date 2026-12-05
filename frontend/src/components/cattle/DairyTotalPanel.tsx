@@ -6,7 +6,7 @@ import { useOrganizationLocale } from '@/lib/locale';
 import { type DairyWorksheet, type DairyWorksheetTotal } from '@/services/dairyWorksheetService';
 import styles from './dairy-worksheet.module.css';
 import { MilkStepper } from './MilkStepper';
-import { MilkConcentrateField, completeFeeds } from './MilkConcentrateField';
+import { MilkConcentrateField, completeFeeds, feedShortages } from './MilkConcentrateField';
 
 export function DairyTotalPanel({date, data, disabled, manager, onDirty, onSave}: {
   date: string; data: DairyWorksheet; disabled: boolean; manager: boolean;
@@ -22,9 +22,10 @@ export function DairyTotalPanel({date, data, disabled, manager, onDirty, onSave}
   function change(key: keyof Omit<DairyWorksheetTotal, 'feeds'>, value: string) {
     setValues(current => ({...current, [key]: value})); onDirty();
   }
-  // The optional concentrate is spread across the farm's cows; silage and mineral already stored go back unchanged.
+  // Optional feeding is spread across the farm's cows; stock the server would refuse is reported before sending.
   function submit() {
     if (!(Number(values.liters) > 0)) { setError(t('dairy.worksheet.litersRequired')); return; }
+    if (feedShortages(values.feeds, data.total?.feeds || [], data.products).length) { setError(t('dairy.worksheet.feedBlocked')); return; }
     setError(''); onSave({...values, batch: values.batch || null, feeds: completeFeeds(values.feeds)});
   }
   return <section className={`${styles.panel} ${styles.totalPanel}`}>
@@ -42,7 +43,7 @@ export function DairyTotalPanel({date, data, disabled, manager, onDirty, onSave}
         <label className={styles.field}>{t('dairy.worksheet.discardReason')}<input className="form-control form-control-sm" maxLength={200} disabled={readonly} value={values.discard_reason} onChange={event => change('discard_reason', event.target.value)} required={Number(values.discarded_liters)>0}/></label>
         <label className={styles.field}>{t('dairy.worksheet.notes')}<input className="form-control form-control-sm" maxLength={2000} disabled={readonly} value={values.notes} onChange={event => change('notes', event.target.value)}/></label>
       </div>
-      <MilkConcentrateField feeds={values.feeds} products={data.products} disabled={readonly} hint={t('dairy.worksheet.feedTotalHint')}
+      <MilkConcentrateField feeds={values.feeds} saved={data.total?.feeds || []} products={data.products} disabled={readonly} hint={t('dairy.worksheet.feedTotalHint')}
         onChange={feeds => { setValues(current => ({...current, feeds})); onDirty(); }}/>
       <div className={styles.actions}>{manager && data.total && <button type="button" className="btn btn-outline-danger btn-sm" disabled={readonly} onClick={() => onSave({...values, remove: true})}><Trash2 size={15}/>{t('dairy.worksheet.remove')}</button>}<button className="btn btn-success btn-sm" type="submit" disabled={readonly}><Save size={15}/>{t('dairy.worksheet.saveTotal')}</button>{data.total && <strong>{Number(data.total.liters).toLocaleString(language)} L</strong>}</div>
     </form>

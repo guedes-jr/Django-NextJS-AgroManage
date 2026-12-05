@@ -17,7 +17,7 @@ import { DairyTotalPanel } from './DairyTotalPanel';
 import { lastMilkEntry } from './lastMilkEntry';
 import { MilkStepper } from './MilkStepper';
 import { MilkCowPicker } from './MilkCowPicker';
-import { MilkConcentrateField, completeFeeds } from './MilkConcentrateField';
+import { MilkConcentrateField, completeFeeds, feedShortages } from './MilkConcentrateField';
 import { useDairyOnline } from '@/components/pwa/DairyOutboxStatus';
 import { DAIRY_OUTBOX_EVENT, DAIRY_OUTBOX_SYNCED, queueDairy, removeDairy, sendDairyEntry } from '@/services/dairyOutbox';
 import { dairyOutboxScope } from '@/services/dairyOutboxScope';
@@ -86,6 +86,8 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   // The organization is the farm and has one milk tank: the milk always goes into it (no tank or farm choice).
   const farmTank = data?.tanks[0]?.id ?? '';
   const totalLiters = visible.reduce((sum, row) => sum + dairyLiters(row), 0);
+  // Feeding this cow already has on the server for the day (its stock is released when the entry is saved again).
+  const savedFeeds = (selected && (data?.results.find(row => row.id === selected.id) ?? picked)?.feeds) || [];
   const feedTotal = (slot: DairyFeedSlot) => visible.reduce((sum, row) => sum + Number(row.feeds.find(feed => feed.slot === slot)?.quantity_kg || 0), 0);
 
   useEffect(() => {
@@ -187,7 +189,8 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
   function stage(): DairyWorksheetRow | null {
     if (!selected) { setError(t('dairy.worksheet.selectRequired')); return null; }
     try {
-      // The optional concentrate goes with the milk; silage and mineral already recorded are kept.
+      // Optional feeding goes with the milk; stock the server would refuse is reported here, before sending.
+      if (feedShortages(form.feeds, savedFeeds, data?.products || []).length) { setError(t('dairy.worksheet.feedBlocked')); return null; }
       const row = {...selected, ...form, feeds: completeFeeds(form.feeds)};
       setDrafts(current => ({...current, [row.id]: row}));
       setFormDirty(false); setError('');
@@ -372,7 +375,7 @@ export function DairyMilkWorkspace({ initialDate, initialPendingOnly = false }: 
             </select></label>}
             <label className={`${styles.field} ${styles.full}`}>{t('dairy.worksheet.notes')}<input className="form-control" maxLength={2000} value={form.notes} disabled={!ready || !selected} onChange={event => setField('notes', event.target.value)}/></label>
           </div>
-          {selected && <MilkConcentrateField key={selected.id} feeds={form.feeds} products={data.products} disabled={!ready} onChange={setFeeds}/>}
+          {selected && <MilkConcentrateField key={selected.id} feeds={form.feeds} saved={savedFeeds} products={data.products} disabled={!ready} onChange={setFeeds}/>}
           {data.tanks.length > 0 && <p className={styles.muted}>{t('dairy.worksheet.farmTank')}</p>}
           <div className={styles.entryActions}>
             <button type="submit" className={styles.saveMain} disabled={!ready || !selected || locked}><Save size={16}/>{saving ? t('workspace.loading') : selected?.recorded ? t('dairy.worksheet.saveChange') : t('dairy.worksheet.save')}</button>
