@@ -1,4 +1,4 @@
-import {worksheetSlots,type Worksheet,type WorksheetSlot,type WorksheetValues} from './dairyWorksheetContracts';
+import {type Worksheet,type WorksheetSlot,type WorksheetValues} from './dairyWorksheetContracts';
 
 export type MilkFeed=WorksheetValues['feeds'][number];
 export type MilkFeedShortage={slot:WorksheetSlot;item:string;name:string;available:number};
@@ -23,7 +23,3 @@ export function feedShortages(feeds:MilkFeed[],saved:MilkFeed[],products:Workshe
  });
 }
 
-/** Types not used yet by another line (one line per type: concentrate, roughage, mineral). */
-export function freeFeedSlots(feeds:MilkFeed[]):WorksheetSlot[]{
- return worksheetSlots.filter(slot=>!feeds.some(feed=>feed.slot===slot));
-}

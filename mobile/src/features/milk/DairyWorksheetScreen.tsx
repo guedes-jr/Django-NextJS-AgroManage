@@ -181,7 +181,7 @@ function WorksheetEditor({id,scope,context,route,sheet,recovered,onBack}:{
   <Text style={ui.title}>{m.produced} · {number(liters)} L</Text>
   <Text style={ui.body}>{m.discarded} · {number(Number(command.rows[0].discarded_liters))} L{command.rows[0].discard_reason?` · ${command.rows[0].discard_reason}`:''}</Text>
   <Text style={ui.body}>{t.oxytocin} · {number(Number(command.rows[0].oxytocin_ml))} mL</Text>
-  {command.rows[0].feeds.map(feed=><Text key={feed.slot} style={ui.body}>{milkConcentrateMessages[language].slots[feed.slot]} · {sheet?.products.find(product=>product.id===feed.item)?.name??''} · {number(Number(feed.quantity_kg))} kg</Text>)}
+  {command.rows[0].feeds.filter(feed=>feed.slot==='concentrate').map(feed=><Text key={feed.slot} style={ui.body}>{milkConcentrateMessages[language].title} · {sheet?.products.find(product=>product.id===feed.item)?.name??''} · {number(Number(feed.quantity_kg))} kg</Text>)}
   {!!command.rows[0].notes&&<Text style={ui.muted}>{command.rows[0].notes}</Text>}
  </View>;
  return <AgendaFormShell title={t.title} backLabel={w.back} onBack={onBack}>

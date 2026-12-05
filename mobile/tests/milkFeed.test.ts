@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {completeFeeds,feedShortages,freeFeedSlots} from '../src/features/milk/milkFeedContracts';
+import {completeFeeds,feedShortages} from '../src/features/milk/milkFeedContracts';
 
 const corn='11111111-1111-4111-8111-111111111111',silage='22222222-2222-4222-8222-222222222222';
 const products=[{id:corn,name:'Milho',stock_kg:'0'},{id:silage,name:'Silagem',stock_kg:'100'}];
@@ -18,5 +18,4 @@ test('stock already taken by this entry counts as available again',()=>{
 test('the same product in two types adds up',()=>{
  const feeds=[{slot:'silage' as const,item:silage,quantity_kg:'60'},{slot:'mineral' as const,item:silage,quantity_kg:'50'}];
  assert.equal(feedShortages(feeds,[],products).length,2);
- assert.deepEqual(freeFeedSlots(feeds),['concentrate']);
 });

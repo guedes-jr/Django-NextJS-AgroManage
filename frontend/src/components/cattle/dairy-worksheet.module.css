@@ -123,34 +123,20 @@
 .saveMain { border: 0; color: #fff; background: var(--primary); }
 .saveNext { border: 1.5px solid var(--primary); color: var(--primary); background: var(--card); }
 .saveMain:disabled, .saveNext:disabled { opacity: .55; }
-/* Badge-shaped trigger: compact pill, while the button around it keeps the touch area. */
-.feedToggle { display: inline-flex; min-height: 32px; align-items: center; justify-self: start; padding: 0; border: 0; background: none; }
-.feedBadge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 11px 4px 9px; border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border)); border-radius: 999px; color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); font-size: .76rem; font-weight: 700; line-height: 1.3; }
-.feedToggle:focus-visible { outline: none; }
-.feedToggle:focus-visible .feedBadge { outline: 2px solid var(--primary); outline-offset: 2px; }
-.feedToggle:disabled { opacity: .55; }
 .feedInline { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
-.feedInline legend { display: flex; width: auto; align-items: center; gap: 4px; float: none; margin: 0; padding: 0 4px; color: var(--foreground); font-size: .78rem; font-weight: 700; }
+.feedInline legend { display: flex; width: auto; align-items: center; gap: 4px; float: none; margin: 0; padding: 0 4px; min-height: 0; color: var(--foreground); font-size: .78rem; font-weight: 700; }
 .feedInlineFields { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 8px 12px; }
 .feedInline input { font-variant-numeric: tabular-nums; }
-.feedClear { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border: 0; border-radius: 6px; color: var(--muted-foreground); background: none; }
-.feedList { display: grid; gap: 8px; min-width: 0; }
 .feedInline[data-invalid] { border-color: color-mix(in srgb, #b42323 55%, var(--border)); }
-.feedTypes { display: flex; flex-wrap: wrap; gap: 6px; }
-.feedTypes button { min-height: 30px; padding: 3px 11px; border: 1px solid var(--input-border, var(--border)); border-radius: 999px; color: var(--foreground); background: var(--card); font-size: .76rem; font-weight: 650; }
-.feedTypes button[aria-pressed="true"] { border-color: var(--primary); color: #fff; background: var(--primary); }
-.feedTypes button:disabled:not([aria-pressed="true"]) { opacity: .45; }
 .feedWarn { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: #b42323; font-size: .78rem; font-weight: 600; line-height: 1.45; }
 .feedWarn svg { flex: none; margin-top: 2px; }
 .removeLink { display: flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; border: 0; color: #b42323; background: none; font-size: .8rem; }
-@media (hover: hover) { .stepper button:hover:not(:disabled) { color: var(--primary); } .feedToggle:hover:not(:disabled) .feedBadge { background: color-mix(in srgb, var(--primary) 18%, var(--card)); } .feedClear:hover:not(:disabled) { color: var(--foreground); background: var(--muted); } }
+@media (hover: hover) { .stepper button:hover:not(:disabled) { color: var(--primary); } }
 @media (max-width: 991.98px) {
   .stepper, .totalBox { min-height: 44px; }
   .stepper button { width: 44px; }
   .stepper input, .cowDialog :is(input, select) { font-size: 16px; }
-  .saveMain, .saveNext, .removeLink, .feedToggle { min-height: 44px; }
-  .feedClear { width: 44px; height: 44px; }
-  .feedTypes button { min-height: 44px; padding-inline: 14px; font-size: .86rem; }
+  .saveMain, .saveNext, .removeLink { min-height: 44px; }
   .feedInline input, .feedInline select { min-height: 44px; font-size: 16px; }
 }
 /* Total production dialog: one padded body so the inner card never touches the dialog edges. */
